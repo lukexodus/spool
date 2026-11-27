@@ -1,0 +1,32 @@
+.
+├── bin
+├── docs
+│   ├── context
+│   │   ├── apc-bundle-quickref.md
+│   │   ├── apc-handoff-template.md
+│   │   ├── complete-context.md
+│   │   └── repo-tree.txt
+│   ├── decisions
+│   │   └── decision-log.md
+│   ├── guide
+│   │   └── COLLABORATOR-GUIDE.md
+│   ├── prompts
+│   │   ├── STANDALONE-ADOPTION-PROMPT.md
+│   │   └── STANDALONE-PROMPT-TEMPLATE.md
+│   ├── reports
+│   │   └── TASK-TEMPLATE.md
+│   └── tasks
+│       ├── high-level-tasks.md
+│       └── status.md
+├── hypr
+├── patch
+├── scripts
+│   ├── apc-bundle.sh
+│   ├── manage-decisions.py
+│   ├── README.md
+│   ├── task-worktree.sh
+│   └── validate-report.py
+├── src
+│   └── anki_forge
+├── tests
+└── AGENTS.md

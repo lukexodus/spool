@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "anki-forge"
+version = "0.1.0"
+description = "Markdown-first, Loom-powered agentic spaced-repetition suite for Arch Linux and Omarchy Quattro."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+anki-sync-md = "anki_forge.sync_md:main"
+anki-capture = "anki_forge.capture:main"
+anki-triage = "anki_forge.triage:main"
+anki-loom-batch = "anki_forge.loom_batch:main"
+anki-leech-doctor = "anki_forge.leech_doctor:main"
+anki-bridge = "anki_forge.bridge:main"
+anki-shadow = "anki_forge.shadow:main"
+anki-mcp = "anki_forge.mcp_server:main"
+anki-hub = "anki_forge.hub:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/anki_forge"]
