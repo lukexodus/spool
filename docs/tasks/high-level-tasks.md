@@ -1,68 +1,26 @@
-# High-Level Tasks & Roadmap — Anki Forge
+# High-Level Tasks & Future Roadmap — Anki Forge
 
-This document defines the phased macro-architecture and milestones for Anki Forge. Unlike `docs/tasks/status.md` (which changes continuously as individual units of work land), this plan outlines strategic phases, dependency ordering, exit gates, and delegation boundaries.
-
----
-
-## Phase 0 — Inception, Design Lock & Requirements
-
-**Purpose:** Formalize project scope, theoretical/technical anchors, requirements, and high-level architectural constraints before code is written.
-
-### Deliverables:
-- Requirements document / RFC detailing goals, non-goals, and success metrics.
-- Core architecture diagram and component split.
-- Identification of baseline datasets, external APIs, and key technical risks.
-
-**Exit Gate:** All stakeholders/advisers sign off on the design. No Phase 1 implementation begins until design lock is achieved.
+This document logs **completed architecture** and **future feature ideas / integration tracks** (ready to share with another AI for brainstorming or APC delegation).
 
 ---
 
-## Phase 1 — Shared Infrastructure & Interface Contracts
-
-**Purpose:** Establish the technical foundation that all subsequent tracks depend on. Front-loading strict interfaces prevents divergent implementations during parallel work.
-
-### Deliverables:
-1. **Interface & Contract Specification:** Canonical interfaces, protocols, and data models locked in `docs/context/`.
-2. **Canonical Data Representation:** Single in-memory and persistent model used across the entire codebase.
-3. **Data / Fixture Normalization:** Ingestion scripts or golden fixtures normalized against ground truth.
-4. **Measurement / Test Harness:** Shared runner capable of measuring correctness, performance, or resource utilization uniformly.
-5. **Null / Baseline Component Smoke Test:** A trivial baseline component implemented and run through the harness end-to-end to validate pipelines before real features are written.
-
-**Exit Gate:** The baseline component passes all verification stages through the harness end-to-end.
+## Completed Foundation (Phases 0–3)
+- **Markdown-First Source of Truth**: `.cards.md` files in `~/Documents/Knowledge/Flashcards/` and sidecar `.cards.md` in `~/Documents/Knowledge/Vaults/` (`cvg`, `Luke's Dev`, `@CA`, `Luke's`).
+- **Loom Shuttle Integration**: Zero-API-cost drafting via `cl-shuttle` $\rightarrow$ `cg-shuttle` $\rightarrow$ `ds-shuttle` (`headless=False` default, PUA/UI chrome sanitizer).
+- **Zero-Path-Typing CLI + TUI**: `anki-hub`, `anki-triage` (`fzf`+`bat`, `--approve-all`), `anki-capture --pick`, `anki-loom-batch`, `anki-sync-md` (`--pick`, `--delete-superseded`, `anki-hash`, Kokoro ONNX audio, Obsidian backlinks).
+- **Desktop & Agent Ecosystem**: Hyprland bindings, Omarchy `local.anki` bar widget, Neovim `<leader>ak`/`<leader>aK`, and `anki-memory` MCP server.
 
 ---
 
-## Phase 2 — Parallel Track Execution
+## Future Backlog & Candidate Improvements (Phase 4+)
 
-**Purpose:** Concurrent development of distinct strategies, modules, or features by local agents operating in dedicated git worktrees.
-
-### Key Rules:
-- Each track develops against the Phase 1 interface contract.
-- Each track works in an isolated worktree (`task/<TASK-ID>`).
-- Independent validation against unit tests and small-scale smoke fixtures before integration.
-
-**Exit Gate:** All parallel modules independently satisfy the interface conformance suite.
-
----
-
-## Phase 3 — Integration & Verification
-
-**Purpose:** Merge parallel tracks into the shared application driver and execute comprehensive validation.
-
-### Deliverables:
-1. Unified registration and configuration wiring (e.g., registry, CLI flags).
-2. End-to-end verification, benchmarks, or experiment sweeps.
-3. Budget / resource monitoring and regression testing.
-
-**Exit Gate:** Complete test suite passes; production runs / benchmarks succeed without error.
-
----
-
-## Phase 4 — Analysis, Documentation & Release
-
-**Purpose:** Synthesize findings, compile release documentation, and publish deliverables.
-
-### Deliverables:
-1. Final analysis reports, benchmark plots, or release artifacts.
-2. User guides, API references, and migration manuals.
-3. Post-mortem / close-out handoff documentation.
+| ID | Idea / Feature | Description & Value |
+| :--- | :--- | :--- |
+| `FUT-001` | **Loom Direct Integration (Event / Hook / `loom-pipeline`)** | Trigger `anki-loom-batch` automatically after `loom weave` completes a topic or `export_to_vault.py` exports to `Knowledge/Vaults`, without merging the two repos. |
+| `FUT-002` | **Native Image Occlusion Pipeline** | Capture diagrams from `loom tapestry` or `grim`/`slurp` screenshots and auto-generate Anki native Image Occlusion notes (or bounding-box masks via OCR/vision). |
+| `FUT-003` | **English Vocabulary Leech Sweep** | Run `anki-leech-doctor` over the ~285 high-lapse GRE/SAT cards in `Languages::English-Vocabulary` (and optionally suspend the ~4,400 unseen `new` cards). |
+| `FUT-004` | **Polyglot Audio & Multilingual Whisper** | Add Japanese/Mandarin Whisper models to `~/tts/whisper-models/` for `anki-shadow`, plus HyperTTS batch profiles for Modern Hebrew (`he-IL`) and future Arabic. |
+| `FUT-005` | **Vault-Wide Context Injection for Leech Doctor** | Have `anki-leech-doctor` search `~/Documents/Knowledge/Vaults/` with `ripgrep` for matching concepts and feed that personal note context into Loom Shuttle's diagnosis. |
+| `FUT-006` | **FSRS Analytics & Retention Telemetry** | Add a CLI/MCP tool querying `revlog` (read-only SQLite) to report true retention per tier (`Languages-90%`, `Technical-Active-88%`, `Polymath-Broad-82%`, `Scripture-92%`), daily review time forecast, and leech hotspots. |
+| `FUT-007` | **Two-Way Anki $\rightarrow$ Markdown Sync (`anki-pull`)** | Pull edits or new cards created on mobile (AnkiDroid) / Yomitan / asbplayer back into `.cards.md` files in `~/Documents/Knowledge/Flashcards/` so Markdown remains the true canonical archive. |
+| `FUT-008` | **Smart Card Quality Linter** | Pre-sync validator in `anki-sync-md` / `anki-triage` flagging overly long answers, multi-fact questions, missing context, or duplicate concepts before they enter Anki. |

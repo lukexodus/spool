@@ -1,66 +1,50 @@
-# Task Status
+# Task Status — Anki Forge
 
-Live tracker — what is actually done right now, not the long-term plan (the plan lives in `docs/tasks/high-level-tasks.md`). This file changes every time a task's status changes. A new APC instance or local agent should be able to read this file alone and know the exact state of the project without having to reconstruct it from scattered chat logs or report files.
+Live tracker of what is **implemented, verified, and live** right now vs. what is planned next (`docs/tasks/high-level-tasks.md`).
 
-**Status values:**
-- `open` — Not yet started.
-- `in-progress` — Actively being worked on (note the agent / branch).
-- `blocked` — Cannot proceed (state the specific blocking dependency).
-- `needs-review` — Implemented by a local agent; waiting for APC / Luke review.
-- `done` — Completed, verified, and accepted (must link the completed report file).
+**Status values:** `open` | `in-progress` | `blocked` | `needs-review` | `done`
 
 ---
 
-## Phase 0 — Inception & Architecture Lock
+## Phase 0 & 1 — Foundation, Packaging & Core Sync (`done`)
 
-Status: **open**
-
-| ID | Task | Status | Notes / Report |
+| ID | Task | Status | Notes |
 | :--- | :--- | :--- | :--- |
-| ARCH-001 | Formalize core system architecture, interfaces, and test harness contracts | `open` | Reserved for initial planning |
-| ARCH-002 | Set up project repository, linting, packaging, and CI baselines | `open` | |
+| ARCH-001 | Migrate Anki to official Arch `extra/anki` (`26.09.3-1`) | `done` | `/usr/bin/anki`, auto-updates via `omarchy update` / `yay` |
+| ARCH-002 | Initialize APC project repo (`~/projects/anki-forge`) | `done` | `pyproject.toml`, `src/anki_forge/`, `tests/`, git `main` |
+| ADDON-001 | Install & fix AnkiConnect (`2055492159`), FSRS Helper (`759844606`), HyperTTS (`111623432`) | `done` | Fixed `meta.json` `"config": {}` & HyperTTS `sentry_sdk` Arch Python 3.14 `eventlet` guard |
+| DECK-001 | Reorganize 15,826 cards into 4-tier FSRS hierarchy | `done` | `CVG::*`, `Languages::*`, `Scriptures::*`, `Tech::*`; 7 empty legacy trees deleted |
+| CORE-001 | `anki-sync-md` (`src/anki_forge/sync_md.py`) | `done` | Bidirectional `.cards.md` <-> AnkiConnect, `anki-hash` skip, `<!-- status: delete -->`, `--delete-superseded`, Obsidian `obsidian://open` backlinks, Kokoro TTS, custom models |
+| CORE-002 | `anki-capture` (`src/anki_forge/capture.py`) | `done` | Loom Shuttle (`cl-shuttle` -> `cg-shuttle` -> `ds-shuttle` -> `none`), `--headless`/`--no-headless` (`False` default), `--ocr-lang`, `--pick` (`fzf`), vault auto-deck/domain inference |
+| CORE-003 | Offline `unittest` suite (`tests/test_anki_toolkit.py`) | `done` | 4/4 tests passing with mock AnkiConnect + mock Loom Shuttle failover |
 
 ---
 
-## Phase 1 — Core Infrastructure & Contracts
+## Phase 2 — Daily Multipliers & Desktop Ergonomics (`done`)
 
-Status: **open**
-
-| ID | Task | Status | Notes / Report |
+| ID | Task | Status | Notes |
 | :--- | :--- | :--- | :--- |
-| CORE-001 | Implement base domain models and protocols | `open` | |
-| CORE-002 | Implement test harness and golden verification fixtures | `open` | |
-| CORE-003 | End-to-end smoke test through null / baseline component | `open` | Exit gate for Phase 1 |
+| UX-001 | `anki-triage` (`src/anki_forge/triage.py`) | `done` | Interactive `fzf` + `bat` TUI (`Enter`/`Ctrl-A`, `Ctrl-Y` approve all, `Ctrl-E`, `Ctrl-D`, `Ctrl-S`), `--list`, `--approve-all` |
+| UX-002 | `anki-hub` (`src/anki_forge/hub.py`) | `done` | Unified `fzf` command palette across all toolkit actions |
+| LOOM-001 | `anki-loom-batch` (`src/anki_forge/loom_batch.py`) | `done` | Syllabus-aware Loom `weave` topic -> single `<topic>.cards.md` (with `fzf` topic picker) |
+| DESK-001 | Hyprland bindings (`hypr/anki-binds.lua`) | `done` | Fixed `anki %f` bug; added `SUPER+CTRL+ALT+K`, `SUPER+CTRL+SHIFT+K`, `SUPER+SHIFT+ALT+K` |
+| DESK-002 | Omarchy bar widget (`local.anki`) + `anki-due --json` | `done` | Live AnkiConnect + read-only SQLite fallback |
+| EDIT-001 | Neovim keymaps (`<leader>ak`, `<leader>aK`) | `done` | Visual selection & current buffer sidecar capture |
 
 ---
 
-## Phase 2 — Parallel Feature Tracks
+## Phase 3 — Agentic & Polymath Frontier (`done` v1 / `open` enhancements)
 
-Status: **open**
-
-| ID | Task | Status | Notes / Report |
+| ID | Task | Status | Notes |
 | :--- | :--- | :--- | :--- |
-| FEAT-001 | Feature Track 1 | `open` | |
-| FEAT-002 | Feature Track 2 | `open` | |
-| FEAT-003 | Feature Track 3 | `open` | |
+| AGT-001 | `anki-leech-doctor` (`src/anki_forge/leech_doctor.py`) | `done` | Diagnoses `tag:leech` / high-lapse cards & drafts replacements |
+| AGT-002 | `anki-bridge` (`src/anki_forge/bridge.py`) | `done` | Cross-domain Polymath synthesis cards from 2 distinct decks |
+| AGT-003 | `anki-shadow` (`src/anki_forge/shadow.py`) | `done` | Kokoro TTS + `pw-record` + `ffmpeg` + `whisper-cli` + Loom Shuttle feedback |
+| MCP-001 | `anki-mcp` (`src/anki_forge/mcp_server.py`) | `done` | Registered as `anki-memory` in `~/.gemini/config/mcp_config.json` & `~/.claude.json` |
+| SPLIT-001 | Split 8 bloated `Books`/`Proverbs` notes into 41 atomic cards | `done` | Synced from `~/Documents/Knowledge/Flashcards/anki-bloated-splits.cards.md` |
 
 ---
 
-## Phase 3 — Integration & Verification
+## Phase 4 — Future Backlog & Improvement Ideas (`open`)
 
-Status: **open**
-
-| ID | Task | Status | Notes / Report |
-| :--- | :--- | :--- | :--- |
-| INT-001 | Wire components into CLI / main application driver | `open` | |
-| INT-002 | Run comprehensive integration benchmarks | `open` | |
-
----
-
-## Phase 4 — Polish, Documentation & Release
-
-Status: **open**
-
-| ID | Task | Status | Notes / Report |
-| :--- | :--- | :--- | :--- |
-| DOC-001 | End-to-end system documentation and deployment guides | `open` | |
+See `docs/tasks/high-level-tasks.md` and `docs/ROADMAP-AND-IDEAS.md` for full details on upcoming tracks (`FUT-001` through `FUT-008`).
