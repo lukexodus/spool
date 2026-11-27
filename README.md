@@ -211,6 +211,7 @@ All tools live in `~/projects/anki-forge/` and are symlinked into `~/.local/bin/
 | `anki-bridge` | [anki_bridge.py](file:///home/lukexodus/projects/anki-forge/anki_bridge.py) | Cross-domain Polymath "Bridge Cards" from two distinct decks |
 | `anki-shadow` | [anki_shadow.py](file:///home/lukexodus/projects/anki-forge/anki_shadow.py) | Active speaking & shadowing drill (Kokoro TTS + `pw-record` + `whisper-cli` + Loom Shuttle) |
 | `anki-mcp` | [anki_mcp.py](file:///home/lukexodus/projects/anki-forge/anki_mcp.py) | MCP JSON-RPC 2.0 stdio server (`anki-memory`) for Antigravity / Claude Code |
+| `anki-summrize` | [summrize.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/summrize.py) | Resumable, idempotent Summrize.com scraper -> organized `.cards.md` / AnkiConnect / `.apkg` |
 | `anki-due` | [anki-due.sh](file:///home/lukexodus/projects/anki-forge/anki-due.sh) | Due card count check (`--json` for Omarchy bar widget; SQLite fallback when Anki is closed) |
 | `anki-add-card` | [anki-add-card.sh](file:///home/lukexodus/projects/anki-forge/anki-add-card.sh) | Instant one-liner Basic card injection via AnkiConnect |
 

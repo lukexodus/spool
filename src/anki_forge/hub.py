@@ -24,6 +24,7 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("10. Leech Doctor (diagnose struggling cards)", ["anki-leech-doctor"]),
     ("11. Polymath Bridge Cards (cross-domain)", ["anki-bridge"]),
     ("12. Check Due Count", ["anki-due"]),
+    ("13. Scrape Summrize.com Books -> Cards", ["anki-summrize"]),
 ]
 
 

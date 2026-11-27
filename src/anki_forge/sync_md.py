@@ -62,7 +62,7 @@ KOKORO_LANG_DEFAULTS: Dict[str, Tuple[str, str]] = {
 }
 
 DIRECTIVE_RE = re.compile(
-    r"<!--\s*(anki-id|anki-hash|deck|tags|status|model|audio|source|replaces-nid)\s*:\s*(.*?)\s*-->",
+    r"<!--\s*(anki-id|anki-hash|deck|tags|status|model|audio|source|replaces-nid|external-id)\s*:\s*(.*?)\s*-->",
     re.IGNORECASE,
 )
 CLOZE_RE = re.compile(r"\{\{c\d+::")
@@ -81,6 +81,7 @@ class CardBlock:
     model: Optional[str] = None
     audio: Optional[str] = None
     source: Optional[str] = None
+    external_id: Optional[str] = None
     body: str = ""
 
 
@@ -227,6 +228,7 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
     model: Optional[str] = defaults.get("model")
     audio: Optional[str] = defaults.get("audio")
     source: Optional[str] = defaults.get("source")
+    external_id: Optional[str] = None
     anki_id: Optional[int] = None
     anki_hash: Optional[str] = None
 
@@ -254,6 +256,8 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
             audio = val
         elif key == "source" and val:
             source = val
+        elif key == "external-id" and val:
+            external_id = val
 
     body_clean = DIRECTIVE_RE.sub("", raw_block).strip()
     return CardBlock(
@@ -267,6 +271,7 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
         model=model,
         audio=audio,
         source=source,
+        external_id=external_id,
         body=body_clean,
     )
 
@@ -382,6 +387,7 @@ def md_to_anki_html(
 
     out_lines: List[str] = []
     list_mode: Optional[str] = None
+    in_blockquote = False
 
     def close_list() -> None:
         nonlocal list_mode
@@ -389,29 +395,48 @@ def md_to_anki_html(
             out_lines.append(f"</{list_mode}>")
             list_mode = None
 
+    def close_blockquote() -> None:
+        nonlocal in_blockquote
+        if in_blockquote:
+            out_lines.append("</blockquote>")
+            in_blockquote = False
+
     for raw_line in work.splitlines():
         ul_match = re.match(r"^\s*[-*]\s+(.*)$", raw_line)
         ol_match = re.match(r"^\s*\d+\.\s+(.*)$", raw_line)
+        bq_match = re.match(r"^\s*&gt;\s?(.*)$", raw_line)
         if ul_match:
+            close_blockquote()
             if list_mode != "ul":
                 close_list()
                 out_lines.append("<ul>")
                 list_mode = "ul"
             out_lines.append(f"<li>{ul_match.group(1)}</li>")
         elif ol_match:
+            close_blockquote()
             if list_mode != "ol":
                 close_list()
                 out_lines.append("<ol>")
                 list_mode = "ol"
             out_lines.append(f"<li>{ol_match.group(1)}</li>")
+        elif bq_match:
+            close_list()
+            if not in_blockquote:
+                out_lines.append("<blockquote>")
+                in_blockquote = True
+            bq_text = bq_match.group(1)
+            if bq_text.strip():
+                out_lines.append(bq_text + "<br>")
         else:
             close_list()
+            close_blockquote()
             if raw_line.strip() == "":
                 out_lines.append("<br>")
             else:
                 out_lines.append(raw_line + "<br>")
 
     close_list()
+    close_blockquote()
     rendered = "\n".join(out_lines)
     rendered = re.sub(r"(<br>\s*)+$", "", rendered).strip()
 

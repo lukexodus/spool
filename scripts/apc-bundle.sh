@@ -22,9 +22,12 @@ PROFILE_CORE=(
 
 PROFILE_DEV=(
   "${PROFILE_CORE[@]}"
-  # Add key domain models, specs, and interfaces:
-  # src/anki_forge/core.py
-  # tests/test_core.py
+  src/anki_forge/sync_md.py
+  src/anki_forge/summrize_parser.py
+  src/anki_forge/apkg_export.py
+  src/anki_forge/summrize.py
+  tests/test_anki_toolkit.py
+  tests/test_summrize.py
 )
 
 # full: union of all profiles, de-duplicated during resolution

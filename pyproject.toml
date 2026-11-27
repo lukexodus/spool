@@ -20,6 +20,7 @@ anki-bridge = "anki_forge.bridge:main"
 anki-shadow = "anki_forge.shadow:main"
 anki-mcp = "anki_forge.mcp_server:main"
 anki-hub = "anki_forge.hub:main"
+anki-summrize = "anki_forge.summrize:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/anki_forge"]
