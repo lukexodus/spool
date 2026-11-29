@@ -119,12 +119,13 @@ root-level clutter. Follow both the principles and the placement map below:
 
 0. If you will run alongside another task or agent, follow 'Parallel work and worktrees' first.
 1. Read `docs/context/complete-context.md` if you haven't already this session.
-2. Check `docs/tasks/status.md` for the current state of all tasks — don't start
+2. **Learning & Spaced-Repetition Constitution:** Before designing or modifying any `.cards.md` synthesis prompt (`loom shuttle`), card linter, Image Occlusion / MathJax template, FSRS workflow, or deck/retention tooling, read [`docs/specs/LEARNING-CONSTITUTION.md`](docs/specs/LEARNING-CONSTITUTION.md) (backed by [`docs/specs/evidence/science-of-learning.md`](docs/specs/evidence/science-of-learning.md) `[P1-P24]` and [`docs/specs/evidence/science-of-learning-neon.md`](docs/specs/evidence/science-of-learning-neon.md)). It is the supreme pedagogical standard for this repo.
+3. Check `docs/tasks/status.md` for the current state of all tasks — don't start
    work that's already marked `done` or `in-progress` by someone else.
-3. Check `docs/decisions/decision-log.md` for any past decisions relevant to your
+4. Check `docs/decisions/decision-log.md` for any past decisions relevant to your
    task. If you must make an architectural or implementation choice not covered,
    note the reserved decision ID from your prompt and record it in the log before finishing.
-4. Run `./scripts/apc-bundle.sh --list` or inspect `docs/context/repo-tree.txt` if
+5. Run `./scripts/apc-bundle.sh --list` or inspect `docs/context/repo-tree.txt` if
    you need orientation on existing repository layout.
 
 ## Parallel work and worktrees

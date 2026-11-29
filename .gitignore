@@ -9,3 +9,8 @@ build/
 .ruff_cache/
 .mypy_cache/
 bundles/*.tar.gz
+.obsidian/
+out/
+logs/
+data/raw/
+.env

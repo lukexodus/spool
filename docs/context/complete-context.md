@@ -48,6 +48,8 @@ Markdown-first, Loom-powered agentic spaced-repetition suite for Arch Linux and 
 │   │   ├── apc-bundle-quickref.md  # Bundle command reference
 │   │   └── repo-tree.txt       # Auto-generated snapshot of repository layout
 │   ├── specs/                  # Detailed design specs, schemas & contracts (as needed)
+│   │   ├── LEARNING-CONSTITUTION.md  # Supreme spaced-repetition & pedagogical standard
+│   │   └── evidence/                 # Raw science-of-learning evidence base (P1–P24)
 │   ├── tasks/
 │   │   ├── high-level-tasks.md # Phased macro plan & roadmap
 │   │   └── status.md           # Live per-task status tracker
