@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional  # Dict used in notes_full/models returns
 
 from . import sqlite_ro
 from .anki_connect import (
@@ -22,7 +22,7 @@ from .anki_connect import (
     AnkiConnectV1Client,
     AnkiConnectV6Client,
 )
-from .models import CardRow, ColInfo, DeckRow, NoteRow, RevlogRow
+from .models import CardRow, ColInfo, DeckRow, NoteFull, NoteRow, RevlogRow
 from .paths import Paths, default_paths
 
 
@@ -130,6 +130,20 @@ class AnkiGateway:
         con = self.connect()
         try:
             return sqlite_ro.fetch_notes(con, note_ids=note_ids)
+        finally:
+            con.close()
+
+    def notes_full(self) -> List[NoteFull]:
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_notes_full(con)
+        finally:
+            con.close()
+
+    def models(self) -> Dict[int, str]:
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_models(con)
         finally:
             con.close()
 

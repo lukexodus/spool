@@ -62,7 +62,7 @@ KOKORO_LANG_DEFAULTS: Dict[str, Tuple[str, str]] = {
 }
 
 DIRECTIVE_RE = re.compile(
-    r"<!--\s*(anki-id|anki-hash|deck|tags|status|model|audio|source|replaces-nid|external-id)\s*:\s*(.*?)\s*-->",
+    r"<!--\s*(anki-id|anki-hash|anki-mod|deck|tags|status|model|audio|source|replaces-nid|external-id)\s*:\s*(.*?)\s*-->",
     re.IGNORECASE,
 )
 CLOZE_RE = re.compile(r"\{\{c\d+::")
@@ -75,6 +75,7 @@ class CardBlock:
     raw_text: str
     anki_id: Optional[int] = None
     anki_hash: Optional[str] = None
+    anki_mod: Optional[int] = None
     deck: str = "Default"
     tags: List[str] = field(default_factory=list)
     status: str = "approved"
@@ -231,6 +232,7 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
     external_id: Optional[str] = None
     anki_id: Optional[int] = None
     anki_hash: Optional[str] = None
+    anki_mod: Optional[int] = None
 
     for match in DIRECTIVE_RE.finditer(raw_block):
         key = match.group(1).lower()
@@ -242,6 +244,11 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
                 pass
         elif key == "anki-hash" and val:
             anki_hash = val
+        elif key == "anki-mod":
+            try:
+                anki_mod = int(val)
+            except ValueError:
+                pass
         elif key == "deck" and val:
             deck = val
         elif key == "tags":
@@ -265,6 +272,7 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
         raw_text=raw_block,
         anki_id=anki_id,
         anki_hash=anki_hash,
+        anki_mod=anki_mod,
         deck=deck,
         tags=tags,
         status=status,
@@ -678,9 +686,10 @@ def upsert_directive(raw_block: str, name: str, value: str) -> str:
 
 
 def mark_block_deleted(raw_block: str) -> str:
-    """Strip anki-id/anki-hash and rewrite status: delete -> status: deleted."""
+    """Strip anki-id/anki-hash/anki-mod and rewrite status: delete -> status: deleted."""
     out = re.sub(r"<!--\s*anki-id\s*:.*?-->\n?", "", raw_block, flags=re.IGNORECASE)
     out = re.sub(r"<!--\s*anki-hash\s*:.*?-->\n?", "", out, flags=re.IGNORECASE)
+    out = re.sub(r"<!--\s*anki-mod\s*:.*?-->\n?", "", out, flags=re.IGNORECASE)
     out = re.sub(
         r"<!--\s*status\s*:\s*delete\s*-->",
         "<!-- status: deleted -->",
@@ -716,6 +725,19 @@ def suspend_note_cards(client: AnkiConnectClient, note_id: int) -> None:
     card_ids = client.invoke("findCards", query=f"nid:{note_id}")
     if card_ids:
         client.invoke("suspend", cards=card_ids)
+
+
+def _note_mod(client: AnkiConnectClient, note_id: int) -> Optional[int]:
+    """Best-effort fetch of a note's `mod` timestamp (used for anki-mod directives)."""
+    try:
+        info = client.invoke("notesInfo", notes=[note_id])
+    except AnkiConnectError:
+        return None
+    if info and isinstance(info, list) and info[0]:
+        mod = info[0].get("mod")
+        if mod is not None:
+            return int(mod)
+    return None
 
 
 def atomic_write_text(path: Path, content: str) -> None:
@@ -867,6 +889,9 @@ def sync_file(
                     suspend_note_cards(client, int(note_id))
                 new_block = upsert_directive(raw_block, "anki-hash", card_hash)
                 new_block = upsert_directive(new_block, "anki-id", str(int(note_id)))
+                mod_val = _note_mod(client, int(note_id))
+                if mod_val is not None:
+                    new_block = upsert_directive(new_block, "anki-mod", str(mod_val))
                 updated_blocks.append(new_block)
                 file_modified = True
                 stats["created"] += 1
@@ -896,6 +921,9 @@ def sync_file(
                     if should_suspend:
                         suspend_note_cards(client, card.anki_id)
                     new_block = upsert_directive(raw_block, "anki-hash", card_hash)
+                    mod_val = info[0].get("mod") if info and info[0] else None
+                    if mod_val is not None:
+                        new_block = upsert_directive(new_block, "anki-mod", str(int(mod_val)))
                     if new_block != raw_block:
                         file_modified = True
                     updated_blocks.append(new_block)
@@ -918,6 +946,9 @@ def sync_file(
                             suspend_note_cards(client, int(new_id))
                         new_block = upsert_directive(raw_block, "anki-hash", card_hash)
                         new_block = upsert_directive(new_block, "anki-id", str(int(new_id)))
+                        mod_val = _note_mod(client, int(new_id))
+                        if mod_val is not None:
+                            new_block = upsert_directive(new_block, "anki-mod", str(mod_val))
                         updated_blocks.append(new_block)
                         file_modified = True
                         stats["created"] += 1

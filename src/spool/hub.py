@@ -29,6 +29,9 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("15. Study Profiles: Assign Profile (fzf)", ["anki-profile", "assign"]),
     ("16. FSRS Stats: Retention / Forecast / Leeches", ["anki-stats"]),
     ("17. Health Check (spool-doctor)", ["anki-doctor"]),
+    ("18. Pull Anki Edits -> .cards.md (check)", ["anki-pull"]),
+    ("19. Pull Anki Edits -> .cards.md (APPLY)", ["anki-pull", "--apply", "--on-conflict", "skip"]),
+    ("20. Deck Merge Plan (4 FSRS tiers, dry-run)", ["anki-deck-merge"]),
 ]
 
 

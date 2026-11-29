@@ -53,6 +53,9 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
 | :--- | :--- | :--- | :--- |
 | FUT-006 | `spool-stats` FSRS retention telemetry (`src/spool/stats.py` + `src/spool/core/`) | `done` | Per-deck true retention vs tier target, workload forecast, leech hotspots; `--json`; see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-006-vibe-stats-doctor-core.md) |
 | FUT-009 | `spool-doctor` health check (`src/spool/doctor.py` on `core/checks.py`) | `done` | 10 checks (AnkiConnect, DB, FSRS, addons, tier drift, profiles, drafts, unsynced, MCP, desktop); `--json`, exit 0/1/2; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-006-vibe-stats-doctor-core.md) |
+| FUT-007 | `spool-pull` two-way Anki → Markdown (`src/spool/pull.py`) | `done` | Classifies in_sync/anki_changed/md_changed/conflict per card (anki-hash + new anki-mod directive in sync_md); `--new` imports Anki-only notes as drafts; check-only default, `--apply`, `--on-conflict`, `--interactive`; live + SQLite-RO; see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-007-vibe-pull-deck-merge.md) |
+| FUT-012 | `spool-deck-merge` tier consolidation (`src/spool/deck_merge.py`) | `done` | Bucket-aware assignment to 4 FSRS tier presets (per-language FSRS isolation preserved), legacy preset pruning; dry-run default, `--apply`/`--prune` need live Anki; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-007-vibe-pull-deck-merge.md) |
+| FUT-015 | Sync conflict handling in `spool-pull` | `done` | `--on-conflict skip|pull|push` policy + `--interactive` fzf picker per conflicting card; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-007-vibe-pull-deck-merge.md) |
 
 ### Phase 4 backlog (`open`) — full descriptions in `docs/tasks/high-level-tasks.md`
 
@@ -63,13 +66,10 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
 | FUT-003 | English vocabulary leech sweep (target via `spool-stats` hotspots) |
 | FUT-004 | Polyglot audio: JP/ZH Whisper models, Hebrew/Arabic HyperTTS |
 | FUT-005 | Vault-wide context injection into leech-doctor |
-| FUT-007 | Two-way Anki → Markdown pull (`spool-pull`) |
 | FUT-008 | Smart card quality linter pre-sync |
 | FUT-010 | Bar nudges: predicted-lapse warnings (feeds from `spool-stats --json`) |
 | FUT-011 | `spool-review` desktop review TUI |
-| FUT-012 | Deck consolidation into 4 FSRS tiers (`core/tiers.py` ready) |
 | FUT-013 | `spool-yomitan` browser mining into `.cards.md` drafts |
 | FUT-014 | MCP write tools (capture/triage via `anki-mcp`) |
-| FUT-015 | Sync conflict three-way merge UI |
 
 Architecture for all Phase 4+ work: `src/spool/core/` (see `docs/specs/phase4-core-architecture.md`, `[D-04]`).

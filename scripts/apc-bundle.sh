@@ -40,6 +40,8 @@ PROFILE_DEV=(
   src/spool/core/output.py
   src/spool/stats.py
   src/spool/doctor.py
+  src/spool/pull.py
+  src/spool/deck_merge.py
   docs/specs/phase4-core-architecture.md
   config/study-profiles.json
   config/deck-assignments.json
@@ -47,6 +49,7 @@ PROFILE_DEV=(
   tests/test_summrize.py
   tests/test_profiles.py
   tests/test_stats_doctor.py
+  tests/test_pull_deck_merge.py
 )
 
 # full: union of all profiles, de-duplicated during resolution

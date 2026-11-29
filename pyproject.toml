@@ -25,6 +25,8 @@ spool-summrize = "spool.summrize:main"
 spool-profile = "spool.profiles:main"
 spool-stats = "spool.stats:main"
 spool-doctor = "spool.doctor:main"
+spool-pull = "spool.pull:main"
+spool-deck-merge = "spool.deck_merge:main"
 
 # Backward-compatible anki-* aliases (Hyprland / Neovim / Omarchy bar)
 anki-sync-md = "spool.sync_md:main"
@@ -40,6 +42,8 @@ anki-summrize = "spool.summrize:main"
 anki-profile = "spool.profiles:main"
 anki-stats = "spool.stats:main"
 anki-doctor = "spool.doctor:main"
+anki-pull = "spool.pull:main"
+anki-deck-merge = "spool.deck_merge:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spool"]

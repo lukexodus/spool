@@ -64,6 +64,24 @@ class NoteRow:
 
 
 @dataclass
+class NoteFull:
+    """Full notes-table row (offline channel): includes mod + model id."""
+
+    id: int
+    mid: int
+    mod: int
+    tags: str
+    flds: str
+
+    def preview(self, limit: int = 300) -> str:
+        return NoteRow(id=self.id, flds=self.flds, tags=self.tags).preview(limit)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"id": self.id, "mid": self.mid, "mod": self.mod,
+                "tags": self.tags.strip(), "preview": self.preview()}
+
+
+@dataclass
 class RevlogRow:
     id: int             # ms epoch
     cid: int

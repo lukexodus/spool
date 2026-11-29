@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from .models import CardRow, ColInfo, DeckRow, NoteRow, RevlogRow
+from .models import CardRow, ColInfo, DeckRow, NoteFull, NoteRow, RevlogRow
 
 
 class SqliteROError(RuntimeError):
@@ -96,6 +96,22 @@ def fetch_notes(con: sqlite3.Connection, note_ids: Optional[List[int]] = None) -
         NoteRow(id=int(r[0]), flds=str(r[1]), tags=str(r[2] or ""))
         for r in con.execute(sql, params).fetchall()
     ]
+
+
+def fetch_notes_full(con: sqlite3.Connection) -> List[NoteFull]:
+    """All notes with mod + model id (for pull/conflict detection offline)."""
+    return [
+        NoteFull(id=int(r[0]), mid=int(r[1]), mod=int(r[2]), tags=str(r[3] or ""), flds=str(r[4]))
+        for r in con.execute("SELECT id, mid, mod, tags, flds FROM notes").fetchall()
+    ]
+
+
+def fetch_models(con: sqlite3.Connection) -> Dict[int, str]:
+    """notes.mid -> model name."""
+    try:
+        return {int(r[0]): str(r[1]) for r in con.execute("SELECT id, name FROM models").fetchall()}
+    except sqlite3.Error:
+        return {}
 
 
 def fetch_due_counts(con: sqlite3.Connection, days_since_crt: int) -> dict:
