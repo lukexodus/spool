@@ -85,6 +85,8 @@ Instead of 30+ fragmented deck presets, use **4 FSRS Presets** tuned by desired 
    * `Scriptures::Memory-Verses`
 
 > **Rule of Thumb**: Never set retention above `0.90` on broad `CVG` decks — going from `0.82` to `0.92` roughly doubles daily review workload.
+>
+> **Declarative Management**: Instead of editing Anki's raw Options Groups by hand, use `anki-profile` to compile, validate, and reconcile these tiers automatically (with per-language FSRS parameter isolation). See [Study Profiles Guide](file:///home/lukexodus/projects/anki-forge/docs/guide/STUDY-PROFILES-GUIDE.md).
 
 ---
 
@@ -236,12 +238,22 @@ All tools live in `~/projects/anki-forge/` and are symlinked into `~/.local/bin/
   * `--push-drafts-suspended` — push `status: draft` cards too, tagged `ai-draft`, and immediately suspend them.
   * `--recreate-missing` — re-add notes whose `<!-- anki-id: ... -->` no longer exists in Anki and update the ID in place.
   * `--force-update` / `--no-audio` / `--no-backlinks` / `--url <http://localhost:8765>`.
+* **`anki-profile`** ([Study Profiles Guide](file:///home/lukexodus/projects/anki-forge/docs/guide/STUDY-PROFILES-GUIDE.md)):
+  * `catalog` / `status` / `plan` / `drift` — inspect declarative profiles and diff against Anki (works live via AnkiConnect `/api/v1` or offline via read-only SQLite).
+  * `apply` (`--dry-run`, `--allow-warnings`, `--reschedule-fsrs`) — compile `config/study-profiles.json` + `config/deck-assignments.json` into deduplicated `AF:` presets and assign decks while preserving Anki-optimized FSRS weights.
+  * `assign` (`--deck`, `--profile`, `--bucket`, `--retention`, `--apply`, or interactive `fzf`) — map decks/globs to study profiles.
+  * `prune` (`--include-legacy`, `--apply`) — dry-run by default; removes unused `AF:` (or legacy) presets.
+* **`anki-summrize`** ([Summrize Scraper Guide](file:///home/lukexodus/projects/anki-forge/docs/guide/SUMMRIZE-GUIDE.md)):
+  * `--status-report` / `--list-categories` — inspect SQLite progress (`~/.local/state/anki-forge/summrize/state.db`) or site categories.
+  * `--category <name>` / `--book <slug>` / `--types <list>` / `--layout recall|reading` / `--status approved|suspend|draft` — filter and format scraped cards into `~/Documents/Knowledge/Flashcards/Summrize/`.
+  * `--refresh` / `--retry-failed` / `--rebuild-only` / `--overwrite-existing` — resumable, non-destructive merging and offline rebuilds.
+  * `--apkg <path>` / `--sync` / `--llm` — export standalone `.apkg`, push via AnkiConnect, or distill via Loom Shuttle.
 
 ### How It Works Under the Hood & Maintenance
 
 * **Two-Channel Data Access**:
-  * **Writes (`anki-sync-md`, `anki-add-card`)** strictly go through **AnkiConnect** (`http://127.0.0.1:8765`) while Anki is open — never writing to `collection.anki2` directly, so AnkiWeb sync state stays safe.
-  * **Reads when Anki is closed (`anki-due`, `anki-mcp`, `anki-leech-doctor`, `anki-bridge`)** try AnkiConnect first (1s timeout) and transparently fall back to read-only SQLite (`?mode=ro&immutable=1`).
+  * **Writes (`anki-sync-md`, `anki-add-card`, `anki-profile apply/prune`)** strictly go through **AnkiConnect** (`http://127.0.0.1:8765`, including `/api/v1` for presets) while Anki is open — never writing to `collection.anki2` directly, so AnkiWeb sync state stays safe.
+  * **Reads when Anki is closed (`anki-due`, `anki-mcp`, `anki-leech-doctor`, `anki-bridge`, `anki-profile plan/status`)** try AnkiConnect first (1–1.5s timeout) and transparently fall back to read-only SQLite (`?mode=ro&immutable=1`).
 * **Idempotent Sync (`anki-id` + `anki-hash`)**: Creating a card writes `<!-- anki-id: ... -->` and `<!-- anki-hash: ... -->` atomically back into `.cards.md`. Re-runs skip unchanged cards unless edited or `--force-update` is passed.
 * **Addon Maintenance Notes (Arch Python 3.14)**:
   * Manually installed addons (`2055492159` AnkiConnect, `759844606` FSRS Helper) must have `"config": {}` (never `null`) in `meta.json`.
@@ -254,7 +266,7 @@ All tools live in `~/projects/anki-forge/` and are symlinked into `~/.local/bin/
 Run the offline `unittest` suite (uses a local mock AnkiConnect HTTP server and mock Loom shuttle failover — safe to run anytime without touching your live Anki profile):
 
 ```bash
-python3 -m unittest ~/projects/anki-forge/test_anki_toolkit.py -v
+python3 -m unittest discover -s tests -v
 ```
 
 Verify Loom Shuttle CONTRACT v1.1 integration offline (no Chromium launched):
