@@ -19,12 +19,14 @@
 │   │   ├── STATS-DOCTOR-GUIDE.md
 │   │   ├── STUDY-PROFILES-GUIDE.md
 │   │   ├── SUMMRIZE-GUIDE.md
-│   │   └── TWO-WAY-SYNC-GUIDE.md
+│   │   ├── TWO-WAY-SYNC-GUIDE.md
+│   │   └── USER-GUIDE.md
 │   ├── prompts
 │   │   ├── STANDALONE-ADOPTION-PROMPT.md
 │   │   └── STANDALONE-PROMPT-TEMPLATE.md
 │   ├── reports
 │   │   ├── FUT-006-vibe-stats-doctor-core.md
+│   │   ├── FUT-007-vibe-pull-deck-merge.md
 │   │   ├── PROF-001-gemini-study-profiles.md
 │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
 │   │   └── TASK-TEMPLATE.md
@@ -42,10 +44,12 @@
 │   └── anki-binds.lua
 ├── patch
 │   ├── FUT-006-vibe-stats-doctor-core.patch
+│   ├── FUT-007-vibe-pull-deck-merge.patch
 │   ├── PROF-001-gemini-study-profiles.patch
 │   └── SCRAPE-001-gemini-summrize-scraper.patch
 ├── scripts
 │   ├── apc-bundle.sh
+│   ├── install-bin.sh
 │   ├── manage-decisions.py
 │   ├── README.md
 │   ├── task-worktree.sh

@@ -18,6 +18,7 @@ PROFILE_CORE=(
   docs/tasks/high-level-tasks.md
   docs/prompts/STANDALONE-ADOPTION-PROMPT.md
   docs/guide/COLLABORATOR-GUIDE.md
+  docs/guide/USER-GUIDE.md
 )
 
 PROFILE_DEV=(

@@ -1,5 +1,7 @@
 # Polymath & Polyglot Agentic Anki Blueprint (Arch Linux + Omarchy Quattro)
 
+> **Start here for day-to-day usage:** [docs/guide/USER-GUIDE.md](file:///home/lukexodus/projects/spool/docs/guide/USER-GUIDE.md) — the daily loop (capture → triage → sync → pull → stats), all 15 commands, and how it works under the hood.
+
 > *Understand first in Markdown, PDF, or EPUB. Let Loom Shuttle synthesize draft `.cards.md` files at zero API cost. Approve only what you want to remember, then sync bidirectionally into Anki.*
 
 ---
@@ -205,18 +207,18 @@ All tools live in `~/projects/spool/` and are symlinked into `~/.local/bin/` (on
 
 | Command | Script | Purpose |
 | :--- | :--- | :--- |
-| `anki-capture` | [anki_capture.py](file:///home/lukexodus/projects/spool/anki_capture.py) | Capture clipboard/selection, `--ocr` (`--ocr-lang`), stdin, or `--file <note.md>` -> draft `.cards.md` via Loom Shuttle |
-| `anki-sync-md` | [anki_sync_md.py](file:///home/lukexodus/projects/spool/anki_sync_md.py) | Bidirectional sync with hash-skip, `<!-- status: delete -->`, Obsidian backlinks, Kokoro TTS (`<!-- audio: ... -->`), custom models |
-| `anki-triage` | [anki_triage.py](file:///home/lukexodus/projects/spool/anki_triage.py) | Interactive `fzf` + `bat` approval TUI for `status: draft` cards across vaults |
-| `anki-loom-batch` | [anki_loom_batch.py](file:///home/lukexodus/projects/spool/anki_loom_batch.py) | Syllabus-aware Loom `weave` topic folder $\rightarrow$ single deduplicated `<topic>.cards.md` |
-| `anki-leech-doctor` | [anki_leech_doctor.py](file:///home/lukexodus/projects/spool/anki_leech_doctor.py) | Diagnoses `tag:leech` / high-lapse cards and drafts atomic replacements |
-| `anki-bridge` | [anki_bridge.py](file:///home/lukexodus/projects/spool/anki_bridge.py) | Cross-domain Polymath "Bridge Cards" from two distinct decks |
-| `anki-shadow` | [anki_shadow.py](file:///home/lukexodus/projects/spool/anki_shadow.py) | Active speaking & shadowing drill (Kokoro TTS + `pw-record` + `whisper-cli` + Loom Shuttle) |
-| `anki-mcp` | [anki_mcp.py](file:///home/lukexodus/projects/spool/anki_mcp.py) | MCP JSON-RPC 2.0 stdio server (`anki-memory`) for Antigravity / Claude Code |
+| `anki-capture` | [capture.py](file:///home/lukexodus/projects/spool/src/spool/capture.py) | Capture clipboard/selection, `--ocr` (`--ocr-lang`), stdin, or `--file <note.md>` -> draft `.cards.md` via Loom Shuttle |
+| `anki-sync-md` | [sync_md.py](file:///home/lukexodus/projects/spool/src/spool/sync_md.py) | Bidirectional sync with hash-skip, `<!-- status: delete -->`, Obsidian backlinks, Kokoro TTS (`<!-- audio: ... -->`), custom models |
+| `anki-triage` | [triage.py](file:///home/lukexodus/projects/spool/src/spool/triage.py) | Interactive `fzf` + `bat` approval TUI for `status: draft` cards across vaults |
+| `anki-loom-batch` | [loom_batch.py](file:///home/lukexodus/projects/spool/src/spool/loom_batch.py) | Syllabus-aware Loom `weave` topic folder $\rightarrow$ single deduplicated `<topic>.cards.md` |
+| `anki-leech-doctor` | [leech_doctor.py](file:///home/lukexodus/projects/spool/src/spool/leech_doctor.py) | Diagnoses `tag:leech` / high-lapse cards and drafts atomic replacements |
+| `anki-bridge` | [bridge.py](file:///home/lukexodus/projects/spool/src/spool/bridge.py) | Cross-domain Polymath "Bridge Cards" from two distinct decks |
+| `anki-shadow` | [shadow.py](file:///home/lukexodus/projects/spool/src/spool/shadow.py) | Active speaking & shadowing drill (Kokoro TTS + `pw-record` + `whisper-cli` + Loom Shuttle) |
+| `anki-mcp` | [mcp_server.py](file:///home/lukexodus/projects/spool/src/spool/mcp_server.py) | MCP JSON-RPC 2.0 stdio server (`anki-memory`) for Antigravity / Claude Code |
 | `anki-summrize` | [summrize.py](file:///home/lukexodus/projects/spool/src/spool/summrize.py) | Resumable, idempotent Summrize.com scraper -> organized `.cards.md` / AnkiConnect / `.apkg` |
 | `anki-profile` | [profiles.py](file:///home/lukexodus/projects/spool/src/spool/profiles.py) | Declarative Anki Study Profile manager, compiler, drift reconciler, and `fzf` assigner |
-| `anki-due` | [anki-due.sh](file:///home/lukexodus/projects/spool/anki-due.sh) | Due card count check (`--json` for Omarchy bar widget; SQLite fallback when Anki is closed) |
-| `anki-add-card` | [anki-add-card.sh](file:///home/lukexodus/projects/spool/anki-add-card.sh) | Instant one-liner Basic card injection via AnkiConnect |
+| `anki-due` | `~/.local/bin/anki-due` (bash+python; migrate onto `spool.core` later) | Due card count check (`--json` for Omarchy bar widget; SQLite fallback when Anki is closed) |
+| `anki-add-card` | `~/.local/bin/anki-add-card` (bash+python) | Instant one-liner Basic card injection via AnkiConnect |
 | `anki-stats` (`spool-stats`) | [stats.py](file:///home/lukexodus/projects/spool/src/spool/stats.py) | FSRS retention telemetry: per-deck true retention vs tier target, workload forecast, leech hotspots (`--json`; read-only SQLite, AnkiConnect-aware) |
 | `anki-doctor` (`spool-doctor`) | [doctor.py](file:///home/lukexodus/projects/spool/src/spool/doctor.py) | One-shot health check: AnkiConnect, collection DB, FSRS, addons, tier drift, profiles, drafts, sync state (`--json`, exit 0/1/2) |
 | `anki-pull` (`spool-pull`) | [pull.py](file:///home/lukexodus/projects/spool/src/spool/pull.py) | Two-way sync: pull Anki-side edits (AnkiDroid/Yomitan) back into `.cards.md`; classifies in_sync / anki_changed / md_changed / conflict; `--new` imports Anki-only notes as drafts; check-only by default, `--apply` writes |

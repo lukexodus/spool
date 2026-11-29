@@ -1,0 +1,158 @@
+# Spool User Guide — Daily Workflow & How It Works
+
+> *Everything you need to run spool day-to-day: the draft → triage → sync → review loop, all 15 commands, the machine interfaces (bar widget, MCP), and an explanation of the machinery underneath.*
+
+Companion docs: [Two-Way Sync Guide](TWO-WAY-SYNC-GUIDE.md) · [Stats & Doctor Guide](STATS-DOCTOR-GUIDE.md) · [Study Profiles Guide](STUDY-PROFILES-GUIDE.md) · [Summrize Guide](SUMMRIZE-GUIDE.md) · [Core Architecture](../specs/phase4-core-architecture.md) (`[D-04]`) · [Learning Constitution](../specs/LEARNING-CONSTITUTION.md)
+
+---
+
+## 1. Install & verify
+
+Spool is a Python package in `~/projects/spool/` (`src/spool/`, stdlib-only — no
+dependencies to install). Commands are symlinked into `~/.local/bin/`:
+
+```bash
+cd ~/projects/spool
+./scripts/install-bin.sh        # creates anki-* and spool-* symlinks (idempotent)
+spool-doctor                    # one-shot health check of the whole stack
+```
+
+Every tool exists as **`spool-<name>`** (primary) and **`anki-<name>`** (compatibility alias for existing bindings). Most tools work **even when the Anki GUI is closed** — they fall back to read-only SQLite (`collection.anki2`, `?mode=ro&immutable=1`); only writes (`anki-sync-md`, `anki-profile apply/assign`, `spool-deck-merge --apply`) need Anki open.
+
+## 2. The daily loop
+
+```text
+read/understand (vault, PDF, loom weave)
+        │
+        ▼
+  anki-capture / anki-loom-batch      draft .cards.md (status: draft)  ← zero-API Loom Shuttle
+        │
+        ▼
+  anki-triage (fzf + bat)             review, prune, approve            ← HUMAN GATE (constitution)
+        │
+        ▼
+  anki-sync-md                        push approved → AnkiConnect
+        │                             (stamps anki-id / anki-hash / anki-mod)
+        ▼
+  Anki + AnkiDroid + Yomitan          FSRS reviews happen anywhere
+        │
+        ▼
+  anki-pull --apply                   mobile edits flow BACK into .cards.md
+        │
+        ▼
+  anki-stats / anki-doctor            verify retention & stack health
+```
+
+Quick start in one command: **`anki-hub`** — a single fzf palette listing all 20 actions (drafting, triage, sync, pull, stats, doctor, profiles, scraping).
+
+### Step by step
+
+| Step | Command | What happens |
+| :--- | :--- | :--- |
+| 1. Capture | `anki-capture --pick` / `--ocr` / `--edit` | Pick a vault note (or OCR screen region / stdin / clipboard) → Loom Shuttle drafts a sidecar `*.cards.md` with `status: draft` |
+| 1b. Batch | `anki-loom-batch <topic-dir>` | Whole `loom weave` topic (syllabus + chapters) → one `<topic>.cards.md` |
+| 2. Triage | `anki-triage` | `fzf` + `bat` TUI: `Enter` approve, `Ctrl-A` all, `Ctrl-E` edit, `Ctrl-D` delete, `Ctrl-S` suspend |
+| 3. Sync | `anki-sync-md` | Push approved cards; hash-skip unchanged; Obsidian backlinks; Kokoro TTS audio; `--dry-run` to preview |
+| 4. Pull | `anki-pull --apply --on-conflict skip` | Bring mobile/Anki edits back into `.cards.md`; `--new` imports AnkiDroid/Yomitan captures as drafts (see [Two-Way Sync Guide](TWO-WAY-SYNC-GUIDE.md)) |
+| 5. Check | `anki-stats` | Per-deck true retention vs tier target, 7-day workload forecast, leech hotspots (see [Stats & Doctor Guide](STATS-DOCTOR-GUIDE.md)) |
+| 6. Repair | `anki-leech-doctor` | Diagnoses leeches (design bug, not learner bug) and drafts replacements |
+
+Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift), `anki-deck-merge` (tier consolidation plan), `anki-bridge` (cross-domain synthesis cards), `anki-shadow` (speaking drills).
+
+## 3. Command reference (all 15)
+
+| Command | One-liner | Writes? |
+| :--- | :--- | :--- |
+| `spool-hub` | fzf palette of everything | via subcommands |
+| `spool-capture` | clipboard/stdin/OCR/vault-note → draft `.cards.md` | md (drafts) |
+| `spool-loom-batch` | loom topic dir → deduplicated `.cards.md` | md (drafts) |
+| `spool-triage` | fzf approval TUI for drafts | md (status changes) |
+| `spool-sync-md` | push approved `.cards.md` → Anki (bidirectional metadata) | Anki + md metadata |
+| `spool-pull` | pull Anki-side edits → `.cards.md`; classify; conflicts | md (only with `--apply`) |
+| `spool-stats` | retention telemetry, forecast, leech hotspots | read-only |
+| `spool-doctor` | 10-check stack health report | read-only |
+| `spool-profile` | declarative study profiles (plan/apply/assign/prune) | Anki presets (--apply) |
+| `spool-deck-merge` | consolidate decks onto 4 FSRS tier presets | Anki (--apply) |
+| `spool-leech-doctor` | diagnose + redraft leeches | md (drafts) |
+| `spool-bridge` | cross-domain synthesis cards | md (drafts) |
+| `spool-shadow` | speaking/shadowing drill (Kokoro + whisper) | audio files |
+| `spool-summrize` | scrape Summrize.com books → cards | md / `.apkg` |
+| `spool-mcp` | `anki-memory` MCP server for coding agents | drafts (inbox) |
+
+Machine-readable: every Phase 4 tool speaks `--json`. The Omarchy bar widget consumes `anki-due --json`; agents consume `spool-stats --json` / `spool-doctor --json` / `spool-pull --json`.
+
+## 4. How it works
+
+### 4.1 Layered architecture
+
+```text
+CLI layer      spool-stats, spool-doctor, spool-pull, ...  (argparse, --json always)
+                 │
+feature layer  pure computations: retention math, merge plans, HTML⇄MD inverse
+                 │
+core layer     src/spool/core/  — THE only place that touches Anki or paths
+                 ├ anki_connect.py  HTTP: v6 legacy + /api/v1 JSON-RPC (async ops)
+                 ├ sqlite_ro.py     SQL: read-only collection.anki2 (unicase fallback)
+                 ├ anki_gateway.py  AnkiGateway: live-first, SQLite-RO fallback
+                 ├ paths.py         every filesystem location (env-overridable)
+                 ├ tiers.py         Languages 90 / Tech 88 / Scriptures 92 / CVG 82
+                 ├ checks.py        health-check framework
+                 └ output.py        tables + JSON
+```
+
+Rules: feature code never touches HTTP/SQL/paths directly; pure logic is tested hermetically (fixture DBs + mock AnkiConnect servers — see `tests/`); read paths are strictly read-only; every fallback is explicit (`source: ankiconnect | sqlite-ro | none`). Details: [phase4-core-architecture.md](../specs/phase4-core-architecture.md).
+
+### 4.2 The `.cards.md` contract
+
+Frontmatter (file-level defaults): `deck`, `tags`, `status` (`draft|approved|suspend`), `model`, `audio`, `source`. Blocks separated by `---`:
+
+```markdown
+---
+deck: Tech::OS
+status: approved
+---
+
+<!-- anki-id: 1759123456789 -->
+<!-- anki-hash: 3f2a1b9c8d -->
+<!-- anki-mod: 1764400000 -->
+Q: What does copy-on-write do on fork?
+A: Pages are shared lazily and duplicated on first write.
+```
+
+Directives: `anki-id` (note id), `anki-hash` (hash of rendered fields — skip signal), `anki-mod` (note mod time — pull signal), `status: delete` (tombstone). Models: `Basic` (`Q:`/`A:`), `Cloze` (`{{c1::…}}`, `Extra:`), or any custom model via `FieldName:` headers. Full spec: [README §6](../../README.md#6-markdown-first-source-of-truth-cardsmd-spec).
+
+### 4.3 Sync state machine (`[D-05]`)
+
+```text
+                stored anki-hash == hash(md now)?
+                        md side: UNCHANGED ─┬─ CHANGED
+note.mod <= stored anki-mod?               │
+  Anki side: UNCHANGED │ CHANGED           │
+           ▼            ▼                  ▼
+        in_sync    anki_changed ──pull──▶ rewritten, re-stamped
+                        │                  (next sync-md skips it)
+                     both changed = conflict
+                        ▼
+        --on-conflict skip|pull|push  or  --interactive fzf
+```
+
+### 4.4 Fallback chain
+
+Every read goes: AnkiConnect live (1s timeout) → SQLite-RO → `source: none`. The Omarchy bar widget, `spool-stats`, `spool-doctor`, and `spool-pull` all behave identically with Anki closed.
+
+## 5. Troubleshooting
+
+| Symptom | First move |
+| :--- | :--- |
+| Something feels broken | `spool-doctor` — check the FAIL/WARN rows |
+| Retention off-target | `spool-stats` (VS TARGET column) → `anki-leech-doctor` on the hotspots |
+| Anki says a card is missing | `spool-pull` → `missing_in_anki` rows; resync with `anki-sync-md --recreate-missing` |
+| Mobile edits not in Markdown | `anki-pull --new --apply` (drafts into inbox) then triage |
+| Too many decks on wrong preset | `anki-deck-merge` plan → `--apply` with Anki open |
+| New tools not on PATH | `./scripts/install-bin.sh` |
+
+## 6. Testing
+
+```bash
+python3 -m unittest discover -s tests -v    # 32 tests, hermetic (mock servers + fixture DBs)
+```
