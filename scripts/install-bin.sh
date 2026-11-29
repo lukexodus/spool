@@ -32,6 +32,7 @@ ENTRIES=(
   "review.py:anki-review spool-review"
   "yomitan.py:anki-yomitan spool-yomitan"
   "loom_hook.py:anki-loom-hook spool-loom-hook"
+  "image_occlusion.py:anki-image-occlusion spool-image-occlusion"
 )
 
 SRC_DIR="$(pwd)/src/spool"

@@ -29,6 +29,7 @@
 │   │   ├── FUT-003-vibe-phase4d-nudges-sweep.md
 │   │   ├── FUT-006-vibe-stats-doctor-core.md
 │   │   ├── FUT-007-vibe-pull-deck-merge.md
+│   │   ├── FUT-011-vibe-phase4e-review-yomitan-hook.md
 │   │   ├── FUT-014-vibe-phase4c-drafting-friction.md
 │   │   ├── PROF-001-gemini-study-profiles.md
 │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
@@ -53,6 +54,7 @@
 │   ├── FUT-003-vibe-phase4d-nudges-sweep.patch
 │   ├── FUT-006-vibe-stats-doctor-core.patch
 │   ├── FUT-007-vibe-pull-deck-merge.patch
+│   ├── FUT-011-vibe-phase4e-review-yomitan-hook.patch
 │   ├── FUT-014-vibe-phase4c-drafting-friction.patch
 │   ├── PROF-001-gemini-study-profiles.patch
 │   └── SCRAPE-001-gemini-summrize-scraper.patch
@@ -81,6 +83,7 @@
 │       ├── deck_merge.py
 │       ├── doctor.py
 │       ├── hub.py
+│       ├── image_occlusion.py
 │       ├── __init__.py
 │       ├── leech_doctor.py
 │       ├── leech_sweep.py
@@ -103,6 +106,7 @@
 │       └── yomitan.py
 ├── tests
 │   ├── test_anki_toolkit.py
+│   ├── test_image_occlusion.py
 │   ├── test_phase4c.py
 │   ├── test_phase4d.py
 │   ├── test_phase4e.py

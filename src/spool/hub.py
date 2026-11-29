@@ -39,6 +39,7 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("25. Review Due Cards in Terminal (FUT-011)", ["anki-review"]),
     ("26. List Due Cards (JSON)", ["anki-review", "--list", "--json"]),
     ("27. Hook loom weave topic -> cards (FUT-001)", ["anki-loom-hook"]),
+    ("28. Image -> Image Occlusion draft (FUT-002)", ["anki-image-occlusion"]),
 ]
 
 

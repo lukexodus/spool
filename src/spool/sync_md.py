@@ -62,7 +62,7 @@ KOKORO_LANG_DEFAULTS: Dict[str, Tuple[str, str]] = {
 }
 
 DIRECTIVE_RE = re.compile(
-    r"<!--\s*(anki-id|anki-hash|anki-mod|deck|tags|status|model|audio|source|replaces-nid|external-id)\s*:\s*(.*?)\s*-->",
+    r"<!--\s*(anki-id|anki-hash|anki-mod|deck|tags|status|model|audio|source|replaces-nid|external-id|occlusions)\s*:\s*(.*?)\s*-->",
     re.IGNORECASE,
 )
 CLOZE_RE = re.compile(r"\{\{c\d+::")
@@ -76,6 +76,7 @@ class CardBlock:
     anki_id: Optional[int] = None
     anki_hash: Optional[str] = None
     anki_mod: Optional[int] = None
+    occlusions: Optional[str] = None
     deck: str = "Default"
     tags: List[str] = field(default_factory=list)
     status: str = "approved"
@@ -233,6 +234,7 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
     anki_id: Optional[int] = None
     anki_hash: Optional[str] = None
     anki_mod: Optional[int] = None
+    occlusions: Optional[str] = None
 
     for match in DIRECTIVE_RE.finditer(raw_block):
         key = match.group(1).lower()
@@ -249,6 +251,8 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
                 anki_mod = int(val)
             except ValueError:
                 pass
+        elif key == "occlusions" and val:
+            occlusions = val
         elif key == "deck" and val:
             deck = val
         elif key == "tags":
@@ -273,6 +277,7 @@ def parse_card_block(raw_block: str, index: int, defaults: Dict[str, Any]) -> Ca
         anki_id=anki_id,
         anki_hash=anki_hash,
         anki_mod=anki_mod,
+        occlusions=occlusions,
         deck=deck,
         tags=tags,
         status=status,
@@ -481,6 +486,9 @@ def extract_fields(
             start = m.end()
             end = field_matches[i + 1].start() if i + 1 < len(field_matches) else len(body)
             fields[fname] = md_to_anki_html(body[start:end].strip(), md_dir, client, dry_run)
+        if card.occlusions:
+            # Image Occlusion shapes are raw JSON — must bypass HTML escaping
+            fields["Occlusion"] = card.occlusions
         return card.model, fields
 
     is_cloze = (

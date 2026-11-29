@@ -49,6 +49,7 @@ PROFILE_DEV=(
   src/spool/review.py
   src/spool/yomitan.py
   src/spool/loom_hook.py
+  src/spool/image_occlusion.py
   omarchy/local.anki/BarWidget.qml
   src/spool/leech_doctor.py
   src/spool/mcp_server.py
@@ -63,6 +64,7 @@ PROFILE_DEV=(
   tests/test_phase4c.py
   tests/test_phase4d.py
   tests/test_phase4e.py
+  tests/test_image_occlusion.py
 )
 
 # full: union of all profiles, de-duplicated during resolution
