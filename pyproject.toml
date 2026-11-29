@@ -30,6 +30,9 @@ spool-deck-merge = "spool.deck_merge:main"
 spool-lint = "spool.lint:main"
 spool-nudge = "spool.nudge:main"
 spool-leech-sweep = "spool.leech_sweep:main"
+spool-review = "spool.review:main"
+spool-yomitan = "spool.yomitan:main"
+spool-loom-hook = "spool.loom_hook:main"
 
 # Backward-compatible anki-* aliases (Hyprland / Neovim / Omarchy bar)
 anki-sync-md = "spool.sync_md:main"
@@ -50,6 +53,9 @@ anki-deck-merge = "spool.deck_merge:main"
 anki-lint = "spool.lint:main"
 anki-nudge = "spool.nudge:main"
 anki-leech-sweep = "spool.leech_sweep:main"
+anki-review = "spool.review:main"
+anki-yomitan = "spool.yomitan:main"
+anki-loom-hook = "spool.loom_hook:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spool"]

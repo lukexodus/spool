@@ -36,6 +36,9 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("22. Leech Doctor + Vault Context (FUT-005)", ["anki-leech-doctor", "--vault-context"]),
     ("23. Leech Sweep Report (deck-filtered hotspots)", ["anki-leech-sweep"]),
     ("24. Bar Nudge JSON (due + leeches + retention alerts)", ["anki-nudge", "--json"]),
+    ("25. Review Due Cards in Terminal (FUT-011)", ["anki-review"]),
+    ("26. List Due Cards (JSON)", ["anki-review", "--list", "--json"]),
+    ("27. Hook loom weave topic -> cards (FUT-001)", ["anki-loom-hook"]),
 ]
 
 

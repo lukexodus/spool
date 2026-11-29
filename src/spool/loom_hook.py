@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""
+loom_hook.py - `spool-loom-hook` (FUT-001): trigger card drafting from loom output.
+
+Two modes:
+  spool-loom-hook <topic-dir>            one-shot: if <topic-dir>/syllabus.md exists,
+                                         run the loom-batch pipeline (same as anki-loom-batch)
+  spool-loom-hook --watch <dir> [...]    poll every --interval seconds for a new
+                                         <name>/syllabus.md under <dir> and hook it
+
+Designed to be called from loom's export step or a systemd/inotify watcher —
+spool stays decoupled from the loom repo; communication is via the filesystem.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from . import loom_batch
+from .core.paths import default_paths
+
+
+def hook_dir(topic_dir: Path, backend: str = "auto", dry_run: bool = False) -> Dict[str, Any]:
+    """Run the loom-batch pipeline on a topic dir. Returns a result dict."""
+    topic_dir = Path(topic_dir).expanduser().resolve()
+    if not topic_dir.is_dir():
+        return {"ok": False, "error": f"not a directory: {topic_dir}"}
+    syllabus = topic_dir / "syllabus.md"
+    if not syllabus.is_file():
+        return {"ok": False, "error": f"no syllabus.md in {topic_dir} — not a loom weave topic?"}
+    if dry_run:
+        return {"ok": True, "dry_run": True, "topic": topic_dir.name}
+    rc = loom_batch.main([str(topic_dir), "--backend", backend])
+    out = topic_dir / f"{topic_dir.name}.cards.md"
+    return {"ok": rc == 0, "rc": rc, "topic": topic_dir.name, "cards_md": str(out) if out.is_file() else None}
+
+
+def watch(root: Path, interval: float, backend: str, seen: Optional[set] = None) -> None:
+    """Poll `root` for new */syllabus.md topic dirs and hook each once."""
+    root = Path(root).expanduser().resolve()
+    seen = seen if seen is not None else set()
+    print(f"watching {root} every {interval}s for new loom topics (Ctrl-C to stop)", flush=True)
+    try:
+        while True:
+            if root.is_dir():
+                for sub in sorted(root.iterdir()):
+                    if sub.is_dir() and (sub / "syllabus.md").is_file() and str(sub) not in seen:
+                        seen.add(str(sub))
+                        print(f"[hook] new topic: {sub.name}", flush=True)
+                        res = hook_dir(sub, backend=backend)
+                        print(f"[hook] {sub.name}: {'OK' if res.get('ok') else res.get('error')}", flush=True)
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        print("watch stopped")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="spool-loom-hook",
+        description="FUT-001: hook loom weave topics -> .cards.md drafting (one-shot or --watch).",
+    )
+    p.add_argument("paths", nargs="*", help="topic dir(s) to hook now")
+    p.add_argument("--watch", metavar="ROOT", default=None, help="watch ROOT for new <topic>/syllabus.md dirs")
+    p.add_argument("--interval", type=float, default=30.0, help="watch poll interval seconds")
+    p.add_argument("--backend", default="auto", help="LLM backend (default auto -> Loom Shuttle)")
+    p.add_argument("--dry-run", action="store_true", help="validate dirs without drafting")
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    rc = 0
+    for p in args.paths:
+        res = hook_dir(Path(p), backend=args.backend, dry_run=args.dry_run)
+        print(f"[hook] {p}: {res}")
+        if not res.get("ok"):
+            rc = 1
+    if args.watch:
+        watch(Path(args.watch), args.interval, args.backend)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

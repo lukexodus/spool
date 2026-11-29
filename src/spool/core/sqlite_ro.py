@@ -163,6 +163,19 @@ def fetch_forecast(con: sqlite3.Connection, days_since_crt: int, horizon_days: i
     }
 
 
+def fetch_due_card_ids(con: sqlite3.Connection, days_since_crt: int,
+                       did: Optional[int] = None) -> List[int]:
+    """Card ids due now (queue=1 or review/day-learning due <= today), optional deck."""
+    sql = (
+        "SELECT id FROM cards WHERE queue = 1 OR (queue IN (2, 3) AND due <= ?)"
+    )
+    params: tuple = (days_since_crt,)
+    if did is not None:
+        sql += " AND did = ?"
+        params = (days_since_crt, did)
+    return [int(r[0]) for r in con.execute(sql, params).fetchall()]
+
+
 def fetch_revlog(con: sqlite3.Connection, since_ms: int) -> List[RevlogRow]:
     return [
         RevlogRow(id=int(r[0]), cid=int(r[1]), ease=int(r[2]), ivl=int(r[3]),

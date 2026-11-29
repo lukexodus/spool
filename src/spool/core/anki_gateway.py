@@ -181,6 +181,29 @@ class AnkiGateway:
 
     # -- live-first high-level reads ----------------------------------------
 
+    def due_card_ids(self, deck_name: str = "") -> List[int]:
+        """Card ids due now. Live findCards first; SQLite fallback. deck_name filters by substring."""
+        if self.live_available():
+            try:
+                q = "is:due"
+                if deck_name:
+                    q = f'is:due deck:"{deck_name}"'
+                return [int(c) for c in (self.invoke("findCards", query=q) or [])]
+            except AnkiAccessError:
+                pass
+        con = self.connect()
+        try:
+            info = sqlite_ro.fetch_col_info(con)
+            did = None
+            if deck_name:
+                for d in sqlite_ro.fetch_decks(con):
+                    if deck_name.lower() in d.name.lower():
+                        did = d.id
+                        break
+            return sqlite_ro.fetch_due_card_ids(con, info.days_since_crt, did=did)
+        finally:
+            con.close()
+
     def due_summary(self) -> Dict[str, Any]:
         """Total due + per-deck breakdown. Live AnkiConnect first, SQLite fallback."""
         if self.live_available():

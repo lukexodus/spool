@@ -62,15 +62,15 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
 | FUT-008 | Card quality linter `spool-lint` (`src/spool/lint.py`) + doctor `card-quality` check | `done` | 8 constitution-grounded rules (L1–L8); `--json`, exit 1 on errors; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-014-vibe-phase4c-drafting-friction.md) |
 | FUT-003 | Leech sweep tooling `spool-leech-sweep` (`src/spool/leech_sweep.py`) | `done` | Deck-filtered hotspot report (live+SQLite), `--doctor` redraft with `--vault-context`, `--suspend-new --apply` (dry-run default); see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-003-vibe-phase4d-nudges-sweep.md) |
 | FUT-010 | Bar nudges via `spool-nudge` + Omarchy widget | `done` | `spool-nudge --json` = due + leech hotspots + retention alerts; widget `omarchy/local.anki/BarWidget.qml` (deployed to `~/.config/omarchy/plugins/local.anki/`) shows ⚠ badge, falls back to `anki-due --json`; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-003-vibe-phase4d-nudges-sweep.md) |
+| FUT-011 | `spool-review` terminal review TUI (`src/spool/review.py`) | `done` | Due cards via live/SQLite, grades through AnkiConnect `guiAnswerCard` (verified supported), `--list --json` read-only; see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-011-vibe-phase4e-review-yomitan-hook.md) |
+| FUT-013 | `spool-yomitan` AnkiConnect shim on :8766 (`src/spool/yomitan.py`) | `done` | Yomitan `addNote`/`multi` → `status: draft` blocks in the inbox (no anki-id; sync creates real notes); other actions get canned replies; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-011-vibe-phase4e-review-yomitan-hook.md) |
+| FUT-001 | `spool-loom-hook` (`src/spool/loom_hook.py`) | `done` | one-shot topic-dir hook into loom-batch + `--watch` polling mode; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-011-vibe-phase4e-review-yomitan-hook.md) |
 
 ### Phase 4 backlog (`open`) — full descriptions in `docs/tasks/high-level-tasks.md`
 
 | ID | Idea |
 | :--- | :--- |
-| FUT-001 | Loom direct integration (auto `loom-batch` after `loom weave` / vault export) |
 | FUT-002 | Native Image Occlusion pipeline from tapestry/screenshots/OCR |
 | FUT-004 | Polyglot audio: JP/ZH Whisper models, Hebrew/Arabic HyperTTS |
-| FUT-011 | `spool-review` desktop review TUI |
-| FUT-013 | `spool-yomitan` browser mining into `.cards.md` drafts |
 
 Architecture for all Phase 4+ work: `src/spool/core/` (see `docs/specs/phase4-core-architecture.md`, `[D-04]`).
