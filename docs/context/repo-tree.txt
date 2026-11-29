@@ -26,6 +26,7 @@
 │   │   └── STANDALONE-PROMPT-TEMPLATE.md
 │   ├── reports
 │   │   ├── DOCS-001-vibe-user-guide-context-refresh.md
+│   │   ├── FUT-002-vibe-image-occlusion.md
 │   │   ├── FUT-003-vibe-phase4d-nudges-sweep.md
 │   │   ├── FUT-006-vibe-stats-doctor-core.md
 │   │   ├── FUT-007-vibe-pull-deck-merge.md
@@ -51,6 +52,7 @@
 │       └── BarWidget.qml
 ├── patch
 │   ├── DOCS-001-vibe-user-guide-context-refresh.patch
+│   ├── FUT-002-vibe-image-occlusion.patch
 │   ├── FUT-003-vibe-phase4d-nudges-sweep.patch
 │   ├── FUT-006-vibe-stats-doctor-core.patch
 │   ├── FUT-007-vibe-pull-deck-merge.patch
@@ -82,6 +84,7 @@
 │       ├── capture.py
 │       ├── deck_merge.py
 │       ├── doctor.py
+│       ├── due.py
 │       ├── hub.py
 │       ├── image_occlusion.py
 │       ├── __init__.py
@@ -107,6 +110,7 @@
 ├── tests
 │   ├── test_anki_toolkit.py
 │   ├── test_image_occlusion.py
+│   ├── test_packaging.py
 │   ├── test_phase4c.py
 │   ├── test_phase4d.py
 │   ├── test_phase4e.py

@@ -34,6 +34,7 @@ spool-review = "spool.review:main"
 spool-yomitan = "spool.yomitan:main"
 spool-loom-hook = "spool.loom_hook:main"
 spool-image-occlusion = "spool.image_occlusion:main"
+spool-due = "spool.due:main"  # NOTE: no anki-due alias — would clobber legacy ~/.local/bin/anki-due
 
 # Backward-compatible anki-* aliases (Hyprland / Neovim / Omarchy bar)
 anki-sync-md = "spool.sync_md:main"

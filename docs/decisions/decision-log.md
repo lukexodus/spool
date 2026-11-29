@@ -88,3 +88,12 @@ This file exists so that across API-credit-limited handoffs between APC AI insta
 - **Reasoning:** Native IO (verified present in Anki 26.09: fields `Occlusion`/`Image`/`Header`/`Back Extra`/`Comments`) beats the legacy "Image Occlusion Enhanced" addon; label-level masks respect dual coding/coherence; keeping shapes in the md sidecar preserves markdown-first canonicality with a lossless round-trip.
 - **Affects:** `src/spool/image_occlusion.py` (new), `src/spool/sync_md.py` (`occlusions` directive + raw `Occlusion` injection), `pyproject.toml`, `src/spool/hub.py`, `scripts/install-bin.sh`, `scripts/apc-bundle.sh`, `tests/test_image_occlusion.py`, `docs/tasks/status.md`.
 - **Note for APC:** ID D-09 was not APC-reserved; renumber at merge if needed.
+
+---
+
+**[D-10]** Merge-readiness guards are now executable tests; `spool-due` ships without an `anki-due` alias on purpose.
+- **Date / Session:** 2026-11-29 (task OPS-001)
+- **Decision:** (1) `tests/test_packaging.py` enforces: every `pyproject.toml` entrypoint module exists, every `spool-*` entrypoint is covered by `scripts/install-bin.sh`, no `anki-due` alias ever exists (it would make the installer overwrite the legacy real file at `~/.local/bin/anki-due`), every `hub.py` action references an installed command, and every `src/spool/*.py` module is in `apc-bundle.sh` PROFILE_DEV (this caught 7 modules missing from the bundle — now fixed). (2) New `src/spool/due.py` (`spool-due`) is the core-based due count; the Omarchy widget already prefers `spool-nudge --json` (superset) with `anki-due --json` fallback, so migrating callers to `spool-due`/`spool-nudge` is safe and the legacy script can be retired manually later. (3) `spool-pull` live bulk fetch uses a 15s gateway timeout and 100-item batches (was 1s/200–500 → timed out on the real 3,579-note collection; now ~52s live, instant via SQLite-RO).
+- **Reasoning:** Six stacked branches are only safe to merge if packaging can't drift silently; executable guards turn "did I wire it?" into a test. The `anki-due` alias ban prevents an installer foot-gun on a real (non-symlink) user file.
+- **Affects:** `src/spool/due.py` (new), `src/spool/pull.py` (timeout/batching), `tests/test_packaging.py` (new), `scripts/apc-bundle.sh`, `scripts/install-bin.sh`, `pyproject.toml`, `src/spool/hub.py`, `README.md`, `docs/guide/USER-GUIDE.md`, `docs/tasks/status.md`.
+- **Note for APC:** ID D-10 was not APC-reserved; renumber at merge if needed.

@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Packaging consistency guards: entrypoints, installer, hub, and bundle must agree.
+
+Catches the classic drift: a new CLI added to pyproject but missing from
+scripts/install-bin.sh (so it never lands on PATH), or a hub action pointing at
+a command that doesn't exist.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def _pyproject_scripts() -> dict:
+    text = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    section = text.split("[project.scripts]", 1)[1].split("[", 1)[0]
+    out = {}
+    for line in section.splitlines():
+        m = re.match(r'^([A-Za-z0-9_-]+)\s*=\s*"([^"]+)"', line.strip())
+        if m:
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+class PackagingTests(unittest.TestCase):
+    def test_every_entrypoint_module_exists(self) -> None:
+        scripts = _pyproject_scripts()
+        self.assertGreater(len(scripts), 20)
+        for name, target in scripts.items():
+            mod = target.split(":")[0].replace(".", "/")
+            path = REPO / "src" / f"{mod}.py"
+            self.assertTrue(path.is_file(), f"entrypoint {name} -> {target} but {path} missing")
+
+    def test_install_bin_covers_all_spool_entrypoints(self) -> None:
+        scripts = _pyproject_scripts()
+        installer = (REPO / "scripts" / "install-bin.sh").read_text(encoding="utf-8")
+        missing = [name for name in scripts
+                   if name.startswith("spool-")
+                   and re.search(rf"[: \"]{re.escape(name)}(?:[ \"])", installer) is None]
+        # anki-due is intentionally excluded (legacy real file at ~/.local/bin/anki-due)
+        self.assertEqual(missing, [], f"spool-* entrypoints missing from install-bin.sh: {missing}")
+
+    def test_no_anki_due_alias(self) -> None:
+        # guard: never add an anki-due alias — install-bin would clobber the legacy real file
+        scripts = _pyproject_scripts()
+        self.assertNotIn("anki-due", scripts)
+
+    def test_hub_actions_reference_existing_commands(self) -> None:
+        from spool import hub
+        installer = (REPO / "scripts" / "install-bin.sh").read_text(encoding="utf-8")
+        for label, cmd in hub.ACTIONS:
+            base = cmd[0]
+            installed = re.search(rf"[: \"]{re.escape(base)}(?:[ \"]|$)", installer) is not None
+            # anki-due = legacy real file at ~/.local/bin, intentionally not managed by install-bin
+            self.assertTrue(
+                installed or base in ("foot", "anki", "anki-due"),
+                f"hub action '{label}' runs '{base}' which is not installed by install-bin.sh",
+            )
+
+    def test_bundle_dev_covers_all_src_modules(self) -> None:
+        bundle = (REPO / "scripts" / "apc-bundle.sh").read_text(encoding="utf-8")
+        for path in sorted((REPO / "src" / "spool").glob("*.py")):
+            if path.name == "__init__.py":
+                continue
+            rel = f"src/spool/{path.name}"
+            self.assertIn(rel, bundle, f"{rel} missing from apc-bundle.sh")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class DueTests(unittest.TestCase):
+    def test_due_json_dead_channel(self) -> None:
+        import io
+        import json
+        import tempfile
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from spool import due
+        with tempfile.TemporaryDirectory() as td:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = due.main(["--json", "--db", str(Path(td) / "none.anki2"), "--url", "http://127.0.0.1:1"])
+            self.assertEqual(rc, 0)
+            d = json.loads(buf.getvalue())
+            self.assertEqual(d["source"], "none")
+            self.assertEqual(d["due"], 0)
+            self.assertFalse(d["running"])
+
+    def test_due_live_against_real_collection_if_present(self) -> None:
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from spool import due
+        from spool.core.paths import default_paths
+        db = default_paths().collection_db
+        if not db.is_file():
+            self.skipTest("no real collection on this machine")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = due.main(["--json", "--url", "http://127.0.0.1:1"])  # dead url -> sqlite-ro
+        self.assertEqual(rc, 0)
+        d = json.loads(buf.getvalue())
+        self.assertEqual(d["source"], "sqlite-ro")
+        self.assertGreater(d["due"], 0)

@@ -183,7 +183,7 @@ def _batch(items: List[Any], size: int) -> List[List[Any]]:
 
 def fetch_notes_live(gateway: AnkiGateway, note_ids: List[int]) -> Dict[int, NoteView]:
     out: Dict[int, NoteView] = {}
-    for chunk in _batch(note_ids, 200):
+    for chunk in _batch(note_ids, 100):
         infos = gateway.invoke("notesInfo", notes=chunk) or []
         for info in infos:
             nid = int(info.get("noteId") or 0)
@@ -195,14 +195,16 @@ def fetch_notes_live(gateway: AnkiGateway, note_ids: List[int]) -> Dict[int, Not
                 fields=fields, tags=list(info.get("tags") or []),
                 mod=int(info.get("mod") or 0),
             )
-    # deck per note via cards (batched findCards)
-    for chunk in _batch(list(out.keys()), 200):
+    # deck per note via cards (batched findCards + cardsInfo; first card per note is enough)
+    for chunk in _batch(list(out.keys()), 100):
         query = " OR ".join(f"nid:{nid}" for nid in chunk)
         cids = gateway.invoke("findCards", query=query) or []
-        for cchunk in _batch(cids, 500):
+        seen_notes: set[int] = set()
+        for cchunk in _batch(cids, 100):
             for c in gateway.invoke("cardsInfo", cards=cchunk) or []:
                 nid = int(c.get("note") or 0)
-                if nid in out and not out[nid].deck:
+                if nid in out and nid not in seen_notes:
+                    seen_notes.add(nid)
                     out[nid].deck = str(c.get("deckName") or "")
     return out
 
@@ -480,6 +482,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     gateway = AnkiGateway(
         paths=paths, base_url=args.url,
         db_path=Path(args.db).expanduser() if args.db else None,
+        live_timeout=15.0,  # bulk notesInfo/cardsInfo over thousands of notes needs more than the 1s probe
     )
     source = gateway.channel
     if source == "none":

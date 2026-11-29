@@ -24,6 +24,14 @@ PROFILE_CORE=(
 PROFILE_DEV=(
   "${PROFILE_CORE[@]}"
   src/spool/sync_md.py
+  src/spool/capture.py
+  src/spool/triage.py
+  src/spool/hub.py
+  src/spool/loom_batch.py
+  src/spool/leech_doctor.py
+  src/spool/bridge.py
+  src/spool/shadow.py
+  src/spool/due.py
   src/spool/summrize_parser.py
   src/spool/apkg_export.py
   src/spool/summrize.py
@@ -51,7 +59,6 @@ PROFILE_DEV=(
   src/spool/loom_hook.py
   src/spool/image_occlusion.py
   omarchy/local.anki/BarWidget.qml
-  src/spool/leech_doctor.py
   src/spool/mcp_server.py
   docs/specs/phase4-core-architecture.md
   config/study-profiles.json
@@ -65,6 +72,7 @@ PROFILE_DEV=(
   tests/test_phase4d.py
   tests/test_phase4e.py
   tests/test_image_occlusion.py
+  tests/test_packaging.py
 )
 
 # full: union of all profiles, de-duplicated during resolution
