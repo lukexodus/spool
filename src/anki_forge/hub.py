@@ -25,6 +25,8 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("11. Polymath Bridge Cards (cross-domain)", ["anki-bridge"]),
     ("12. Check Due Count", ["anki-due"]),
     ("13. Scrape Summrize.com Books -> Cards", ["anki-summrize"]),
+    ("14. Study Profiles: Plan / Drift Check", ["anki-profile", "plan"]),
+    ("15. Study Profiles: Assign Profile (fzf)", ["anki-profile", "assign"]),
 ]
 
 

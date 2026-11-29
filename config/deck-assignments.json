@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "managed_prefix": "AF:",
+  "rules": [
+    {
+      "match": "Languages::English-Vocabulary",
+      "profile": "polyglot-vocab-random",
+      "fsrs_bucket": "languages-english-vocab"
+    },
+    {
+      "match": "Languages::English-Vocabulary::*",
+      "profile": "polyglot-vocab-random",
+      "fsrs_bucket": "languages-english-vocab"
+    },
+    {
+      "match": "Languages::*",
+      "profile": "polyglot-grounded",
+      "fsrs_bucket": "auto_subdeck"
+    },
+    {
+      "match": "Languages",
+      "profile": "polyglot-grounded",
+      "fsrs_bucket": "languages-root"
+    },
+    {
+      "match": "Tech",
+      "profile": "technical-sequential",
+      "fsrs_bucket": "tech"
+    },
+    {
+      "match": "Tech::*",
+      "profile": "technical-sequential",
+      "fsrs_bucket": "tech"
+    },
+    {
+      "match": "CVG",
+      "profile": "polymath-broad",
+      "fsrs_bucket": "cvg"
+    },
+    {
+      "match": "CVG::*",
+      "profile": "polymath-broad",
+      "fsrs_bucket": "cvg"
+    },
+    {
+      "match": "Summrize",
+      "profile": "polymath-broad",
+      "fsrs_bucket": "summrize",
+      "overrides": {
+        "new_per_day": 5
+      }
+    },
+    {
+      "match": "Summrize::*",
+      "profile": "polymath-broad",
+      "fsrs_bucket": "summrize",
+      "overrides": {
+        "new_per_day": 5
+      }
+    },
+    {
+      "match": "Scriptures",
+      "profile": "scripture-verbatim",
+      "fsrs_bucket": "scriptures"
+    },
+    {
+      "match": "Scriptures::*",
+      "profile": "scripture-verbatim",
+      "fsrs_bucket": "scriptures"
+    }
+  ]
+}

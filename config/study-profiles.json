@@ -1,0 +1,347 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "polyglot-grounded": {
+      "id": "polyglot-grounded",
+      "name": "Polyglot Grounded (i+1)",
+      "description": "90% retention, deck-order gathering to avoid interference on ungrounded new vocab, retrievability-first reviews, sibling burying ON.",
+      "domain_tier": "language",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.90,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "deck",
+        "sort_order": "template"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 15,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 6
+      }
+    },
+    "polyglot-vocab-random": {
+      "id": "polyglot-vocab-random",
+      "name": "Polyglot Vocab (Random)",
+      "description": "88% retention, random-note gathering with template-then-random sort, retrievability-first reviews, low daily intake.",
+      "domain_tier": "language",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.88,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "randomNotes",
+        "sort_order": "templateThenRandom"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 10,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 6
+      }
+    },
+    "technical-sequential": {
+      "id": "technical-sequential",
+      "name": "Technical Sequential",
+      "description": "88% retention, sequential deck gathering so prerequisite mental models build in order, retrievability-first reviews, strict leech threshold 5.",
+      "domain_tier": "technical",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.88,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "deck",
+        "sort_order": "template"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 10,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 5
+      }
+    },
+    "polymath-broad": {
+      "id": "polymath-broad",
+      "name": "Polymath Broad",
+      "description": "82% retention to keep broad CVG & book review debt sustainable, sequential chapter order, retrievability-first reviews.",
+      "domain_tier": "broad",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.82,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "deck",
+        "sort_order": "none"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 10,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 5
+      }
+    },
+    "scripture-verbatim": {
+      "id": "scripture-verbatim",
+      "name": "Scripture Verbatim",
+      "description": "92% retention, strict deck & verse-order preservation, sibling burying ON for progressive clozes.",
+      "domain_tier": "verbatim",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.92,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "deck",
+        "sort_order": "none"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 5,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 6
+      }
+    },
+    "balanced-learning": {
+      "id": "balanced-learning",
+      "name": "Balanced Learning",
+      "description": "90% retention general-purpose profile with random-note gathering and retrievability-first reviews.",
+      "domain_tier": "general",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.90,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "randomNotes",
+        "sort_order": "templateThenRandom"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 20,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 6
+      }
+    },
+    "high-retention": {
+      "id": "high-retention",
+      "name": "High Retention",
+      "description": "95% retention for intensive exam/TOPCIT/certification sprints with sequential intake.",
+      "domain_tier": "intensive",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.95,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "deck",
+        "sort_order": "template"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 10,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 5
+      }
+    },
+    "backlog-recovery": {
+      "id": "backlog-recovery",
+      "name": "Backlog Recovery",
+      "description": "Zero new cards/day, 85% retention, retrievability-ascending review order to stabilize overdue queues.",
+      "domain_tier": "recovery",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.85,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "deck",
+        "sort_order": "none"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 0,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 6
+      }
+    },
+    "light-workload": {
+      "id": "light-workload",
+      "name": "Light Workload",
+      "description": "85% retention, 5 new cards/day for low-bandwidth maintenance.",
+      "domain_tier": "light",
+      "fsrs": {
+        "enabled": true,
+        "desired_retention": 0.85,
+        "parameters": { "source": "anki_optimized" }
+      },
+      "new_cards": {
+        "gather_order": "deck",
+        "sort_order": "none"
+      },
+      "reviews": {
+        "sort_order": "retrievabilityAscending",
+        "new_mix": "afterReviews",
+        "day_learning_mix": "mixed"
+      },
+      "learning": {
+        "steps": ["10m"],
+        "relearning_steps": ["10m"]
+      },
+      "limits": {
+        "new_per_day": 5,
+        "reviews_per_day": 9999,
+        "max_interval_days": 36500
+      },
+      "burying": {
+        "new": true,
+        "reviews": true,
+        "interday_learning": true
+      },
+      "leeches": {
+        "action": "suspend",
+        "threshold": 6
+      }
+    }
+  }
+}

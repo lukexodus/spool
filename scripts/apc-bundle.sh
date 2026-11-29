@@ -26,8 +26,14 @@ PROFILE_DEV=(
   src/anki_forge/summrize_parser.py
   src/anki_forge/apkg_export.py
   src/anki_forge/summrize.py
+  src/anki_forge/profile_adapter.py
+  src/anki_forge/profile_compiler.py
+  src/anki_forge/profiles.py
+  config/study-profiles.json
+  config/deck-assignments.json
   tests/test_anki_toolkit.py
   tests/test_summrize.py
+  tests/test_profiles.py
 )
 
 # full: union of all profiles, de-duplicated during resolution

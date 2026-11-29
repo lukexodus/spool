@@ -43,6 +43,7 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
 | MCP-001 | `anki-mcp` (`src/anki_forge/mcp_server.py`) | `done` | Registered as `anki-memory` in `~/.gemini/config/mcp_config.json` & `~/.claude.json` |
 | SPLIT-001 | Split 8 bloated `Books`/`Proverbs` notes into 41 atomic cards | `done` | Synced from `~/Documents/Knowledge/Flashcards/anki-bloated-splits.cards.md` |
 | SCRAPE-001 | `anki-summrize` (`src/anki_forge/summrize.py`, `summrize_parser.py`, `apkg_export.py`) | `done` | Resumable, idempotent Summrize.com scraper (131 books, 3,541 cards) + `.cards.md` / `--sync` / `--apkg`; see [report](file:///home/lukexodus/projects/anki-forge/docs/reports/SCRAPE-001-gemini-summrize-scraper.md) |
+| PROF-001 | `anki-profile` (`src/anki_forge/profiles.py`, `profile_compiler.py`, `profile_adapter.py`) | `done` | Declarative Anki Study Profile manager, compiler, constitutional validator & `/api/v1` + SQLite-RO adapter; see [report](file:///home/lukexodus/projects/anki-forge/docs/reports/PROF-001-gemini-study-profiles.md) |
 
 ---
 
