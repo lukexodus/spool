@@ -6,10 +6,10 @@
 
 ## 1. How It Works & Where Files Live
 
-- **Source extraction** ([summrize_parser.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/summrize_parser.py)): Fetches public SSR pages (`/sitemap.xml`, `/categories`, `/books`, `/books/<slug>`), decodes Next.js React Server Components (RSC) Flight streams (including byte-length `T<hexlen>,` chunks), and converts Sanity Portable Text into clean Markdown.
+- **Source extraction** ([summrize_parser.py](file:///home/lukexodus/projects/spool/src/spool/summrize_parser.py)): Fetches public SSR pages (`/sitemap.xml`, `/categories`, `/books`, `/books/<slug>`), decodes Next.js React Server Components (RSC) Flight streams (including byte-length `T<hexlen>,` chunks), and converts Sanity Portable Text into clean Markdown.
 - **Canonical deck organization**: Each book lives in **one** canonical deck (`Summrize::<Primary Category>::<Book Title>`) to prevent duplicate reviews across overlapping categories, while carrying all categories, snippet types (`summary`, `framework`, `actionable`, `caseStudy`, `quote`), book slug, and author as hierarchical Anki tags (`summrize::cat::*`, `summrize::type::*`).
 - **Output directory**: `~/Documents/Knowledge/Flashcards/Summrize/<Primary Category>/<book-slug>.cards.md` (automatically picked up by `anki-sync-md`).
-- **Progress & cache ledger**: `~/.local/state/anki-forge/summrize/state.db` (SQLite WAL, committed atomically after every book).
+- **Progress & cache ledger**: `~/.local/state/spool/summrize/state.db` (SQLite WAL, committed atomically after every book).
 
 ---
 

@@ -1,4 +1,4 @@
-# High-Level Tasks & Future Roadmap — Anki Forge
+# High-Level Tasks & Future Roadmap — Spool
 
 This document logs **completed architecture** and **future feature ideas / integration tracks** (ready to share with another AI for brainstorming or APC delegation).
 

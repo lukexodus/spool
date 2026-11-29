@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # apc-bundle.sh — Package repository files into a self-describing, verifiable APC archive.
-# Run from the anki-forge repo root.
+# Run from the spool (formerly anki-forge) repo root.
 
 set -euo pipefail
 
@@ -22,13 +22,13 @@ PROFILE_CORE=(
 
 PROFILE_DEV=(
   "${PROFILE_CORE[@]}"
-  src/anki_forge/sync_md.py
-  src/anki_forge/summrize_parser.py
-  src/anki_forge/apkg_export.py
-  src/anki_forge/summrize.py
-  src/anki_forge/profile_adapter.py
-  src/anki_forge/profile_compiler.py
-  src/anki_forge/profiles.py
+  src/spool/sync_md.py
+  src/spool/summrize_parser.py
+  src/spool/apkg_export.py
+  src/spool/summrize.py
+  src/spool/profile_adapter.py
+  src/spool/profile_compiler.py
+  src/spool/profiles.py
   config/study-profiles.json
   config/deck-assignments.json
   tests/test_anki_toolkit.py
@@ -62,7 +62,7 @@ Options:
   --with-reports    Include active entries from OPTIONAL_REPORTS
   --list            Print resolved file list with byte sizes and exit 0
   --tokens          Estimate token count (~4 chars/token heuristic) and exit 0
-  --discover        Search src/anki_forge for core classes/functions and exit 0
+  --discover        Search src/spool for core classes/functions and exit 0
   -h, --help        Show this help message and exit
 
 Output:

@@ -1,6 +1,6 @@
-# Complete Context — Anki Forge
+# Complete Context — Spool
 
-Welcome to Anki Forge. This document is the primary orientation file for both
+Welcome to Spool. This document is the primary orientation file for both
 the APC AI (Analyzer, Planner, Controller) and all local coding agents. Read this
 before reading individual task specs.
 
@@ -21,7 +21,7 @@ Markdown-first, Loom-powered agentic spaced-repetition suite for Arch Linux and 
 
 [Provide an architectural overview of how the system is organized. Detail the core modules or layers.]
 
-- **`src/anki_forge`**: Core implementation logic.
+- **`src/spool`**: Core implementation logic.
 - **`tests/`**: Unit, integration, and conformance suites.
 - **`docs/`**: Context, tasks, decision records, and per-task reports.
 - **`scripts/`**: Automation, deployment, bundling, and workflow helpers.
@@ -62,8 +62,8 @@ Markdown-first, Loom-powered agentic spaced-repetition suite for Arch Linux and 
 ├── scripts/
 │   ├── apc-bundle.sh           # Safe packaging tool for APC context bundles
 │   └── task-worktree.sh        # Git worktree management script for parallel tasks
-├── src/anki_forge                 # Source code (modularized by domain/layer)
-└── tests/                      # Automated test suites (mirroring src/anki_forge)
+├── src/spool                 # Source code (modularized by domain/layer)
+└── tests/                      # Automated test suites (mirroring src/spool)
 ```
 
 ---

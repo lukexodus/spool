@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from anki_forge import profile_adapter, profile_compiler, profiles
+from spool import profile_adapter, profile_compiler, profiles
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

@@ -1,6 +1,6 @@
-# Collaborator & Developer Guide: Working in the APC + Local Agent Architecture — Anki Forge
+# Collaborator & Developer Guide: Working in the APC + Local Agent Architecture — Spool
 
-Welcome to Anki Forge! If you are new to this repository, development here operates differently from a typical software team or an ad-hoc AI coding chat.
+Welcome to Spool! If you are new to this repository, development here operates differently from a typical software team or an ad-hoc AI coding chat.
 
 This repository uses the **APC + Local Agent Orchestration Model** — an asymmetric architecture designed to build complex software with AI agents without suffering from context loss, hallucinations, or broken merges over time.
 
@@ -87,11 +87,11 @@ Never let an AI agent modify the main repository checkout while another task is 
 ./scripts/task-worktree.sh start CORE-001
 ```
 
-This creates a clean workspace directory at `../anki-forge-CORE-001` on a new branch `task/CORE-001`.
+This creates a clean workspace directory at `../spool-CORE-001` on a new branch `task/CORE-001`.
 
 Now change into your new worktree:
 ```bash
-cd ../anki-forge-CORE-001
+cd ../spool-CORE-001
 ```
 
 ---
@@ -179,7 +179,7 @@ From your main repository checkout, audit the worktree:
 
 ```bash
 # Return to the main checkout
-cd ../anki-forge
+cd ../spool
 
 # Run the handoff audit check:
 ./scripts/task-worktree.sh handoff CORE-001

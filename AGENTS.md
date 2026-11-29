@@ -75,7 +75,7 @@ root-level clutter. Follow both the principles and the placement map below:
    the repo root. Never write bundles, logs, scratch scripts, data dumps, or
    ad-hoc notes to the root.
 2. **Modularize by domain, not into monoliths.** Group source files into
-   cohesive domain or layer subdirectories inside `src/anki_forge/`, with clear
+   cohesive domain or layer subdirectories inside `src/spool/`, with clear
    interfaces and single-responsibility modules. Small, well-bounded files
    produce cleaner `git diff`s and let the APC AI inspect only relevant modules
    without exhausting its context window.
@@ -91,8 +91,8 @@ root-level clutter. Follow both the principles and the placement map below:
 
 | Category | Directory | Notes |
 | :--- | :--- | :--- |
-| **Source code** | `src/anki_forge/` | Organize by feature/domain or layer as code grows |
-| **Automated tests** | `tests/` | Mirror `src/anki_forge/` (`unit/`, `integration/`); put sample data in `tests/fixtures/` |
+| **Source code** | `src/spool/` | Organize by feature/domain or layer as code grows |
+| **Automated tests** | `tests/` | Mirror `src/spool/` (`unit/`, `integration/`); put sample data in `tests/fixtures/` |
 | **Evergreen context** | `docs/context/` | Orientation, `repo-tree.txt`, handoff templates; move stale handoffs to `docs/context/archive/` |
 | **Deep specs & schemas** | `docs/specs/` | Detailed contracts, ADRs, or protocol docs linked from `complete-context.md` |
 | **Tasks & roadmap** | `docs/tasks/` | `high-level-tasks.md` and `status.md` |
@@ -135,7 +135,7 @@ When multiple tasks run concurrently:
    is in progress in this checkout, or the working tree is dirty with files you did not
    create, do not start in the main checkout.
 2. **Dedicated task worktrees:** Any task running concurrently must use its own
-   worktree: `git worktree add ../anki-forge-<TASK-ID> -b task/<TASK-ID>` from
+   worktree: `git worktree add ../spool-<TASK-ID> -b task/<TASK-ID>` from
    the main checkout (or via `./scripts/task-worktree.sh start <TASK-ID>`).
    Use the exact task ID from `docs/tasks/status.md`. Never reuse a worktree across tasks.
 3. **Shared doc editing:** Only one agent may edit a given shared doc (`status.md`,

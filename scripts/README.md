@@ -1,4 +1,4 @@
-# Helper Scripts Guide — Anki Forge
+# Helper Scripts Guide — Spool
 
 This directory contains automation utilities that enforce the APC + Local Agent operational protocol.
 

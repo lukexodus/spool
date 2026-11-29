@@ -20,9 +20,9 @@ Instead of manually maintaining dozens of raw Anki Options Groups (`Python`, `Ru
 
 | Layer | Files | Role |
 | :--- | :--- | :--- |
-| **A — Declarative Catalog** | [study-profiles.json](file:///home/lukexodus/projects/anki-forge/config/study-profiles.json), [deck-assignments.json](file:///home/lukexodus/projects/anki-forge/config/deck-assignments.json) | Version-controlled profiles and prefix/glob deck rules (most specific rule wins). |
-| **B — Configuration Compiler** | [profile_compiler.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/profile_compiler.py) | Compiles profiles + overrides, deduplicates by `(fsrs_bucket, hash6)`, validates against [LEARNING-CONSTITUTION.md](file:///home/lukexodus/projects/anki-forge/docs/specs/LEARNING-CONSTITUTION.md), detects drift, and preserves Anki-optimized `fsrsParameters*`. |
-| **C — Dual-Channel Adapter & CLI** | [profile_adapter.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/profile_adapter.py), [profiles.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/profiles.py) | Writes live via AnkiConnect (`2055492159`) JSON-RPC 2.0 `/api/v1` (polling async `operations.get`). Falls back to read-only SQLite (`?mode=ro&immutable=1`) for `status`, `plan`, `drift`, and dry-run `prune` when Anki is closed. |
+| **A — Declarative Catalog** | [study-profiles.json](file:///home/lukexodus/projects/spool/config/study-profiles.json), [deck-assignments.json](file:///home/lukexodus/projects/spool/config/deck-assignments.json) | Version-controlled profiles and prefix/glob deck rules (most specific rule wins). |
+| **B — Configuration Compiler** | [profile_compiler.py](file:///home/lukexodus/projects/spool/src/spool/profile_compiler.py) | Compiles profiles + overrides, deduplicates by `(fsrs_bucket, hash6)`, validates against [LEARNING-CONSTITUTION.md](file:///home/lukexodus/projects/spool/docs/specs/LEARNING-CONSTITUTION.md), detects drift, and preserves Anki-optimized `fsrsParameters*`. |
+| **C — Dual-Channel Adapter & CLI** | [profile_adapter.py](file:///home/lukexodus/projects/spool/src/spool/profile_adapter.py), [profiles.py](file:///home/lukexodus/projects/spool/src/spool/profiles.py) | Writes live via AnkiConnect (`2055492159`) JSON-RPC 2.0 `/api/v1` (polling async `operations.get`). Falls back to read-only SQLite (`?mode=ro&immutable=1`) for `status`, `plan`, `drift`, and dry-run `prune` when Anki is closed. |
 
 ---
 
@@ -46,7 +46,7 @@ All profiles enforce `learnStepsMinutes: [10.0]`, `relearnStepsMinutes: [10.0]`,
 
 ## 4. Constitutional Hygiene Guardrails
 
-Before `apply` touches Anki, `profile_compiler.py` checks every compiled preset against [LEARNING-CONSTITUTION.md](file:///home/lukexodus/projects/anki-forge/docs/specs/LEARNING-CONSTITUTION.md):
+Before `apply` touches Anki, `profile_compiler.py` checks every compiled preset against [LEARNING-CONSTITUTION.md](file:///home/lukexodus/projects/spool/docs/specs/LEARNING-CONSTITUTION.md):
 
 - **Hard Errors** (always block `apply`):
   - Learning or relearning steps `>= 1440m` (`1d`) — hijacks native FSRS interday scheduling (Law 4).

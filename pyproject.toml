@@ -3,25 +3,39 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "anki-forge"
+name = "spool"
 version = "0.1.0"
-description = "Markdown-first, Loom-powered agentic spaced-repetition suite for Arch Linux and Omarchy Quattro."
+description = "Spool (formerly anki-forge): Markdown-first, Loom-powered agentic spaced-repetition suite for Arch Linux and Omarchy Quattro."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-anki-sync-md = "anki_forge.sync_md:main"
-anki-capture = "anki_forge.capture:main"
-anki-triage = "anki_forge.triage:main"
-anki-loom-batch = "anki_forge.loom_batch:main"
-anki-leech-doctor = "anki_forge.leech_doctor:main"
-anki-bridge = "anki_forge.bridge:main"
-anki-shadow = "anki_forge.shadow:main"
-anki-mcp = "anki_forge.mcp_server:main"
-anki-hub = "anki_forge.hub:main"
-anki-summrize = "anki_forge.summrize:main"
-anki-profile = "anki_forge.profiles:main"
+# Primary Spool CLI aliases
+spool-sync-md = "spool.sync_md:main"
+spool-capture = "spool.capture:main"
+spool-triage = "spool.triage:main"
+spool-loom-batch = "spool.loom_batch:main"
+spool-leech-doctor = "spool.leech_doctor:main"
+spool-bridge = "spool.bridge:main"
+spool-shadow = "spool.shadow:main"
+spool-mcp = "spool.mcp_server:main"
+spool-hub = "spool.hub:main"
+spool-summrize = "spool.summrize:main"
+spool-profile = "spool.profiles:main"
+
+# Backward-compatible anki-* aliases (Hyprland / Neovim / Omarchy bar)
+anki-sync-md = "spool.sync_md:main"
+anki-capture = "spool.capture:main"
+anki-triage = "spool.triage:main"
+anki-loom-batch = "spool.loom_batch:main"
+anki-leech-doctor = "spool.leech_doctor:main"
+anki-bridge = "spool.bridge:main"
+anki-shadow = "spool.shadow:main"
+anki-mcp = "spool.mcp_server:main"
+anki-hub = "spool.hub:main"
+anki-summrize = "spool.summrize:main"
+anki-profile = "spool.profiles:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/anki_forge"]
+packages = ["src/spool"]

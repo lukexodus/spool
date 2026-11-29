@@ -1,6 +1,6 @@
 # Agentic Anki Roadmap & Architecture Status
 
-> *Phase 1, Phase 2, and Phase 3 core infrastructure are now LIVE in `~/projects/anki-forge/`, `~/.local/share/Anki2/addons21/`, `~/.config/omarchy/plugins/local.anki/`, Neovim, Hyprland, and MCP.*
+> *Phase 1, Phase 2, and Phase 3 core infrastructure are now LIVE in `~/projects/spool/`, `~/.local/share/Anki2/addons21/`, `~/.config/omarchy/plugins/local.anki/`, Neovim, Hyprland, and MCP.*
 
 ---
 
@@ -20,7 +20,7 @@
 | **Active Speaking & Shadowing** | LIVE | `anki-shadow` (Kokoro TTS + `pw-record`/`ffmpeg` + `whisper-cli` + Loom Shuttle feedback) |
 | **Anki Memory MCP Server** | LIVE | `anki-mcp` registered as `anki-memory` in `~/.gemini/config/mcp_config.json` & `~/.claude.json` |
 | **Omarchy Bar Widget (`local.anki`)** | LIVE | `~/.config/omarchy/plugins/local.anki/` + `anki-due --json` |
-| **Hyprland & Neovim Bindings** | LIVE | `~/projects/anki-forge/anki-binds.lua` & `~/.config/nvim/lua/config/keymaps.lua` (`<leader>ak`, `<leader>aK`) |
+| **Hyprland & Neovim Bindings** | LIVE | `~/projects/spool/anki-binds.lua` & `~/.config/nvim/lua/config/keymaps.lua` (`<leader>ak`, `<leader>aK`) |
 
 ---
 

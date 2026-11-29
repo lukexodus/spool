@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 apkg_export.py - Pure-stdlib `.apkg` (Anki legacy collection.anki2 + ZIP) exporter
-that consumes `.cards.md` files via `anki_forge.sync_md`.
+that consumes `.cards.md` files via `spool.sync_md`.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ _SRC_ROOT = str(Path(__file__).resolve().parent.parent)
 if _SRC_ROOT not in sys.path:
     sys.path.insert(0, _SRC_ROOT)
 
-from anki_forge import sync_md
+from spool import sync_md
 
 
 BASE91_TABLE = (

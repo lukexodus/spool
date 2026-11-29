@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from anki_forge import capture as anki_capture
+from spool import capture as anki_capture
 
 
 def collect_topic_content(topic_dir: Path, max_chapters: int, max_chars: int) -> str:

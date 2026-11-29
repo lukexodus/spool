@@ -11,7 +11,7 @@
 - **Assigned Agent:** [claude-code | gemini | opencode | cursor | any]
 - **Task ID:** [TASK-ID]
 - **Branch / Worktree:** If running concurrently with another agent or task, create and operate in a dedicated worktree:
-  `git worktree add ../anki-forge-[TASK-ID] -b task/[TASK-ID]`
+  `git worktree add ../spool-[TASK-ID] -b task/[TASK-ID]`
   (or run `./scripts/task-worktree.sh start [TASK-ID]`).
 
 ## Orientation & Required Reading

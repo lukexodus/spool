@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from anki_forge import sync_md as anki_sync_md
+from spool import sync_md as anki_sync_md
 
 
 DEFAULT_SCAN_ROOTS = [

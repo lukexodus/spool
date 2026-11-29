@@ -37,7 +37,7 @@ Profiles can be customized by editing the bash arrays directly inside `./scripts
 ./scripts/apc-bundle.sh --list
 
 # Bundle core context plus a specific implementation file
-./scripts/apc-bundle.sh core --add src/anki_forge/app.py
+./scripts/apc-bundle.sh core --add src/spool/app.py
 
 # Bundle everything except large binaries
 ./scripts/apc-bundle.sh full --exclude '*.bin'

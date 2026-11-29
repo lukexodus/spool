@@ -15,14 +15,14 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from anki_forge import bridge as anki_bridge
-from anki_forge import capture as anki_capture
-from anki_forge import leech_doctor as anki_leech_doctor
-from anki_forge import loom_batch as anki_loom_batch
-from anki_forge import mcp_server as anki_mcp
-from anki_forge import shadow as anki_shadow
-from anki_forge import sync_md as anki_sync_md
-from anki_forge import triage as anki_triage
+from spool import bridge as anki_bridge
+from spool import capture as anki_capture
+from spool import leech_doctor as anki_leech_doctor
+from spool import loom_batch as anki_loom_batch
+from spool import mcp_server as anki_mcp
+from spool import shadow as anki_shadow
+from spool import sync_md as anki_sync_md
+from spool import triage as anki_triage
 
 
 class MockAnkiState:

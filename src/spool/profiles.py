@@ -23,7 +23,7 @@ _SRC_ROOT = str(Path(__file__).resolve().parent.parent)
 if _SRC_ROOT not in sys.path:
     sys.path.insert(0, _SRC_ROOT)
 
-from anki_forge import profile_adapter, profile_compiler
+from spool import profile_adapter, profile_compiler
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent

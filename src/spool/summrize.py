@@ -4,7 +4,7 @@ summrize.py - Resumable, idempotent scraper & Anki importer for summrize.com.
 
 Scrapes every book and category from summrize.com into organized `.cards.md` files
 (`~/Documents/Knowledge/Flashcards/Summrize/<Primary Category>/<book-slug>.cards.md`),
-tracks per-book & per-snippet progress in SQLite (`~/.local/state/anki-forge/summrize/state.db`),
+tracks per-book & per-snippet progress in SQLite (`~/.local/state/spool/summrize/state.db`),
 and supports live AnkiConnect sync (`--sync`) and standalone `.apkg` export (`--apkg`).
 """
 
@@ -28,13 +28,13 @@ _SRC_ROOT = str(Path(__file__).resolve().parent.parent)
 if _SRC_ROOT not in sys.path:
     sys.path.insert(0, _SRC_ROOT)
 
-from anki_forge import apkg_export, capture, summrize_parser, sync_md
+from spool import apkg_export, capture, summrize_parser, sync_md
 
 
 DEFAULT_OUT_DIR = Path.home() / "Documents" / "Knowledge" / "Flashcards" / "Summrize"
-DEFAULT_STATE_DIR = Path.home() / ".local" / "state" / "anki-forge" / "summrize"
+DEFAULT_STATE_DIR = Path.home() / ".local" / "state" / "spool" / "summrize"
 DEFAULT_DECK_ROOT = "Summrize"
-USER_AGENT = "anki-forge/0.1 (+https://github.com/lukexodus/anki-forge; personal study)"
+USER_AGENT = "spool/0.1 (+https://github.com/lukexodus/spool; personal study)"
 
 
 def _utc_now_iso() -> str:
@@ -342,7 +342,7 @@ def _generate_llm_cards_for_snippet(
     headless: bool,
 ) -> List[Tuple[str, str]]:
     """
-    Use `anki_forge.capture` Loom Shuttle to distill a Summrize snippet into
+    Use `spool.capture` Loom Shuttle to distill a Summrize snippet into
     atomic Q/A or Cloze cards. Returns list of `(ext_id, formatted_block)`.
     """
     source_text = (

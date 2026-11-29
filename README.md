@@ -16,7 +16,7 @@
 9. [CLI Toolkit Reference](#9-cli-toolkit-reference)
 10. [Testing & Verification](#10-testing--verification)
 11. [Troubleshooting](#11-troubleshooting)
-12. [Roadmap, Integrations & Future Ideas](file:///home/lukexodus/projects/anki-forge/docs/ROADMAP-AND-IDEAS.md)
+12. [Roadmap, Integrations & Future Ideas](file:///home/lukexodus/projects/spool/docs/ROADMAP-AND-IDEAS.md)
 
 ---
 
@@ -86,7 +86,7 @@ Instead of 30+ fragmented deck presets, use **4 FSRS Presets** tuned by desired 
 
 > **Rule of Thumb**: Never set retention above `0.90` on broad `CVG` decks — going from `0.82` to `0.92` roughly doubles daily review workload.
 >
-> **Declarative Management**: Instead of editing Anki's raw Options Groups by hand, use `anki-profile` to compile, validate, and reconcile these tiers automatically (with per-language FSRS parameter isolation). See [Study Profiles Guide](file:///home/lukexodus/projects/anki-forge/docs/guide/STUDY-PROFILES-GUIDE.md).
+> **Declarative Management**: Instead of editing Anki's raw Options Groups by hand, use `anki-profile` to compile, validate, and reconcile these tiers automatically (with per-language FSRS parameter isolation). See [Study Profiles Guide](file:///home/lukexodus/projects/spool/docs/guide/STUDY-PROFILES-GUIDE.md).
 
 ---
 
@@ -103,7 +103,7 @@ You already have **Goldendict-ng** (`SUPER + SHIFT + V`) and **Tagaini Jisho** (
 * **Traditional Mandarin — Taiwan (`--domain zh`)**
   * **Strategy**: **Pinyin only (no Bopomofo/Zhuyin)**, Traditional characters, Taiwan lexical norms (e.g., 捷運, 軟體, 腳踏車) + `zh-TW` neural audio via HyperTTS.
 * **Future Spanish & Arabic**: Same `Languages-90%` preset + `anki-capture --domain auto`.
-* **Local Speech Models Already on Disk**: You have **Kokoro v1.0** (`~/tts/kokoro/kokoro-v1.0.onnx` + `voices-v1.0.bin`) for offline neural TTS (Japanese, Mandarin, English, Spanish) and **Whisper** (`~/tts/whisper-models/`) for future spoken-recall / shadowing workflows (see [Roadmap](file:///home/lukexodus/projects/anki-forge/docs/ROADMAP-AND-IDEAS.md)).
+* **Local Speech Models Already on Disk**: You have **Kokoro v1.0** (`~/tts/kokoro/kokoro-v1.0.onnx` + `voices-v1.0.bin`) for offline neural TTS (Japanese, Mandarin, English, Spanish) and **Whisper** (`~/tts/whisper-models/`) for future spoken-recall / shadowing workflows (see [Roadmap](file:///home/lukexodus/projects/spool/docs/ROADMAP-AND-IDEAS.md)).
 
 ---
 
@@ -183,7 +183,7 @@ anki-sync-md ~/Documents/Knowledge/Vaults/
 
 ## 8. Omarchy Quattro, Hyprland & Neovim Ergonomics (LIVE)
 
-Your `~/.customizations/.config/hypr/bindings.lua` loads [anki-binds.lua](file:///home/lukexodus/projects/anki-forge/anki-binds.lua) with collision-free bindings:
+Your `~/.customizations/.config/hypr/bindings.lua` loads [anki-binds.lua](file:///home/lukexodus/projects/spool/anki-binds.lua) with collision-free bindings:
 * `SUPER + SHIFT + A` -> Launch Anki
 * `SUPER + CTRL + ALT + K` -> `anki-capture --edit` (Wayland selection $\rightarrow$ Loom Shuttle $\rightarrow$ `anki-inbox.cards.md`)
 * `SUPER + CTRL + SHIFT + K` -> `anki-capture --ocr --edit` (`grim` + `slurp` + `tesseract` $\rightarrow$ Loom Shuttle)
@@ -201,22 +201,22 @@ Your `~/.customizations/.config/hypr/bindings.lua` loads [anki-binds.lua](file:/
 
 ## 9. CLI Toolkit Reference
 
-All tools live in `~/projects/anki-forge/` and are symlinked into `~/.local/bin/` (on `$PATH`):
+All tools live in `~/projects/spool/` and are symlinked into `~/.local/bin/` (on `$PATH`):
 
 | Command | Script | Purpose |
 | :--- | :--- | :--- |
-| `anki-capture` | [anki_capture.py](file:///home/lukexodus/projects/anki-forge/anki_capture.py) | Capture clipboard/selection, `--ocr` (`--ocr-lang`), stdin, or `--file <note.md>` -> draft `.cards.md` via Loom Shuttle |
-| `anki-sync-md` | [anki_sync_md.py](file:///home/lukexodus/projects/anki-forge/anki_sync_md.py) | Bidirectional sync with hash-skip, `<!-- status: delete -->`, Obsidian backlinks, Kokoro TTS (`<!-- audio: ... -->`), custom models |
-| `anki-triage` | [anki_triage.py](file:///home/lukexodus/projects/anki-forge/anki_triage.py) | Interactive `fzf` + `bat` approval TUI for `status: draft` cards across vaults |
-| `anki-loom-batch` | [anki_loom_batch.py](file:///home/lukexodus/projects/anki-forge/anki_loom_batch.py) | Syllabus-aware Loom `weave` topic folder $\rightarrow$ single deduplicated `<topic>.cards.md` |
-| `anki-leech-doctor` | [anki_leech_doctor.py](file:///home/lukexodus/projects/anki-forge/anki_leech_doctor.py) | Diagnoses `tag:leech` / high-lapse cards and drafts atomic replacements |
-| `anki-bridge` | [anki_bridge.py](file:///home/lukexodus/projects/anki-forge/anki_bridge.py) | Cross-domain Polymath "Bridge Cards" from two distinct decks |
-| `anki-shadow` | [anki_shadow.py](file:///home/lukexodus/projects/anki-forge/anki_shadow.py) | Active speaking & shadowing drill (Kokoro TTS + `pw-record` + `whisper-cli` + Loom Shuttle) |
-| `anki-mcp` | [anki_mcp.py](file:///home/lukexodus/projects/anki-forge/anki_mcp.py) | MCP JSON-RPC 2.0 stdio server (`anki-memory`) for Antigravity / Claude Code |
-| `anki-summrize` | [summrize.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/summrize.py) | Resumable, idempotent Summrize.com scraper -> organized `.cards.md` / AnkiConnect / `.apkg` |
-| `anki-profile` | [profiles.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/profiles.py) | Declarative Anki Study Profile manager, compiler, drift reconciler, and `fzf` assigner |
-| `anki-due` | [anki-due.sh](file:///home/lukexodus/projects/anki-forge/anki-due.sh) | Due card count check (`--json` for Omarchy bar widget; SQLite fallback when Anki is closed) |
-| `anki-add-card` | [anki-add-card.sh](file:///home/lukexodus/projects/anki-forge/anki-add-card.sh) | Instant one-liner Basic card injection via AnkiConnect |
+| `anki-capture` | [anki_capture.py](file:///home/lukexodus/projects/spool/anki_capture.py) | Capture clipboard/selection, `--ocr` (`--ocr-lang`), stdin, or `--file <note.md>` -> draft `.cards.md` via Loom Shuttle |
+| `anki-sync-md` | [anki_sync_md.py](file:///home/lukexodus/projects/spool/anki_sync_md.py) | Bidirectional sync with hash-skip, `<!-- status: delete -->`, Obsidian backlinks, Kokoro TTS (`<!-- audio: ... -->`), custom models |
+| `anki-triage` | [anki_triage.py](file:///home/lukexodus/projects/spool/anki_triage.py) | Interactive `fzf` + `bat` approval TUI for `status: draft` cards across vaults |
+| `anki-loom-batch` | [anki_loom_batch.py](file:///home/lukexodus/projects/spool/anki_loom_batch.py) | Syllabus-aware Loom `weave` topic folder $\rightarrow$ single deduplicated `<topic>.cards.md` |
+| `anki-leech-doctor` | [anki_leech_doctor.py](file:///home/lukexodus/projects/spool/anki_leech_doctor.py) | Diagnoses `tag:leech` / high-lapse cards and drafts atomic replacements |
+| `anki-bridge` | [anki_bridge.py](file:///home/lukexodus/projects/spool/anki_bridge.py) | Cross-domain Polymath "Bridge Cards" from two distinct decks |
+| `anki-shadow` | [anki_shadow.py](file:///home/lukexodus/projects/spool/anki_shadow.py) | Active speaking & shadowing drill (Kokoro TTS + `pw-record` + `whisper-cli` + Loom Shuttle) |
+| `anki-mcp` | [anki_mcp.py](file:///home/lukexodus/projects/spool/anki_mcp.py) | MCP JSON-RPC 2.0 stdio server (`anki-memory`) for Antigravity / Claude Code |
+| `anki-summrize` | [summrize.py](file:///home/lukexodus/projects/spool/src/spool/summrize.py) | Resumable, idempotent Summrize.com scraper -> organized `.cards.md` / AnkiConnect / `.apkg` |
+| `anki-profile` | [profiles.py](file:///home/lukexodus/projects/spool/src/spool/profiles.py) | Declarative Anki Study Profile manager, compiler, drift reconciler, and `fzf` assigner |
+| `anki-due` | [anki-due.sh](file:///home/lukexodus/projects/spool/anki-due.sh) | Due card count check (`--json` for Omarchy bar widget; SQLite fallback when Anki is closed) |
+| `anki-add-card` | [anki-add-card.sh](file:///home/lukexodus/projects/spool/anki-add-card.sh) | Instant one-liner Basic card injection via AnkiConnect |
 
 ### Key Flags & Environment Variables
 
@@ -238,13 +238,13 @@ All tools live in `~/projects/anki-forge/` and are symlinked into `~/.local/bin/
   * `--push-drafts-suspended` — push `status: draft` cards too, tagged `ai-draft`, and immediately suspend them.
   * `--recreate-missing` — re-add notes whose `<!-- anki-id: ... -->` no longer exists in Anki and update the ID in place.
   * `--force-update` / `--no-audio` / `--no-backlinks` / `--url <http://localhost:8765>`.
-* **`anki-profile`** ([Study Profiles Guide](file:///home/lukexodus/projects/anki-forge/docs/guide/STUDY-PROFILES-GUIDE.md)):
+* **`anki-profile`** ([Study Profiles Guide](file:///home/lukexodus/projects/spool/docs/guide/STUDY-PROFILES-GUIDE.md)):
   * `catalog` / `status` / `plan` / `drift` — inspect declarative profiles and diff against Anki (works live via AnkiConnect `/api/v1` or offline via read-only SQLite).
   * `apply` (`--dry-run`, `--allow-warnings`, `--reschedule-fsrs`) — compile `config/study-profiles.json` + `config/deck-assignments.json` into deduplicated `AF:` presets and assign decks while preserving Anki-optimized FSRS weights.
   * `assign` (`--deck`, `--profile`, `--bucket`, `--retention`, `--apply`, or interactive `fzf`) — map decks/globs to study profiles.
   * `prune` (`--include-legacy`, `--apply`) — dry-run by default; removes unused `AF:` (or legacy) presets.
-* **`anki-summrize`** ([Summrize Scraper Guide](file:///home/lukexodus/projects/anki-forge/docs/guide/SUMMRIZE-GUIDE.md)):
-  * `--status-report` / `--list-categories` — inspect SQLite progress (`~/.local/state/anki-forge/summrize/state.db`) or site categories.
+* **`anki-summrize`** ([Summrize Scraper Guide](file:///home/lukexodus/projects/spool/docs/guide/SUMMRIZE-GUIDE.md)):
+  * `--status-report` / `--list-categories` — inspect SQLite progress (`~/.local/state/spool/summrize/state.db`) or site categories.
   * `--category <name>` / `--book <slug>` / `--types <list>` / `--layout recall|reading` / `--status approved|suspend|draft` — filter and format scraped cards into `~/Documents/Knowledge/Flashcards/Summrize/`.
   * `--refresh` / `--retry-failed` / `--rebuild-only` / `--overwrite-existing` — resumable, non-destructive merging and offline rebuilds.
   * `--apkg <path>` / `--sync` / `--llm` — export standalone `.apkg`, push via AnkiConnect, or distill via Loom Shuttle.
@@ -294,4 +294,4 @@ echo "Test concept" | anki-capture --validate-shuttle --no-notify
 
 ## 12. Roadmap, Integrations & Future Ideas
 
-See [docs/ROADMAP-AND-IDEAS.md](file:///home/lukexodus/projects/anki-forge/docs/ROADMAP-AND-IDEAS.md) for the phased roadmap, Kokoro/Whisper audio-shadowing pipelines, Leech Doctor agent, Anki MCP server, and Loom batch-weave integration ideas.
+See [docs/ROADMAP-AND-IDEAS.md](file:///home/lukexodus/projects/spool/docs/ROADMAP-AND-IDEAS.md) for the phased roadmap, Kokoro/Whisper audio-shadowing pipelines, Leech Doctor agent, Anki MCP server, and Loom batch-weave integration ideas.

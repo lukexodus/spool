@@ -1,10 +1,10 @@
-# LEARNING-CONSTITUTION.md — Supreme Spaced-Repetition Standard (`anki-forge`)
+# LEARNING-CONSTITUTION.md — Supreme Spaced-Repetition Standard (`spool`)
 
 | Field | Value |
 | :--- | :--- |
-| **Scope** | All `.cards.md` synthesis prompts (`loom shuttle`), card linters, Image Occlusion & MathJax 3 templates, FSRS tooling, and AnkiConnect workflows in `anki-forge`. |
+| **Scope** | All `.cards.md` synthesis prompts (`loom shuttle`), card linters, Image Occlusion & MathJax 3 templates, FSRS tooling, and AnkiConnect workflows in `spool`. |
 | **Domains** | **Polymath** (conceptual, technical, systems knowledge from `loom`/Obsidian/PDF/EPUB) and **Polyglot** (languages: Japanese, Modern Hebrew, Taiwanese Mandarin, etc.). |
-| **Authority** | Supreme pedagogical standard for `anki-forge`. Schedulers optimize retention of *items as written*; this constitution governs item quality, encoding prerequisites, and retrieval design. |
+| **Authority** | Supreme pedagogical standard for `spool`. Schedulers optimize retention of *items as written*; this constitution governs item quality, encoding prerequisites, and retrieval design. |
 | **Traceability** | Inline `[P1-P24]` tags map to `evidence/science-of-learning.md`. |
 
 ---
@@ -24,7 +24,7 @@
 
 All card designs and scheduler configurations MUST align with human memory mechanics:
 
-| Mechanism | Cognitive Law | Operational Implication for `anki-forge` |
+| Mechanism | Cognitive Law | Operational Implication for `spool` |
 | :--- | :--- | :--- |
 | **Storage vs. Retrieval Strength** `[P1, P11, P14]` | Gains in *Storage Strength* (deep entrenchment) are **inversely proportional** to current *Retrieval Strength* (accessibility). | Easy, massed reviews build almost zero durability; effortful recall near forgetting yields maximal gain. |
 | **FSRS (DSR Model)** `[P12, P16]` | *Retrievability* decays by power-law set by *Stability*; successful recall raises Stability more when Retrievability was lower and less when *Difficulty* is high. | Trust FSRS intervals ($85\%$ to $90\%$ desired retention). Too-short gaps waste time; gradual decay past optimum is forgiving. |
@@ -91,7 +91,7 @@ Retrieval builds **exactly** the cognitive level practiced: fact-only cards buil
 
 ## 5. Agent Compliance Checklist
 
-Before approving any `shuttle` `.cards.md` synthesis prompt, card linter, Image Occlusion template, or AnkiConnect sync feature in `anki-forge`, verify all 9 gates:
+Before approving any `shuttle` `.cards.md` synthesis prompt, card linter, Image Occlusion template, or AnkiConnect sync feature in `spool`, verify all 9 gates:
 
 - [ ] **1. Upstream Comprehension Gate:** Does the workflow require source comprehension and explicit human review/approval of `.cards.md` drafts before Anki sync? `[P3, P9, P22]`
 - [ ] **2. Atomic & Anchored:** Does every generated card test exactly one unambiguous retrieval target with an explicit context/topic anchor? `[P2, P7, P16]`

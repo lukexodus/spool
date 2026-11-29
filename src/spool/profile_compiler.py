@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from anki_forge.profile_adapter import (
+from spool.profile_adapter import (
     PRESET_ENUM_FIELDS,
     CollectionSnapshot,
     DeckRecord,

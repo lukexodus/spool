@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from anki_forge import capture as anki_capture
-from anki_forge import sync_md as anki_sync_md
+from spool import capture as anki_capture
+from spool import sync_md as anki_sync_md
 
 
 DEFAULT_DB_PATH = Path(

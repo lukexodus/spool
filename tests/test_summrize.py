@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline unittest suite for anki_forge.summrize, summrize_parser, and apkg_export."""
+"""Offline unittest suite for spool.summrize, summrize_parser, and apkg_export."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from anki_forge import apkg_export, summrize, summrize_parser, sync_md
+from spool import apkg_export, summrize, summrize_parser, sync_md
 
 
 def _make_push_script(payload: str) -> str:
