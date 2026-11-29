@@ -34,6 +34,8 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("20. Deck Merge Plan (4 FSRS tiers, dry-run)", ["anki-deck-merge"]),
     ("21. Card Quality Lint (LEARNING-CONSTITUTION rules)", ["anki-lint"]),
     ("22. Leech Doctor + Vault Context (FUT-005)", ["anki-leech-doctor", "--vault-context"]),
+    ("23. Leech Sweep Report (deck-filtered hotspots)", ["anki-leech-sweep"]),
+    ("24. Bar Nudge JSON (due + leeches + retention alerts)", ["anki-nudge", "--json"]),
 ]
 
 

@@ -224,6 +224,8 @@ All tools live in `~/projects/spool/` and are symlinked into `~/.local/bin/` (on
 | `anki-pull` (`spool-pull`) | [pull.py](file:///home/lukexodus/projects/spool/src/spool/pull.py) | Two-way sync: pull Anki-side edits (AnkiDroid/Yomitan) back into `.cards.md`; classifies in_sync / anki_changed / md_changed / conflict; `--new` imports Anki-only notes as drafts; check-only by default, `--apply` writes |
 | `anki-deck-merge` (`spool-deck-merge`) | [deck_merge.py](file:///home/lukexodus/projects/spool/src/spool/deck_merge.py) | Consolidate decks onto the 4 FSRS tier presets (bucket-aware), prune legacy presets; dry-run plan by default, `--apply` needs live Anki |
 | `anki-lint` (`spool-lint`) | [lint.py](file:///home/lukexodus/projects/spool/src/spool/lint.py) | Card quality linter (8 LEARNING-CONSTITUTION rules); `--json`, exit 1 on errors; also the `card-quality` check in `anki-doctor` |
+| `anki-nudge` (`spool-nudge`) | [nudge.py](file:///home/lukexodus/projects/spool/src/spool/nudge.py) | Compact due + leech hotspots + retention-alert JSON for the Omarchy bar widget (FUT-010); repo copy of the widget: `omarchy/local.anki/BarWidget.qml` |
+| `anki-leech-sweep` (`spool-leech-sweep`) | [leech_sweep.py](file:///home/lukexodus/projects/spool/src/spool/leech_sweep.py) | FUT-003: deck-filtered leech hotspot report, `--doctor` redraft (with `--vault-context`), `--suspend-new --apply` for unseen cards |
 
 ### Key Flags & Environment Variables
 

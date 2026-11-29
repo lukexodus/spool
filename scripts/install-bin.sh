@@ -27,6 +27,8 @@ ENTRIES=(
   "pull.py:anki-pull spool-pull"
   "deck_merge.py:anki-deck-merge spool-deck-merge"
   "lint.py:anki-lint spool-lint"
+  "nudge.py:anki-nudge spool-nudge"
+  "leech_sweep.py:anki-leech-sweep spool-leech-sweep"
 )
 
 SRC_DIR="$(pwd)/src/spool"

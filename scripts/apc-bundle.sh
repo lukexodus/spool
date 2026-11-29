@@ -44,6 +44,9 @@ PROFILE_DEV=(
   src/spool/pull.py
   src/spool/deck_merge.py
   src/spool/lint.py
+  src/spool/nudge.py
+  src/spool/leech_sweep.py
+  omarchy/local.anki/BarWidget.qml
   src/spool/leech_doctor.py
   src/spool/mcp_server.py
   docs/specs/phase4-core-architecture.md
@@ -55,6 +58,7 @@ PROFILE_DEV=(
   tests/test_stats_doctor.py
   tests/test_pull_deck_merge.py
   tests/test_phase4c.py
+  tests/test_phase4d.py
 )
 
 # full: union of all profiles, de-duplicated during resolution

@@ -28,6 +28,8 @@ spool-doctor = "spool.doctor:main"
 spool-pull = "spool.pull:main"
 spool-deck-merge = "spool.deck_merge:main"
 spool-lint = "spool.lint:main"
+spool-nudge = "spool.nudge:main"
+spool-leech-sweep = "spool.leech_sweep:main"
 
 # Backward-compatible anki-* aliases (Hyprland / Neovim / Omarchy bar)
 anki-sync-md = "spool.sync_md:main"
@@ -46,6 +48,8 @@ anki-doctor = "spool.doctor:main"
 anki-pull = "spool.pull:main"
 anki-deck-merge = "spool.deck_merge:main"
 anki-lint = "spool.lint:main"
+anki-nudge = "spool.nudge:main"
+anki-leech-sweep = "spool.leech_sweep:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spool"]

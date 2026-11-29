@@ -60,6 +60,8 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
 | FUT-014 | MCP write/read tools on `anki-mcp` (`src/spool/mcp_server.py`) | `done` | +8 tools (list/approve/delete drafts, capture_text, leech_report, stats_summary, doctor_report); drafts stay `status: draft` (human gate); see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-014-vibe-phase4c-drafting-friction.md) |
 | FUT-005 | Vault context injection in `anki-leech-doctor` (`--vault-context`) | `done` | ripgreps vaults for each leech's key terms, injects personal-note snippets into the Loom prompt; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-014-vibe-phase4c-drafting-friction.md) |
 | FUT-008 | Card quality linter `spool-lint` (`src/spool/lint.py`) + doctor `card-quality` check | `done` | 8 constitution-grounded rules (L1–L8); `--json`, exit 1 on errors; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-014-vibe-phase4c-drafting-friction.md) |
+| FUT-003 | Leech sweep tooling `spool-leech-sweep` (`src/spool/leech_sweep.py`) | `done` | Deck-filtered hotspot report (live+SQLite), `--doctor` redraft with `--vault-context`, `--suspend-new --apply` (dry-run default); see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-003-vibe-phase4d-nudges-sweep.md) |
+| FUT-010 | Bar nudges via `spool-nudge` + Omarchy widget | `done` | `spool-nudge --json` = due + leech hotspots + retention alerts; widget `omarchy/local.anki/BarWidget.qml` (deployed to `~/.config/omarchy/plugins/local.anki/`) shows ⚠ badge, falls back to `anki-due --json`; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-003-vibe-phase4d-nudges-sweep.md) |
 
 ### Phase 4 backlog (`open`) — full descriptions in `docs/tasks/high-level-tasks.md`
 
@@ -67,9 +69,7 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
 | :--- | :--- |
 | FUT-001 | Loom direct integration (auto `loom-batch` after `loom weave` / vault export) |
 | FUT-002 | Native Image Occlusion pipeline from tapestry/screenshots/OCR |
-| FUT-003 | English vocabulary leech sweep (target via `spool-stats` hotspots + `spool-lint`) |
 | FUT-004 | Polyglot audio: JP/ZH Whisper models, Hebrew/Arabic HyperTTS |
-| FUT-010 | Bar nudges: predicted-lapse warnings (feeds from `spool-stats --json`) |
 | FUT-011 | `spool-review` desktop review TUI |
 | FUT-013 | `spool-yomitan` browser mining into `.cards.md` drafts |
 

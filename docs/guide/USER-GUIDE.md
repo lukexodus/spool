@@ -55,7 +55,7 @@ Quick start in one command: **`anki-hub`** — a single fzf palette listing all 
 | 3. Sync | `anki-sync-md` | Push approved cards; hash-skip unchanged; Obsidian backlinks; Kokoro TTS audio; `--dry-run` to preview |
 | 4. Pull | `anki-pull --apply --on-conflict skip` | Bring mobile/Anki edits back into `.cards.md`; `--new` imports AnkiDroid/Yomitan captures as drafts (see [Two-Way Sync Guide](TWO-WAY-SYNC-GUIDE.md)) |
 | 5. Check | `anki-stats` | Per-deck true retention vs tier target, 7-day workload forecast, leech hotspots (see [Stats & Doctor Guide](STATS-DOCTOR-GUIDE.md)) |
-| 6. Repair | `anki-leech-doctor` | Diagnoses leeches (design bug, not learner bug) and drafts replacements |
+| 6. Repair | `anki-leech-doctor --vault-context` / `anki-leech-sweep --deck … --doctor` | Diagnoses leeches (design bug, not learner bug) with your vault notes as context, and drafts replacements |
 
 Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift), `anki-deck-merge` (tier consolidation plan), `anki-bridge` (cross-domain synthesis cards), `anki-shadow` (speaking drills).
 
@@ -75,6 +75,8 @@ Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift)
 | `spool-deck-merge` | consolidate decks onto 4 FSRS tier presets | Anki (--apply) |
 | `spool-leech-doctor` | diagnose + redraft leeches (`--vault-context` injects your vault notes into the diagnosis prompt, FUT-005) | md (drafts) |
 | `spool-lint` | card quality linter — 8 LEARNING-CONSTITUTION rules (L1–L8) over `.cards.md`; `--json`, exit 1 on errors (FUT-008) | read-only |
+| `spool-nudge` | compact `due + leeches + retention_alerts` JSON consumed by the Omarchy bar widget (FUT-010) | read-only |
+| `spool-leech-sweep` | deck-filtered leech hotspot report; `--doctor` redrafts; `--suspend-new --apply` suspends unseen cards (FUT-003) | Anki only with `--apply` |
 | `spool-bridge` | cross-domain synthesis cards | md (drafts) |
 | `spool-shadow` | speaking/shadowing drill (Kokoro + whisper) | audio files |
 | `spool-summrize` | scrape Summrize.com books → cards | md / `.apkg` |
