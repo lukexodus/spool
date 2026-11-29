@@ -29,11 +29,24 @@ PROFILE_DEV=(
   src/spool/profile_adapter.py
   src/spool/profile_compiler.py
   src/spool/profiles.py
+  src/spool/core/__init__.py
+  src/spool/core/paths.py
+  src/spool/core/models.py
+  src/spool/core/sqlite_ro.py
+  src/spool/core/anki_connect.py
+  src/spool/core/anki_gateway.py
+  src/spool/core/tiers.py
+  src/spool/core/checks.py
+  src/spool/core/output.py
+  src/spool/stats.py
+  src/spool/doctor.py
+  docs/specs/phase4-core-architecture.md
   config/study-profiles.json
   config/deck-assignments.json
   tests/test_anki_toolkit.py
   tests/test_summrize.py
   tests/test_profiles.py
+  tests/test_stats_doctor.py
 )
 
 # full: union of all profiles, de-duplicated during resolution

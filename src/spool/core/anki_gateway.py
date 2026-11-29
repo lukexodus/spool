@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""
+core/anki_gateway.py - AnkiGateway: the single facade feature code uses for ALL
+Anki access. Tries live AnkiConnect first (short timeout), falls back to
+read-only SQLite when the Anki GUI is closed — the semantics the Omarchy bar
+widget (`anki-due`) and `anki-mcp` already rely on.
+
+Read paths NEVER write to Anki or the DB. Revlog only exists in SQLite, so
+revlog-backed methods are explicitly SQLite-channel.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from . import sqlite_ro
+from .anki_connect import (
+    DEFAULT_BASE_URL,
+    AnkiAccessError,
+    AnkiConnectV1Client,
+    AnkiConnectV6Client,
+)
+from .models import CardRow, ColInfo, DeckRow, NoteRow, RevlogRow
+from .paths import Paths, default_paths
+
+
+class AnkiGateway:
+    """Unified read access to Anki: AnkiConnect (live) + SQLite-RO (offline)."""
+
+    def __init__(
+        self,
+        paths: Optional[Paths] = None,
+        base_url: str = DEFAULT_BASE_URL,
+        db_path: Optional[Path] = None,
+        live_timeout: float = 1.0,
+    ) -> None:
+        self.paths = paths or default_paths()
+        self.base_url = base_url
+        self.db_path = db_path or self.paths.collection_db
+        self.live_timeout = live_timeout
+        self._v6: Optional[AnkiConnectV6Client] = None
+        self._v1: Optional[AnkiConnectV1Client] = None
+        self._live: Optional[bool] = None
+
+    # -- channel detection --------------------------------------------------
+
+    def live_available(self) -> bool:
+        if self._live is None:
+            try:
+                self.v6().invoke("version")
+                self._live = True
+            except AnkiAccessError:
+                self._live = False
+        return self._live
+
+    @property
+    def channel(self) -> str:
+        if self.live_available():
+            return "ankiconnect"
+        if self.db_path.is_file():
+            return "sqlite-ro"
+        return "none"
+
+    def v6(self) -> AnkiConnectV6Client:
+        if self._v6 is None:
+            self._v6 = AnkiConnectV6Client(self.base_url, timeout=self.live_timeout)
+        return self._v6
+
+    def v1(self) -> AnkiConnectV1Client:
+        if self._v1 is None:
+            self._v1 = AnkiConnectV1Client(self.base_url, timeout=max(self.live_timeout, 5.0))
+        return self._v1
+
+    def invoke(self, action: str, **params: Any) -> Any:
+        """Live v6 call. Raises AnkiAccessError if Anki is closed."""
+        return self.v6().invoke(action, **params)
+
+    def version(self) -> Optional[int]:
+        try:
+            return int(self.v6().invoke("version"))
+        except (AnkiAccessError, TypeError, ValueError):
+            return None
+
+    # -- SQLite channel -----------------------------------------------------
+
+    def connect(self):
+        return sqlite_ro.connect_ro(self.db_path)
+
+    def col_info(self) -> ColInfo:
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_col_info(con)
+        finally:
+            con.close()
+
+    def config_flag(self, key: str) -> Optional[str]:
+        if not self.db_path.is_file():
+            return None
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_config_flag(con, key)
+        finally:
+            con.close()
+
+    def scheduler(self) -> str:
+        flag = self.config_flag("fsrs")
+        if flag in ("true", "1"):
+            return "fsrs"
+        if flag is not None:
+            return "sm2"
+        return "unknown"
+
+    def decks(self) -> List[DeckRow]:
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_decks(con)
+        finally:
+            con.close()
+
+    def cards(self, did: Optional[int] = None) -> List[CardRow]:
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_cards(con, did=did)
+        finally:
+            con.close()
+
+    def notes(self, note_ids: Optional[List[int]] = None) -> List[NoteRow]:
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_notes(con, note_ids=note_ids)
+        finally:
+            con.close()
+
+    def revlog(self, days: int = 90) -> List[RevlogRow]:
+        """Revlog is SQLite-only. `days` back from now, in ms epochs."""
+        since_ms = int((time.time() - days * 86400) * 1000)
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_revlog(con, since_ms)
+        finally:
+            con.close()
+
+    def due_counts(self) -> Dict[int, Dict[str, Any]]:
+        con = self.connect()
+        try:
+            info = sqlite_ro.fetch_col_info(con)
+            return sqlite_ro.fetch_due_counts(con, info.days_since_crt)
+        finally:
+            con.close()
+
+    def forecast(self, horizon_days: int = 7) -> Dict[int, Dict[str, int]]:
+        con = self.connect()
+        try:
+            info = sqlite_ro.fetch_col_info(con)
+            return sqlite_ro.fetch_forecast(con, info.days_since_crt, horizon_days)
+        finally:
+            con.close()
+
+    def leech_notes(self, min_lapses: int = 3, limit: int = 20) -> List[dict]:
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_leech_notes(con, min_lapses, limit)
+        finally:
+            con.close()
+
+    # -- live-first high-level reads ----------------------------------------
+
+    def due_summary(self) -> Dict[str, Any]:
+        """Total due + per-deck breakdown. Live AnkiConnect first, SQLite fallback."""
+        if self.live_available():
+            try:
+                due_ids = self.invoke("findCards", query="is:due") or []
+                decks = self.invoke("deckNames") or []
+                return {
+                    "source": "ankiconnect",
+                    "total_due": len(due_ids),
+                    "deck_count": len(decks),
+                }
+            except AnkiAccessError:
+                pass
+        if self.db_path.is_file():
+            counts = self.due_counts()
+            return {
+                "source": "sqlite-ro",
+                "total_due": sum(c["due"] for c in counts.values()),
+                "decks": [
+                    {"deck": c["deck"], "due": c["due"], "new": c["new"], "total": c["total"]}
+                    for c in sorted(counts.values(), key=lambda c: -c["due"])
+                ],
+            }
+        return {"source": "none", "total_due": 0, "decks": []}

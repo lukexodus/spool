@@ -217,6 +217,8 @@ All tools live in `~/projects/spool/` and are symlinked into `~/.local/bin/` (on
 | `anki-profile` | [profiles.py](file:///home/lukexodus/projects/spool/src/spool/profiles.py) | Declarative Anki Study Profile manager, compiler, drift reconciler, and `fzf` assigner |
 | `anki-due` | [anki-due.sh](file:///home/lukexodus/projects/spool/anki-due.sh) | Due card count check (`--json` for Omarchy bar widget; SQLite fallback when Anki is closed) |
 | `anki-add-card` | [anki-add-card.sh](file:///home/lukexodus/projects/spool/anki-add-card.sh) | Instant one-liner Basic card injection via AnkiConnect |
+| `anki-stats` (`spool-stats`) | [stats.py](file:///home/lukexodus/projects/spool/src/spool/stats.py) | FSRS retention telemetry: per-deck true retention vs tier target, workload forecast, leech hotspots (`--json`; read-only SQLite, AnkiConnect-aware) |
+| `anki-doctor` (`spool-doctor`) | [doctor.py](file:///home/lukexodus/projects/spool/src/spool/doctor.py) | One-shot health check: AnkiConnect, collection DB, FSRS, addons, tier drift, profiles, drafts, sync state (`--json`, exit 0/1/2) |
 
 ### Key Flags & Environment Variables
 

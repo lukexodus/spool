@@ -47,6 +47,29 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
 
 ---
 
-## Phase 4 — Future Backlog & Improvement Ideas (`open`)
+## Phase 4 — Analytics Foundation & Backlog
 
-See `docs/tasks/high-level-tasks.md` and `docs/ROADMAP-AND-IDEAS.md` for full details on upcoming tracks (`FUT-001` through `FUT-008`).
+| ID | Task | Status | Notes |
+| :--- | :--- | :--- | :--- |
+| FUT-006 | `spool-stats` FSRS retention telemetry (`src/spool/stats.py` + `src/spool/core/`) | `done` | Per-deck true retention vs tier target, workload forecast, leech hotspots; `--json`; see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-006-vibe-stats-doctor-core.md) |
+| FUT-009 | `spool-doctor` health check (`src/spool/doctor.py` on `core/checks.py`) | `done` | 10 checks (AnkiConnect, DB, FSRS, addons, tier drift, profiles, drafts, unsynced, MCP, desktop); `--json`, exit 0/1/2; same [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-006-vibe-stats-doctor-core.md) |
+
+### Phase 4 backlog (`open`) — full descriptions in `docs/tasks/high-level-tasks.md`
+
+| ID | Idea |
+| :--- | :--- |
+| FUT-001 | Loom direct integration (auto `loom-batch` after `loom weave` / vault export) |
+| FUT-002 | Native Image Occlusion pipeline from tapestry/screenshots/OCR |
+| FUT-003 | English vocabulary leech sweep (target via `spool-stats` hotspots) |
+| FUT-004 | Polyglot audio: JP/ZH Whisper models, Hebrew/Arabic HyperTTS |
+| FUT-005 | Vault-wide context injection into leech-doctor |
+| FUT-007 | Two-way Anki → Markdown pull (`spool-pull`) |
+| FUT-008 | Smart card quality linter pre-sync |
+| FUT-010 | Bar nudges: predicted-lapse warnings (feeds from `spool-stats --json`) |
+| FUT-011 | `spool-review` desktop review TUI |
+| FUT-012 | Deck consolidation into 4 FSRS tiers (`core/tiers.py` ready) |
+| FUT-013 | `spool-yomitan` browser mining into `.cards.md` drafts |
+| FUT-014 | MCP write tools (capture/triage via `anki-mcp`) |
+| FUT-015 | Sync conflict three-way merge UI |
+
+Architecture for all Phase 4+ work: `src/spool/core/` (see `docs/specs/phase4-core-architecture.md`, `[D-04]`).

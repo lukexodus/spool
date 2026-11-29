@@ -16,6 +16,7 @@
 │   │   └── decision-log.md
 │   ├── guide
 │   │   ├── COLLABORATOR-GUIDE.md
+│   │   ├── STATS-DOCTOR-GUIDE.md
 │   │   ├── STUDY-PROFILES-GUIDE.md
 │   │   └── SUMMRIZE-GUIDE.md
 │   ├── prompts
@@ -29,7 +30,8 @@
 │   │   ├── evidence
 │   │   │   ├── science-of-learning.md
 │   │   │   └── science-of-learning-neon.md
-│   │   └── LEARNING-CONSTITUTION.md
+│   │   ├── LEARNING-CONSTITUTION.md
+│   │   └── phase4-core-architecture.md
 │   ├── tasks
 │   │   ├── high-level-tasks.md
 │   │   └── status.md
@@ -47,9 +49,20 @@
 │   └── validate-report.py
 ├── src
 │   └── spool
+│       ├── core
+│       │   ├── anki_connect.py
+│       │   ├── anki_gateway.py
+│       │   ├── checks.py
+│       │   ├── __init__.py
+│       │   ├── models.py
+│       │   ├── output.py
+│       │   ├── paths.py
+│       │   ├── sqlite_ro.py
+│       │   └── tiers.py
 │       ├── apkg_export.py
 │       ├── bridge.py
 │       ├── capture.py
+│       ├── doctor.py
 │       ├── hub.py
 │       ├── __init__.py
 │       ├── leech_doctor.py
@@ -59,6 +72,7 @@
 │       ├── profile_compiler.py
 │       ├── profiles.py
 │       ├── shadow.py
+│       ├── stats.py
 │       ├── summrize_parser.py
 │       ├── summrize.py
 │       ├── sync_md.py
@@ -66,6 +80,7 @@
 ├── tests
 │   ├── test_anki_toolkit.py
 │   ├── test_profiles.py
+│   ├── test_stats_doctor.py
 │   └── test_summrize.py
 ├── AGENTS.md
 ├── pyproject.toml

@@ -23,6 +23,8 @@ spool-mcp = "spool.mcp_server:main"
 spool-hub = "spool.hub:main"
 spool-summrize = "spool.summrize:main"
 spool-profile = "spool.profiles:main"
+spool-stats = "spool.stats:main"
+spool-doctor = "spool.doctor:main"
 
 # Backward-compatible anki-* aliases (Hyprland / Neovim / Omarchy bar)
 anki-sync-md = "spool.sync_md:main"
@@ -36,6 +38,8 @@ anki-mcp = "spool.mcp_server:main"
 anki-hub = "spool.hub:main"
 anki-summrize = "spool.summrize:main"
 anki-profile = "spool.profiles:main"
+anki-stats = "spool.stats:main"
+anki-doctor = "spool.doctor:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spool"]
