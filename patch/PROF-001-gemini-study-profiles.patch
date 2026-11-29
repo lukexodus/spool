@@ -1,0 +1,2454 @@
+diff --git c/AGENTS.md w/AGENTS.md
+index a94b849..7768f2d 100644
+--- c/AGENTS.md
++++ w/AGENTS.md
+@@ -119,12 +119,13 @@ root-level clutter. Follow both the principles and the placement map below:
+ 
+ 0. If you will run alongside another task or agent, follow 'Parallel work and worktrees' first.
+ 1. Read `docs/context/complete-context.md` if you haven't already this session.
+-2. Check `docs/tasks/status.md` for the current state of all tasks — don't start
++2. **Learning & Spaced-Repetition Constitution:** Before designing or modifying any `.cards.md` synthesis prompt (`loom shuttle`), card linter, Image Occlusion / MathJax template, FSRS workflow, or deck/retention tooling, read [`docs/specs/LEARNING-CONSTITUTION.md`](docs/specs/LEARNING-CONSTITUTION.md) (backed by [`docs/specs/evidence/science-of-learning.md`](docs/specs/evidence/science-of-learning.md) `[P1-P24]` and [`docs/specs/evidence/science-of-learning-neon.md`](docs/specs/evidence/science-of-learning-neon.md)). It is the supreme pedagogical standard for this repo.
++3. Check `docs/tasks/status.md` for the current state of all tasks — don't start
+    work that's already marked `done` or `in-progress` by someone else.
+-3. Check `docs/decisions/decision-log.md` for any past decisions relevant to your
++4. Check `docs/decisions/decision-log.md` for any past decisions relevant to your
+    task. If you must make an architectural or implementation choice not covered,
+    note the reserved decision ID from your prompt and record it in the log before finishing.
+-4. Run `./scripts/apc-bundle.sh --list` or inspect `docs/context/repo-tree.txt` if
++5. Run `./scripts/apc-bundle.sh --list` or inspect `docs/context/repo-tree.txt` if
+    you need orientation on existing repository layout.
+ 
+ ## Parallel work and worktrees
+diff --git c/README.md w/README.md
+index ed48e6b..19c64c1 100644
+--- c/README.md
++++ w/README.md
+@@ -212,6 +212,7 @@ All tools live in `~/projects/anki-forge/` and are symlinked into `~/.local/bin/
+ | `anki-shadow` | [anki_shadow.py](file:///home/lukexodus/projects/anki-forge/anki_shadow.py) | Active speaking & shadowing drill (Kokoro TTS + `pw-record` + `whisper-cli` + Loom Shuttle) |
+ | `anki-mcp` | [anki_mcp.py](file:///home/lukexodus/projects/anki-forge/anki_mcp.py) | MCP JSON-RPC 2.0 stdio server (`anki-memory`) for Antigravity / Claude Code |
+ | `anki-summrize` | [summrize.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/summrize.py) | Resumable, idempotent Summrize.com scraper -> organized `.cards.md` / AnkiConnect / `.apkg` |
++| `anki-profile` | [profiles.py](file:///home/lukexodus/projects/anki-forge/src/anki_forge/profiles.py) | Declarative Anki Study Profile manager, compiler, drift reconciler, and `fzf` assigner |
+ | `anki-due` | [anki-due.sh](file:///home/lukexodus/projects/anki-forge/anki-due.sh) | Due card count check (`--json` for Omarchy bar widget; SQLite fallback when Anki is closed) |
+ | `anki-add-card` | [anki-add-card.sh](file:///home/lukexodus/projects/anki-forge/anki-add-card.sh) | Instant one-liner Basic card injection via AnkiConnect |
+ 
+diff --git c/config/deck-assignments.json w/config/deck-assignments.json
+new file mode 100644
+index 0000000..3aba9b6
+--- /dev/null
++++ w/config/deck-assignments.json
+@@ -0,0 +1,72 @@
++{
++  "schema_version": 1,
++  "managed_prefix": "AF:",
++  "rules": [
++    {
++      "match": "Languages::English-Vocabulary",
++      "profile": "polyglot-vocab-random",
++      "fsrs_bucket": "languages-english-vocab"
++    },
++    {
++      "match": "Languages::English-Vocabulary::*",
++      "profile": "polyglot-vocab-random",
++      "fsrs_bucket": "languages-english-vocab"
++    },
++    {
++      "match": "Languages::*",
++      "profile": "polyglot-grounded",
++      "fsrs_bucket": "auto_subdeck"
++    },
++    {
++      "match": "Languages",
++      "profile": "polyglot-grounded",
++      "fsrs_bucket": "languages-root"
++    },
++    {
++      "match": "Tech",
++      "profile": "technical-sequential",
++      "fsrs_bucket": "tech"
++    },
++    {
++      "match": "Tech::*",
++      "profile": "technical-sequential",
++      "fsrs_bucket": "tech"
++    },
++    {
++      "match": "CVG",
++      "profile": "polymath-broad",
++      "fsrs_bucket": "cvg"
++    },
++    {
++      "match": "CVG::*",
++      "profile": "polymath-broad",
++      "fsrs_bucket": "cvg"
++    },
++    {
++      "match": "Summrize",
++      "profile": "polymath-broad",
++      "fsrs_bucket": "summrize",
++      "overrides": {
++        "new_per_day": 5
++      }
++    },
++    {
++      "match": "Summrize::*",
++      "profile": "polymath-broad",
++      "fsrs_bucket": "summrize",
++      "overrides": {
++        "new_per_day": 5
++      }
++    },
++    {
++      "match": "Scriptures",
++      "profile": "scripture-verbatim",
++      "fsrs_bucket": "scriptures"
++    },
++    {
++      "match": "Scriptures::*",
++      "profile": "scripture-verbatim",
++      "fsrs_bucket": "scriptures"
++    }
++  ]
++}
+diff --git c/config/study-profiles.json w/config/study-profiles.json
+new file mode 100644
+index 0000000..ce54463
+--- /dev/null
++++ w/config/study-profiles.json
+@@ -0,0 +1,347 @@
++{
++  "schema_version": 1,
++  "profiles": {
++    "polyglot-grounded": {
++      "id": "polyglot-grounded",
++      "name": "Polyglot Grounded (i+1)",
++      "description": "90% retention, deck-order gathering to avoid interference on ungrounded new vocab, retrievability-first reviews, sibling burying ON.",
++      "domain_tier": "language",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.90,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "deck",
++        "sort_order": "template"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 15,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 6
++      }
++    },
++    "polyglot-vocab-random": {
++      "id": "polyglot-vocab-random",
++      "name": "Polyglot Vocab (Random)",
++      "description": "88% retention, random-note gathering with template-then-random sort, retrievability-first reviews, low daily intake.",
++      "domain_tier": "language",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.88,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "randomNotes",
++        "sort_order": "templateThenRandom"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 10,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 6
++      }
++    },
++    "technical-sequential": {
++      "id": "technical-sequential",
++      "name": "Technical Sequential",
++      "description": "88% retention, sequential deck gathering so prerequisite mental models build in order, retrievability-first reviews, strict leech threshold 5.",
++      "domain_tier": "technical",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.88,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "deck",
++        "sort_order": "template"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 10,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 5
++      }
++    },
++    "polymath-broad": {
++      "id": "polymath-broad",
++      "name": "Polymath Broad",
++      "description": "82% retention to keep broad CVG & book review debt sustainable, sequential chapter order, retrievability-first reviews.",
++      "domain_tier": "broad",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.82,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "deck",
++        "sort_order": "none"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 10,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 5
++      }
++    },
++    "scripture-verbatim": {
++      "id": "scripture-verbatim",
++      "name": "Scripture Verbatim",
++      "description": "92% retention, strict deck & verse-order preservation, sibling burying ON for progressive clozes.",
++      "domain_tier": "verbatim",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.92,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "deck",
++        "sort_order": "none"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 5,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 6
++      }
++    },
++    "balanced-learning": {
++      "id": "balanced-learning",
++      "name": "Balanced Learning",
++      "description": "90% retention general-purpose profile with random-note gathering and retrievability-first reviews.",
++      "domain_tier": "general",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.90,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "randomNotes",
++        "sort_order": "templateThenRandom"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 20,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 6
++      }
++    },
++    "high-retention": {
++      "id": "high-retention",
++      "name": "High Retention",
++      "description": "95% retention for intensive exam/TOPCIT/certification sprints with sequential intake.",
++      "domain_tier": "intensive",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.95,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "deck",
++        "sort_order": "template"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 10,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 5
++      }
++    },
++    "backlog-recovery": {
++      "id": "backlog-recovery",
++      "name": "Backlog Recovery",
++      "description": "Zero new cards/day, 85% retention, retrievability-ascending review order to stabilize overdue queues.",
++      "domain_tier": "recovery",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.85,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "deck",
++        "sort_order": "none"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 0,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 6
++      }
++    },
++    "light-workload": {
++      "id": "light-workload",
++      "name": "Light Workload",
++      "description": "85% retention, 5 new cards/day for low-bandwidth maintenance.",
++      "domain_tier": "light",
++      "fsrs": {
++        "enabled": true,
++        "desired_retention": 0.85,
++        "parameters": { "source": "anki_optimized" }
++      },
++      "new_cards": {
++        "gather_order": "deck",
++        "sort_order": "none"
++      },
++      "reviews": {
++        "sort_order": "retrievabilityAscending",
++        "new_mix": "afterReviews",
++        "day_learning_mix": "mixed"
++      },
++      "learning": {
++        "steps": ["10m"],
++        "relearning_steps": ["10m"]
++      },
++      "limits": {
++        "new_per_day": 5,
++        "reviews_per_day": 9999,
++        "max_interval_days": 36500
++      },
++      "burying": {
++        "new": true,
++        "reviews": true,
++        "interday_learning": true
++      },
++      "leeches": {
++        "action": "suspend",
++        "threshold": 6
++      }
++    }
++  }
++}
+diff --git c/docs/context/complete-context.md w/docs/context/complete-context.md
+index b796a9b..b3447e3 100644
+--- c/docs/context/complete-context.md
++++ w/docs/context/complete-context.md
+@@ -48,6 +48,8 @@ Markdown-first, Loom-powered agentic spaced-repetition suite for Arch Linux and
+ │   │   ├── apc-bundle-quickref.md  # Bundle command reference
+ │   │   └── repo-tree.txt       # Auto-generated snapshot of repository layout
+ │   ├── specs/                  # Detailed design specs, schemas & contracts (as needed)
++│   │   ├── LEARNING-CONSTITUTION.md  # Supreme spaced-repetition & pedagogical standard
++│   │   └── evidence/                 # Raw science-of-learning evidence base (P1–P24)
+ │   ├── tasks/
+ │   │   ├── high-level-tasks.md # Phased macro plan & roadmap
+ │   │   └── status.md           # Live per-task status tracker
+diff --git c/docs/tasks/status.md w/docs/tasks/status.md
+index c23b694..dcb992e 100644
+--- c/docs/tasks/status.md
++++ w/docs/tasks/status.md
+@@ -43,6 +43,7 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
+ | MCP-001 | `anki-mcp` (`src/anki_forge/mcp_server.py`) | `done` | Registered as `anki-memory` in `~/.gemini/config/mcp_config.json` & `~/.claude.json` |
+ | SPLIT-001 | Split 8 bloated `Books`/`Proverbs` notes into 41 atomic cards | `done` | Synced from `~/Documents/Knowledge/Flashcards/anki-bloated-splits.cards.md` |
+ | SCRAPE-001 | `anki-summrize` (`src/anki_forge/summrize.py`, `summrize_parser.py`, `apkg_export.py`) | `done` | Resumable, idempotent Summrize.com scraper (131 books, 3,541 cards) + `.cards.md` / `--sync` / `--apkg`; see [report](file:///home/lukexodus/projects/anki-forge/docs/reports/SCRAPE-001-gemini-summrize-scraper.md) |
++| PROF-001 | `anki-profile` (`src/anki_forge/profiles.py`, `profile_compiler.py`, `profile_adapter.py`) | `done` | Declarative Anki Study Profile manager, compiler, constitutional validator & `/api/v1` + SQLite-RO adapter; see [report](file:///home/lukexodus/projects/anki-forge/docs/reports/PROF-001-gemini-study-profiles.md) |
+ 
+ ---
+ 
+diff --git c/pyproject.toml w/pyproject.toml
+index fe22a20..833fa66 100644
+--- c/pyproject.toml
++++ w/pyproject.toml
+@@ -21,6 +21,7 @@ anki-shadow = "anki_forge.shadow:main"
+ anki-mcp = "anki_forge.mcp_server:main"
+ anki-hub = "anki_forge.hub:main"
+ anki-summrize = "anki_forge.summrize:main"
++anki-profile = "anki_forge.profiles:main"
+ 
+ [tool.hatch.build.targets.wheel]
+ packages = ["src/anki_forge"]
+diff --git c/scripts/apc-bundle.sh w/scripts/apc-bundle.sh
+index 1b8cb4d..68ec398 100755
+--- c/scripts/apc-bundle.sh
++++ w/scripts/apc-bundle.sh
+@@ -26,8 +26,14 @@ PROFILE_DEV=(
+   src/anki_forge/summrize_parser.py
+   src/anki_forge/apkg_export.py
+   src/anki_forge/summrize.py
++  src/anki_forge/profile_adapter.py
++  src/anki_forge/profile_compiler.py
++  src/anki_forge/profiles.py
++  config/study-profiles.json
++  config/deck-assignments.json
+   tests/test_anki_toolkit.py
+   tests/test_summrize.py
++  tests/test_profiles.py
+ )
+ 
+ # full: union of all profiles, de-duplicated during resolution
+diff --git c/src/anki_forge/hub.py w/src/anki_forge/hub.py
+index 14cbba9..bfa8dd0 100755
+--- c/src/anki_forge/hub.py
++++ w/src/anki_forge/hub.py
+@@ -25,6 +25,8 @@ ACTIONS: List[Tuple[str, List[str]]] = [
+     ("11. Polymath Bridge Cards (cross-domain)", ["anki-bridge"]),
+     ("12. Check Due Count", ["anki-due"]),
+     ("13. Scrape Summrize.com Books -> Cards", ["anki-summrize"]),
++    ("14. Study Profiles: Plan / Drift Check", ["anki-profile", "plan"]),
++    ("15. Study Profiles: Assign Profile (fzf)", ["anki-profile", "assign"]),
+ ]
+ 
+ 
+diff --git c/src/anki_forge/profile_adapter.py w/src/anki_forge/profile_adapter.py
+new file mode 100644
+index 0000000..95bc4e6
+--- /dev/null
++++ w/src/anki_forge/profile_adapter.py
+@@ -0,0 +1,400 @@
++#!/usr/bin/env python3
++"""
++profile_adapter.py - Dual-channel Anki adapter for Declarative Study Profiles.
++
++Channel 1 (Live Read & Write): AnkiConnect JSON-RPC 2.0 `/api/v1` endpoint.
++Channel 2 (Read-Only Fallback): Direct SQLite `?mode=ro&immutable=1` + Anki
++protobuf decoding when Anki desktop is closed.
++"""
++
++from __future__ import annotations
++
++import json
++import sqlite3
++import urllib.error
++import urllib.request
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any, Dict, List, Optional
++
++
++DEFAULT_ANKICONNECT_BASE_URL = "http://127.0.0.1:8765"
++DEFAULT_COLLECTION_DB = (
++    Path.home() / ".local" / "share" / "Anki2" / "lukexodus" / "collection.anki2"
++)
++
++# Public /api/v1 setting key -> native DeckConfig.Config protobuf field name
++PRESET_SCALAR_FIELDS: Dict[str, str] = {
++    "desiredRetention": "desired_retention",
++    "learnStepsMinutes": "learn_steps",
++    "relearnStepsMinutes": "relearn_steps",
++    "newPerDay": "new_per_day",
++    "reviewsPerDay": "reviews_per_day",
++    "maximumIntervalDays": "maximum_review_interval",
++    "buryNew": "bury_new",
++    "buryReviews": "bury_reviews",
++    "buryDayLearning": "bury_interday_learning",
++    "leechThreshold": "leech_threshold",
++}
++
++PRESET_ENUM_FIELDS: Dict[str, tuple[str, Dict[str, str]]] = {
++    "newGatherOrder": (
++        "new_card_gather_priority",
++        {
++            "deck": "NEW_CARD_GATHER_PRIORITY_DECK",
++            "lowestPosition": "NEW_CARD_GATHER_PRIORITY_LOWEST_POSITION",
++            "highestPosition": "NEW_CARD_GATHER_PRIORITY_HIGHEST_POSITION",
++            "randomNotes": "NEW_CARD_GATHER_PRIORITY_RANDOM_NOTES",
++            "randomCards": "NEW_CARD_GATHER_PRIORITY_RANDOM_CARDS",
++            "deckThenRandomNotes": "NEW_CARD_GATHER_PRIORITY_DECK_THEN_RANDOM_NOTES",
++        },
++    ),
++    "newSortOrder": (
++        "new_card_sort_order",
++        {
++            "template": "NEW_CARD_SORT_ORDER_TEMPLATE",
++            "none": "NEW_CARD_SORT_ORDER_NO_SORT",
++            "templateThenRandom": "NEW_CARD_SORT_ORDER_TEMPLATE_THEN_RANDOM",
++            "randomNoteThenTemplate": "NEW_CARD_SORT_ORDER_RANDOM_NOTE_THEN_TEMPLATE",
++            "randomCard": "NEW_CARD_SORT_ORDER_RANDOM_CARD",
++        },
++    ),
++    "reviewOrder": (
++        "review_order",
++        {
++            "day": "REVIEW_CARD_ORDER_DAY",
++            "dayThenDeck": "REVIEW_CARD_ORDER_DAY_THEN_DECK",
++            "deckThenDay": "REVIEW_CARD_ORDER_DECK_THEN_DAY",
++            "intervalAscending": "REVIEW_CARD_ORDER_INTERVALS_ASCENDING",
++            "intervalDescending": "REVIEW_CARD_ORDER_INTERVALS_DESCENDING",
++            "easeAscending": "REVIEW_CARD_ORDER_EASE_ASCENDING",
++            "easeDescending": "REVIEW_CARD_ORDER_EASE_DESCENDING",
++            "retrievabilityAscending": "REVIEW_CARD_ORDER_RETRIEVABILITY_ASCENDING",
++            "random": "REVIEW_CARD_ORDER_RANDOM",
++            "added": "REVIEW_CARD_ORDER_ADDED",
++            "reverseAdded": "REVIEW_CARD_ORDER_REVERSE_ADDED",
++            "retrievabilityDescending": "REVIEW_CARD_ORDER_RETRIEVABILITY_DESCENDING",
++            "relativeOverdueness": "REVIEW_CARD_ORDER_RELATIVE_OVERDUENESS",
++        },
++    ),
++    "newMix": (
++        "new_mix",
++        {
++            "mixed": "REVIEW_MIX_MIX_WITH_REVIEWS",
++            "afterReviews": "REVIEW_MIX_AFTER_REVIEWS",
++            "beforeReviews": "REVIEW_MIX_BEFORE_REVIEWS",
++        },
++    ),
++    "dayLearningMix": (
++        "interday_learning_mix",
++        {
++            "mixed": "REVIEW_MIX_MIX_WITH_REVIEWS",
++            "afterReviews": "REVIEW_MIX_AFTER_REVIEWS",
++            "beforeReviews": "REVIEW_MIX_BEFORE_REVIEWS",
++        },
++    ),
++    "leechAction": (
++        "leech_action",
++        {
++            "suspend": "LEECH_ACTION_SUSPEND",
++            "tagOnly": "LEECH_ACTION_TAG_ONLY",
++        },
++    ),
++}
++
++
++class AnkiProfileAdapterError(RuntimeError):
++    """Raised when AnkiConnect /api/v1 or read-only SQLite access fails."""
++
++
++@dataclass
++class DeckRecord:
++    id: str
++    name: str
++    kind: str
++    preset_id: Optional[str]
++
++
++@dataclass
++class PresetRecord:
++    id: str
++    name: str
++    settings: Dict[str, Any] = field(default_factory=dict)
++    has_optimized_fsrs: bool = False
++
++
++@dataclass
++class CollectionSnapshot:
++    source: str
++    scheduler: str
++    decks: List[DeckRecord] = field(default_factory=list)
++    presets: List[PresetRecord] = field(default_factory=list)
++
++
++def _has_optimized_fsrs(settings: Dict[str, Any]) -> bool:
++    for key in ("fsrsParameters6", "fsrsParameters5", "fsrsParameters4"):
++        vals = settings.get(key)
++        if isinstance(vals, list) and len(vals) > 0:
++            return True
++    return False
++
++
++class AnkiConnectV1Client:
++    """JSON-RPC 2.0 client for AnkiConnect `/api/v1`."""
++
++    def __init__(
++        self,
++        base_url: str = DEFAULT_ANKICONNECT_BASE_URL,
++        timeout: float = 5.0,
++    ) -> None:
++        self.base_url = base_url.rstrip("/")
++        self.endpoint = f"{self.base_url}/api/v1"
++        self.timeout = timeout
++        self._next_id = 1
++
++    def call(self, method: str, **params: Any) -> Any:
++        req_id = self._next_id
++        self._next_id += 1
++        payload = json.dumps(
++            {
++                "jsonrpc": "2.0",
++                "id": req_id,
++                "method": method,
++                "params": params,
++            }
++        ).encode("utf-8")
++        req = urllib.request.Request(
++            self.endpoint,
++            data=payload,
++            headers={"Content-Type": "application/json"},
++            method="POST",
++        )
++        try:
++            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
++                data = json.loads(resp.read().decode("utf-8"))
++        except urllib.error.HTTPError as exc:
++            raise AnkiProfileAdapterError(
++                f"AnkiConnect /api/v1 HTTP {exc.code} for '{method}': {exc.reason}"
++            ) from exc
++        except urllib.error.URLError as exc:
++            raise AnkiProfileAdapterError(
++                f"Cannot reach AnkiConnect at {self.endpoint} ({exc.reason}). Is Anki running?"
++            ) from exc
++        except Exception as exc:
++            raise AnkiProfileAdapterError(
++                f"AnkiConnect /api/v1 request failed for '{method}': {exc}"
++            ) from exc
++
++        if not isinstance(data, dict):
++            raise AnkiProfileAdapterError(f"Malformed JSON-RPC response for '{method}': {data}")
++        if "error" in data and data["error"] is not None:
++            err = data["error"]
++            msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
++            raise AnkiProfileAdapterError(f"AnkiConnect '{method}' error: {msg}")
++        return data.get("result")
++
++    def snapshot(self) -> CollectionSnapshot:
++        col_info = self.call("collection.get")
++        scheduler = str(col_info.get("scheduler") or "unknown")
++        raw_decks = self.call("decks.list") or []
++        raw_presets = self.call("deckPresets.list") or []
++
++        decks = [
++            DeckRecord(
++                id=str(d["id"]),
++                name=str(d["name"]),
++                kind=str(d.get("kind") or "normal"),
++                preset_id=str(d["presetId"]) if d.get("presetId") is not None else None,
++            )
++            for d in raw_decks
++        ]
++
++        presets: List[PresetRecord] = []
++        for p in raw_presets:
++            full = self.call("deckPresets.get", preset={"id": str(p["id"])})
++            settings = dict(full.get("settings") or {})
++            presets.append(
++                PresetRecord(
++                    id=str(full["id"]),
++                    name=str(full["name"]),
++                    settings=settings,
++                    has_optimized_fsrs=_has_optimized_fsrs(settings),
++                )
++            )
++
++        return CollectionSnapshot(
++            source=f"ankiconnect:{self.endpoint}",
++            scheduler=scheduler,
++            decks=decks,
++            presets=presets,
++        )
++
++    def create_preset(self, name: str, clone_from_id: str = "1") -> PresetRecord:
++        res = self.call(
++            "deckPresets.create",
++            name=name,
++            cloneFrom={"id": str(clone_from_id)},
++        )
++        settings = dict(res.get("settings") or {})
++        return PresetRecord(
++            id=str(res["id"]),
++            name=str(res["name"]),
++            settings=settings,
++            has_optimized_fsrs=_has_optimized_fsrs(settings),
++        )
++
++    def update_preset(
++        self,
++        preset_id: str,
++        name: Optional[str] = None,
++        settings: Optional[Dict[str, Any]] = None,
++        reschedule_fsrs: bool = False,
++    ) -> PresetRecord:
++        params: Dict[str, Any] = {
++            "preset": {"id": str(preset_id)},
++            "rescheduleFsrs": bool(reschedule_fsrs),
++        }
++        if name is not None:
++            params["name"] = name
++        if settings is not None:
++            params["settings"] = settings
++        res = self.call("deckPresets.update", **params)
++        out_settings = dict(res.get("settings") or {})
++        return PresetRecord(
++            id=str(res["id"]),
++            name=str(res["name"]),
++            settings=out_settings,
++            has_optimized_fsrs=_has_optimized_fsrs(out_settings),
++        )
++
++    def assign_decks(
++        self,
++        deck_ids: List[str],
++        preset_id: str,
++        reschedule_fsrs: bool = False,
++    ) -> Any:
++        return self.call(
++            "deckPresets.assign",
++            decks=[{"id": str(did)} for did in deck_ids],
++            preset={"id": str(preset_id)},
++            rescheduleFsrs=bool(reschedule_fsrs),
++        )
++
++    def delete_preset(self, preset_id: str, replacement_id: str = "1") -> Any:
++        return self.call(
++            "deckPresets.delete",
++            preset={"id": str(preset_id)},
++            replacement={"id": str(replacement_id)},
++        )
++
++
++class SqliteReadOnlyReader:
++    """Read-only SQLite fallback (`?mode=ro&immutable=1`) for inspecting Anki when closed."""
++
++    def __init__(self, db_path: Path = DEFAULT_COLLECTION_DB) -> None:
++        self.db_path = db_path
++
++    def snapshot(self) -> CollectionSnapshot:
++        if not self.db_path.is_file():
++            raise AnkiProfileAdapterError(f"Anki database not found at {self.db_path}")
++
++        try:
++            from anki import deck_config_pb2, decks_pb2
++        except ImportError as exc:
++            raise AnkiProfileAdapterError(
++                "Python 'anki' protobuf module is required for offline SQLite inspection."
++            ) from exc
++
++        con = sqlite3.connect(f"file:{self.db_path}?mode=ro&immutable=1", uri=True)
++        try:
++            fsrs_row = con.execute("SELECT val FROM config WHERE key = 'fsrs'").fetchone()
++            scheduler = (
++                "fsrs"
++                if fsrs_row and fsrs_row[0] in (b"true", "true", 1, b"1")
++                else "sm2"
++            )
++
++            decks: List[DeckRecord] = []
++            for did, raw_name, kind_blob in con.execute(
++                "SELECT id, name, kind FROM decks"
++            ).fetchall():
++                name = str(raw_name).replace("\x1f", "::")
++                kind_msg = decks_pb2.Deck.KindContainer()
++                kind_msg.ParseFromString(kind_blob)
++                if kind_msg.HasField("normal"):
++                    decks.append(
++                        DeckRecord(
++                            id=str(did),
++                            name=name,
++                            kind="normal",
++                            preset_id=str(kind_msg.normal.config_id),
++                        )
++                    )
++                else:
++                    decks.append(
++                        DeckRecord(id=str(did), name=name, kind="filtered", preset_id=None)
++                    )
++            decks.sort(key=lambda d: d.name.lower())
++
++            cfg_desc = deck_config_pb2.DeckConfig.Config.DESCRIPTOR
++            presets: List[PresetRecord] = []
++            for cid, cname, cfg_blob in con.execute(
++                "SELECT id, name, config FROM deck_config"
++            ).fetchall():
++                cfg = deck_config_pb2.DeckConfig.Config()
++                cfg.ParseFromString(cfg_blob)
++                settings: Dict[str, Any] = {}
++                for public_key, native_key in PRESET_SCALAR_FIELDS.items():
++                    if native_key in cfg_desc.fields_by_name:
++                        val = getattr(cfg, native_key)
++                        settings[public_key] = (
++                            list(val)
++                            if cfg_desc.fields_by_name[native_key].is_repeated
++                            else val
++                        )
++                for public_key, (native_key, enum_map) in PRESET_ENUM_FIELDS.items():
++                    field_desc = cfg_desc.fields_by_name.get(native_key)
++                    if field_desc is None or field_desc.enum_type is None:
++                        continue
++                    num = getattr(cfg, native_key)
++                    enum_val = field_desc.enum_type.values_by_number.get(num)
++                    if enum_val is None:
++                        continue
++                    rev_map = {v: k for k, v in enum_map.items()}
++                    if enum_val.name in rev_map:
++                        settings[public_key] = rev_map[enum_val.name]
++
++                has_opt = any(
++                    len(list(getattr(cfg, attr, []))) > 0
++                    for attr in ("fsrs_params_6", "fsrs_params_5", "fsrs_params_4")
++                )
++                presets.append(
++                    PresetRecord(
++                        id=str(cid),
++                        name=str(cname),
++                        settings=settings,
++                        has_optimized_fsrs=has_opt,
++                    )
++                )
++            presets.sort(key=lambda p: (p.id != "1", p.name.lower()))
++
++            return CollectionSnapshot(
++                source=f"sqlite-ro:{self.db_path}",
++                scheduler=scheduler,
++                decks=decks,
++                presets=presets,
++            )
++        finally:
++            con.close()
++
++
++def load_snapshot_auto(
++    base_url: str = DEFAULT_ANKICONNECT_BASE_URL,
++    db_path: Path = DEFAULT_COLLECTION_DB,
++) -> CollectionSnapshot:
++    """Try live AnkiConnect /api/v1 first; fall back to read-only SQLite if Anki is closed."""
++    client = AnkiConnectV1Client(base_url=base_url, timeout=1.5)
++    try:
++        return client.snapshot()
++    except AnkiProfileAdapterError:
++        return SqliteReadOnlyReader(db_path=db_path).snapshot()
+diff --git c/src/anki_forge/profile_compiler.py w/src/anki_forge/profile_compiler.py
+new file mode 100644
+index 0000000..30d3f2b
+--- /dev/null
++++ w/src/anki_forge/profile_compiler.py
+@@ -0,0 +1,655 @@
++#!/usr/bin/env python3
++"""
++profile_compiler.py - Declarative Anki Study Profile compiler, validator,
++and drift-reconciliation planner.
++
++Enforces LEARNING-CONSTITUTION.md guardrails (FSRS hygiene, sibling burying,
++leech protection) and never overwrites Anki-optimized FSRS parameters.
++"""
++
++from __future__ import annotations
++
++import fnmatch
++import hashlib
++import json
++import os
++import re
++import tempfile
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any, Dict, List, Optional, Tuple
++
++from anki_forge.profile_adapter import (
++    PRESET_ENUM_FIELDS,
++    CollectionSnapshot,
++    DeckRecord,
++    PresetRecord,
++)
++
++
++FSRS_PROTECTED_KEYS = (
++    "fsrsParameters4",
++    "fsrsParameters5",
++    "fsrsParameters6",
++    "historicalRetention",
++    "ignoreReviewsBefore",
++    "parameterSearch",
++    "easyDaysPercentages",
++)
++
++MANAGED_SETTING_KEYS = (
++    "desiredRetention",
++    "newGatherOrder",
++    "newSortOrder",
++    "reviewOrder",
++    "newMix",
++    "dayLearningMix",
++    "learnStepsMinutes",
++    "relearnStepsMinutes",
++    "newPerDay",
++    "reviewsPerDay",
++    "maximumIntervalDays",
++    "buryNew",
++    "buryReviews",
++    "buryDayLearning",
++    "leechAction",
++    "leechThreshold",
++)
++
++MANAGED_NAME_RE = re.compile(r"^AF:\s*([a-z0-9][a-z0-9_-]*)\s*\[")
++
++
++@dataclass
++class ValidationIssue:
++    severity: str  # "error" | "warning"
++    scope: str
++    message: str
++
++
++@dataclass
++class DesiredPresetSpec:
++    bucket: str
++    settings_hash: str
++    target_name: str
++    settings: Dict[str, Any]
++    profile_ids: List[str] = field(default_factory=list)
++    deck_ids: List[str] = field(default_factory=list)
++    deck_names: List[str] = field(default_factory=list)
++
++
++@dataclass
++class PresetAction:
++    action: str  # "reuse" | "update" | "create"
++    spec: DesiredPresetSpec
++    preset_id: Optional[str] = None
++    existing_name: Optional[str] = None
++    drift_diffs: Dict[str, Tuple[Any, Any]] = field(default_factory=dict)
++    has_optimized_fsrs: bool = False
++
++
++@dataclass
++class DeckAssignmentAction:
++    deck_id: str
++    deck_name: str
++    profile_id: str
++    fsrs_bucket: str
++    target_preset_name: str
++    current_preset_id: Optional[str]
++    current_preset_name: Optional[str]
++    target_preset_id: Optional[str]
++    needs_assign: bool
++
++
++@dataclass
++class CompilationPlan:
++    snapshot_source: str
++    scheduler: str
++    managed_prefix: str
++    preset_actions: List[PresetAction] = field(default_factory=list)
++    deck_actions: List[DeckAssignmentAction] = field(default_factory=list)
++    unmatched_decks: List[str] = field(default_factory=list)
++    unused_managed_presets: List[PresetRecord] = field(default_factory=list)
++    unused_legacy_presets: List[PresetRecord] = field(default_factory=list)
++    issues: List[ValidationIssue] = field(default_factory=list)
++
++    @property
++    def errors(self) -> List[ValidationIssue]:
++        return [i for i in self.issues if i.severity == "error"]
++
++    @property
++    def warnings(self) -> List[ValidationIssue]:
++        return [i for i in self.issues if i.severity == "warning"]
++
++    @property
++    def has_changes(self) -> bool:
++        if any(p.action in ("create", "update") for p in self.preset_actions):
++            return True
++        if any(d.needs_assign for d in self.deck_actions):
++            return True
++        return False
++
++
++def _atomic_write_json(path: Path, data: Any) -> None:
++    path.parent.mkdir(parents=True, exist_ok=True)
++    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
++    try:
++        with os.fdopen(fd, "w", encoding="utf-8") as fh:
++            json.dump(data, fh, indent=2, ensure_ascii=False)
++            fh.write("\n")
++        os.replace(tmp_name, path)
++    except Exception:
++        if os.path.exists(tmp_name):
++            os.unlink(tmp_name)
++        raise
++
++
++def load_catalog(path: Path) -> Dict[str, Any]:
++    data = json.loads(path.read_text(encoding="utf-8"))
++    if not isinstance(data, dict) or not isinstance(data.get("profiles"), dict):
++        raise ValueError(f"Invalid study profile catalog at {path}")
++    return data
++
++
++def load_assignments(path: Path) -> Dict[str, Any]:
++    data = json.loads(path.read_text(encoding="utf-8"))
++    if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
++        raise ValueError(f"Invalid deck assignments file at {path}")
++    return data
++
++
++def save_assignments(path: Path, data: Dict[str, Any]) -> None:
++    _atomic_write_json(path, data)
++
++
++def parse_step_minutes(raw: Any) -> float:
++    """Convert step strings like '10m', '1h', '1d' or numbers into float minutes."""
++    if isinstance(raw, (int, float)):
++        return float(raw)
++    if not isinstance(raw, str):
++        raise ValueError(f"Unsupported learning step value: {raw!r}")
++    s = raw.strip().lower()
++    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([smhd]?)", s)
++    if not m:
++        raise ValueError(f"Invalid learning step format: {raw!r}")
++    val = float(m.group(1))
++    unit = m.group(2) or "m"
++    if unit == "s":
++        return round(val / 60.0, 4)
++    if unit == "m":
++        return val
++    if unit == "h":
++        return val * 60.0
++    if unit == "d":
++        return val * 1440.0
++    raise ValueError(f"Unsupported step unit in {raw!r}")
++
++
++def slugify_bucket(text: str) -> str:
++    s = re.sub(r"[^a-z0-9]+", "-", text.lower().strip()).strip("-")
++    return s or "default"
++
++
++def resolve_fsrs_bucket(deck_name: str, rule_bucket: str) -> str:
++    if rule_bucket != "auto_subdeck":
++        return slugify_bucket(rule_bucket)
++    parts = [p.strip() for p in deck_name.split("::") if p.strip()]
++    if len(parts) >= 2:
++        return f"{slugify_bucket(parts[0])}-{slugify_bucket(parts[1])}"
++    return slugify_bucket(parts[0] if parts else "default")
++
++
++def _rule_specificity(pattern: str) -> Tuple[int, int, int]:
++    """Higher tuple = more specific rule (exact match > longer non-wildcard prefix)."""
++    has_wild = any(ch in pattern for ch in ("*", "?", "["))
++    prefix_len = len(re.split(r"[*?[]", pattern, maxsplit=1)[0])
++    return (0 if has_wild else 1, prefix_len, len(pattern))
++
++
++def resolve_deck_rule(deck_name: str, rules: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
++    matched: List[Tuple[Tuple[int, int, int], int, Dict[str, Any]]] = []
++    for idx, rule in enumerate(rules):
++        pat = str(rule.get("match") or "")
++        if not pat:
++            continue
++        if pat == deck_name or fnmatch.fnmatchcase(deck_name, pat):
++            matched.append((_rule_specificity(pat), -idx, rule))
++    if not matched:
++        return None
++    matched.sort(key=lambda item: (item[0], item[1]), reverse=True)
++    return matched[0][2]
++
++
++def resolve_profile_settings(
++    profile: Dict[str, Any],
++    overrides: Optional[Dict[str, Any]] = None,
++) -> Dict[str, Any]:
++    """Translate declarative profile + optional per-rule overrides into Anki /api/v1 settings."""
++    ovr = overrides or {}
++    fsrs = profile.get("fsrs") or {}
++    new_cards = profile.get("new_cards") or {}
++    reviews = profile.get("reviews") or {}
++    learning = profile.get("learning") or {}
++    limits = profile.get("limits") or {}
++    burying = profile.get("burying") or {}
++    leeches = profile.get("leeches") or {}
++
++    desired_retention = float(ovr.get("desired_retention", fsrs.get("desired_retention", 0.90)))
++    learn_steps = [parse_step_minutes(s) for s in ovr.get("steps", learning.get("steps", ["10m"]))]
++    relearn_steps = [
++        parse_step_minutes(s)
++        for s in ovr.get("relearning_steps", learning.get("relearning_steps", ["10m"]))
++    ]
++
++    settings: Dict[str, Any] = {
++        "desiredRetention": round(desired_retention, 4),
++        "newGatherOrder": str(ovr.get("gather_order", new_cards.get("gather_order", "deck"))),
++        "newSortOrder": str(ovr.get("sort_order", new_cards.get("sort_order", "template"))),
++        "reviewOrder": str(ovr.get("review_order", reviews.get("sort_order", "retrievabilityAscending"))),
++        "newMix": str(ovr.get("new_mix", reviews.get("new_mix", "afterReviews"))),
++        "dayLearningMix": str(ovr.get("day_learning_mix", reviews.get("day_learning_mix", "mixed"))),
++        "learnStepsMinutes": learn_steps,
++        "relearnStepsMinutes": relearn_steps,
++        "newPerDay": int(ovr.get("new_per_day", limits.get("new_per_day", 15))),
++        "reviewsPerDay": int(ovr.get("reviews_per_day", limits.get("reviews_per_day", 9999))),
++        "maximumIntervalDays": int(
++            ovr.get("max_interval_days", limits.get("max_interval_days", 36500))
++        ),
++        "buryNew": bool(ovr.get("bury_new", burying.get("new", True))),
++        "buryReviews": bool(ovr.get("bury_reviews", burying.get("reviews", True))),
++        "buryDayLearning": bool(
++            ovr.get("bury_interday_learning", burying.get("interday_learning", True))
++        ),
++        "leechAction": str(ovr.get("leech_action", leeches.get("action", "suspend"))),
++        "leechThreshold": int(ovr.get("leech_threshold", leeches.get("threshold", 6))),
++    }
++    for protected in FSRS_PROTECTED_KEYS:
++        assert protected not in settings
++    return settings
++
++
++def canonical_settings_hash(settings: Dict[str, Any]) -> str:
++    normalized: Dict[str, Any] = {}
++    for k in MANAGED_SETTING_KEYS:
++        v = settings[k]
++        if k == "desiredRetention":
++            normalized[k] = round(float(v), 4)
++        elif k in ("learnStepsMinutes", "relearnStepsMinutes"):
++            normalized[k] = [round(float(x), 4) for x in v]
++        else:
++            normalized[k] = v
++    raw = json.dumps(normalized, sort_keys=True)
++    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:6]
++
++
++def build_managed_preset_name(
++    managed_prefix: str,
++    bucket: str,
++    desired_retention: float,
++    settings_hash: str,
++) -> str:
++    pct = round(desired_retention * 100)
++    return f"{managed_prefix} {bucket} [{pct}% · {settings_hash}]"
++
++
++def _parse_managed_bucket(preset_name: str) -> Optional[str]:
++    m = MANAGED_NAME_RE.match(preset_name.strip())
++    return m.group(1) if m else None
++
++
++def settings_diff(
++    actual: Dict[str, Any],
++    desired: Dict[str, Any],
++) -> Dict[str, Tuple[Any, Any]]:
++    """Return `{key: (actual_val, desired_val)}` for every managed key that differs."""
++    diffs: Dict[str, Tuple[Any, Any]] = {}
++    for key in MANAGED_SETTING_KEYS:
++        d_val = desired[key]
++        a_val = actual.get(key)
++        if key == "desiredRetention":
++            if a_val is None or abs(float(a_val) - float(d_val)) > 1e-4:
++                diffs[key] = (a_val, d_val)
++        elif key in ("learnStepsMinutes", "relearnStepsMinutes"):
++            a_list = [round(float(x), 4) for x in (a_val or [])]
++            d_list = [round(float(x), 4) for x in d_val]
++            if a_list != d_list:
++                diffs[key] = (a_val, d_val)
++        else:
++            if a_val != d_val:
++                diffs[key] = (a_val, d_val)
++    return diffs
++
++
++def validate_compiled_settings(
++    scope_label: str,
++    profile: Dict[str, Any],
++    settings: Dict[str, Any],
++    scheduler: str,
++) -> List[ValidationIssue]:
++    issues: List[ValidationIssue] = []
++
++    fsrs_enabled = bool((profile.get("fsrs") or {}).get("enabled", True))
++    if fsrs_enabled and scheduler != "fsrs":
++        issues.append(
++            ValidationIssue(
++                severity="error",
++                scope=scope_label,
++                message=f"Profile requires FSRS, but Anki collection scheduler is '{scheduler}'. Enable FSRS in Anki Deck Options.",
++            )
++        )
++
++    for enum_key, (_, valid_map) in PRESET_ENUM_FIELDS.items():
++        val = settings.get(enum_key)
++        if val not in valid_map:
++            issues.append(
++                ValidationIssue(
++                    severity="error",
++                    scope=scope_label,
++                    message=f"Invalid {enum_key}={val!r}; valid options: {sorted(valid_map.keys())}",
++                )
++            )
++
++    dr = float(settings["desiredRetention"])
++    if not (0.70 <= dr <= 0.99):
++        issues.append(
++            ValidationIssue(
++                severity="error",
++                scope=scope_label,
++                message=f"desiredRetention={dr} out of valid Anki FSRS range [0.70, 0.99].",
++            )
++        )
++
++    for int_key, min_val in (
++        ("newPerDay", 0),
++        ("reviewsPerDay", 0),
++        ("maximumIntervalDays", 1),
++        ("leechThreshold", 1),
++    ):
++        if int(settings[int_key]) < min_val:
++            issues.append(
++                ValidationIssue(
++                    severity="error",
++                    scope=scope_label,
++                    message=f"{int_key}={settings[int_key]} must be >= {min_val}.",
++                )
++            )
++
++    for step_key in ("learnStepsMinutes", "relearnStepsMinutes"):
++        for step_min in settings[step_key]:
++            if step_min <= 0:
++                issues.append(
++                    ValidationIssue(
++                        severity="error",
++                        scope=scope_label,
++                        message=f"{step_key} contains non-positive step {step_min}m.",
++                    )
++                )
++            elif step_min >= 1440.0:
++                issues.append(
++                    ValidationIssue(
++                        severity="error",
++                        scope=scope_label,
++                        message=(
++                            f"{step_key} step {step_min}m (>= 1 day) violates LEARNING-CONSTITUTION.md "
++                            "Law 4 (multi-day steps hijack native FSRS scheduling)."
++                        ),
++                    )
++                )
++
++    # Constitutional warnings (overridable with --allow-warnings)
++    if not (settings["buryNew"] and settings["buryReviews"] and settings["buryDayLearning"]):
++        issues.append(
++            ValidationIssue(
++                severity="warning",
++                scope=scope_label,
++                message="Sibling burying is disabled; LEARNING-CONSTITUTION.md Law 4 requires burying new, review, and interday siblings.",
++            )
++        )
++
++    if profile.get("domain_tier") == "broad" and dr > 0.90:
++        issues.append(
++            ValidationIssue(
++                severity="warning",
++                scope=scope_label,
++                message=f"desiredRetention={dr:.2f} (> 0.90) on a broad polymath tier roughly doubles daily review workload.",
++            )
++        )
++
++    if settings["leechAction"] != "suspend":
++        issues.append(
++            ValidationIssue(
++                severity="warning",
++                scope=scope_label,
++                message="leechAction='tagOnly' leaves broken cards in active rotation; 'suspend' + anki-leech-doctor is recommended (Law 5).",
++            )
++        )
++
++    return issues
++
++
++def compile_plan(
++    snapshot: CollectionSnapshot,
++    catalog: Dict[str, Any],
++    assignments: Dict[str, Any],
++) -> CompilationPlan:
++    """Compile declarative profiles + deck rules against the current Anki snapshot."""
++    profiles = catalog.get("profiles") or {}
++    rules = assignments.get("rules") or []
++    managed_prefix = str(assignments.get("managed_prefix") or "AF:").strip()
++
++    plan = CompilationPlan(
++        snapshot_source=snapshot.source,
++        scheduler=snapshot.scheduler,
++        managed_prefix=managed_prefix,
++    )
++
++    presets_by_id: Dict[str, PresetRecord] = {p.id: p for p in snapshot.presets}
++    specs_by_key: Dict[Tuple[str, str], DesiredPresetSpec] = {}
++    deck_to_spec_key: Dict[str, Tuple[str, str]] = {}
++    deck_to_rule_info: Dict[str, Tuple[str, str]] = {}
++    validated_keys: set[Tuple[str, str]] = set()
++
++    for deck in snapshot.decks:
++        if deck.kind != "normal" or deck.name == "Default":
++            continue
++        rule = resolve_deck_rule(deck.name, rules)
++        if rule is None:
++            plan.unmatched_decks.append(deck.name)
++            continue
++
++        profile_id = str(rule.get("profile") or "")
++        if profile_id not in profiles:
++            plan.issues.append(
++                ValidationIssue(
++                    severity="error",
++                    scope=deck.name,
++                    message=f"Rule '{rule.get('match')}' references unknown profile '{profile_id}'.",
++                )
++            )
++            continue
++
++        profile = profiles[profile_id]
++        bucket = resolve_fsrs_bucket(deck.name, str(rule.get("fsrs_bucket") or "default"))
++        try:
++            settings = resolve_profile_settings(profile, rule.get("overrides"))
++        except ValueError as exc:
++            plan.issues.append(ValidationIssue("error", deck.name, str(exc)))
++            continue
++
++        shash = canonical_settings_hash(settings)
++        key = (bucket, shash)
++        if key not in validated_keys:
++            validated_keys.add(key)
++            plan.issues.extend(
++                validate_compiled_settings(
++                    f"{bucket} ({profile_id})", profile, settings, snapshot.scheduler
++                )
++            )
++
++        if key not in specs_by_key:
++            target_name = build_managed_preset_name(
++                managed_prefix, bucket, settings["desiredRetention"], shash
++            )
++            specs_by_key[key] = DesiredPresetSpec(
++                bucket=bucket,
++                settings_hash=shash,
++                target_name=target_name,
++                settings=settings,
++                profile_ids=[profile_id],
++                deck_ids=[deck.id],
++                deck_names=[deck.name],
++            )
++        else:
++            spec = specs_by_key[key]
++            if profile_id not in spec.profile_ids:
++                spec.profile_ids.append(profile_id)
++            spec.deck_ids.append(deck.id)
++            spec.deck_names.append(deck.name)
++
++        deck_to_spec_key[deck.id] = key
++        deck_to_rule_info[deck.id] = (profile_id, bucket)
++
++    # Reconcile DesiredPresetSpecs against existing managed presets (reuse or update in-place)
++    managed_presets = [
++        p for p in snapshot.presets if p.name.startswith(managed_prefix)
++    ]
++    claimed_preset_ids: set[str] = set()
++    spec_to_action: Dict[Tuple[str, str], PresetAction] = {}
++
++    # Pass 1: exact match (same bucket & zero setting diff)
++    for key, spec in sorted(specs_by_key.items()):
++        for p in managed_presets:
++            if p.id in claimed_preset_ids:
++                continue
++            p_bucket = _parse_managed_bucket(p.name)
++            if p_bucket == spec.bucket and not settings_diff(p.settings, spec.settings):
++                claimed_preset_ids.add(p.id)
++                needs_rename = p.name != spec.target_name
++                act = PresetAction(
++                    action="update" if needs_rename else "reuse",
++                    spec=spec,
++                    preset_id=p.id,
++                    existing_name=p.name,
++                    drift_diffs={"name": (p.name, spec.target_name)} if needs_rename else {},
++                    has_optimized_fsrs=p.has_optimized_fsrs,
++                )
++                spec_to_action[key] = act
++                break
++
++    # Pass 2: drift match (same bucket, unclaimed managed preset -> update in-place, preserving FSRS params!)
++    for key, spec in sorted(specs_by_key.items()):
++        if key in spec_to_action:
++            continue
++        for p in managed_presets:
++            if p.id in claimed_preset_ids:
++                continue
++            p_bucket = _parse_managed_bucket(p.name)
++            if p_bucket == spec.bucket:
++                claimed_preset_ids.add(p.id)
++                diffs = settings_diff(p.settings, spec.settings)
++                act = PresetAction(
++                    action="update",
++                    spec=spec,
++                    preset_id=p.id,
++                    existing_name=p.name,
++                    drift_diffs=diffs,
++                    has_optimized_fsrs=p.has_optimized_fsrs,
++                )
++                spec_to_action[key] = act
++                break
++
++    # Pass 3: remaining specs require creating a new native preset
++    for key, spec in sorted(specs_by_key.items()):
++        if key not in spec_to_action:
++            spec_to_action[key] = PresetAction(
++                action="create",
++                spec=spec,
++                preset_id=None,
++            )
++
++    plan.preset_actions = [spec_to_action[k] for k in sorted(specs_by_key.keys())]
++
++    # Deck assignment actions
++    for deck in snapshot.decks:
++        if deck.id not in deck_to_spec_key:
++            continue
++        key = deck_to_spec_key[deck.id]
++        profile_id, bucket = deck_to_rule_info[deck.id]
++        p_action = spec_to_action[key]
++        cur_pid = deck.preset_id
++        cur_pname = presets_by_id[cur_pid].name if cur_pid and cur_pid in presets_by_id else None
++        needs_assign = cur_pid != p_action.preset_id
++        plan.deck_actions.append(
++            DeckAssignmentAction(
++                deck_id=deck.id,
++                deck_name=deck.name,
++                profile_id=profile_id,
++                fsrs_bucket=bucket,
++                target_preset_name=p_action.spec.target_name,
++                current_preset_id=cur_pid,
++                current_preset_name=cur_pname,
++                target_preset_id=p_action.preset_id,
++                needs_assign=needs_assign,
++            )
++        )
++
++    # Identify unused presets for `prune`
++    used_pids = {d.preset_id for d in snapshot.decks if d.preset_id}
++    for p in snapshot.presets:
++        if p.id == "1":
++            continue
++        if p.id not in used_pids and p.id not in claimed_preset_ids:
++            if p.name.startswith(managed_prefix):
++                plan.unused_managed_presets.append(p)
++            else:
++                plan.unused_legacy_presets.append(p)
++
++    return plan
++
++
++def format_plan_summary(plan: CompilationPlan) -> str:
++    lines: List[str] = [
++        f"Source: {plan.snapshot_source} | Scheduler: {plan.scheduler.upper()}",
++        "",
++        "Compiled Presets:",
++    ]
++    for act in plan.preset_actions:
++        s = act.spec
++        opt_tag = " [FSRS-optimized]" if act.has_optimized_fsrs else ""
++        lines.append(
++            f"  [{act.action.upper():6s}] {s.target_name}{opt_tag} "
++            f"(decks={len(s.deck_ids)}, profile={','.join(s.profile_ids)})"
++        )
++        if act.drift_diffs:
++            for k, (old_v, new_v) in act.drift_diffs.items():
++                lines.append(f"           drift {k}: {old_v!r} -> {new_v!r}")
++
++    to_assign = [d for d in plan.deck_actions if d.needs_assign]
++    lines.append("")
++    lines.append(
++        f"Deck Assignments: {len(plan.deck_actions)} managed total, {len(to_assign)} to reassign"
++    )
++    for d in to_assign[:20]:
++        lines.append(
++            f"  {d.deck_name}: '{d.current_preset_name}' -> '{d.target_preset_name}'"
++        )
++    if len(to_assign) > 20:
++        lines.append(f"  ... and {len(to_assign) - 20} more deck(s)")
++
++    if plan.unmatched_decks:
++        lines.append("")
++        lines.append(f"Unmatched Normal Decks ({len(plan.unmatched_decks)}): {', '.join(plan.unmatched_decks[:10])}")
++
++    if plan.unused_managed_presets or plan.unused_legacy_presets:
++        lines.append("")
++        lines.append(
++            f"Unused Presets: {len(plan.unused_managed_presets)} managed ({plan.managed_prefix}), "
++            f"{len(plan.unused_legacy_presets)} legacy (run 'anki-profile prune')"
++        )
++
++    if plan.issues:
++        lines.append("")
++        lines.append("Validation Issues:")
++        for iss in plan.issues:
++            lines.append(f"  [{iss.severity.upper()}] {iss.scope}: {iss.message}")
++
++    return "\n".join(lines)
+diff --git c/src/anki_forge/profiles.py w/src/anki_forge/profiles.py
+new file mode 100755
+index 0000000..828e115
+--- /dev/null
++++ w/src/anki_forge/profiles.py
+@@ -0,0 +1,465 @@
++#!/usr/bin/env python3
++"""
++profiles.py - Declarative Anki Study Profile Manager (`anki-profile`).
++
++Users pick high-level study profiles (`polyglot-grounded`, `polymath-broad`,
++`technical-sequential`, etc.) and optional per-deck overrides; the compiler
++translates them into deduplicated native Anki presets via AnkiConnect `/api/v1`
++while preserving Anki-optimized FSRS parameters and enforcing LEARNING-CONSTITUTION.md.
++"""
++
++from __future__ import annotations
++
++import argparse
++import dataclasses
++import json
++import shutil
++import subprocess
++import sys
++from pathlib import Path
++from typing import Any, Dict, List, Optional
++
++_SRC_ROOT = str(Path(__file__).resolve().parent.parent)
++if _SRC_ROOT not in sys.path:
++    sys.path.insert(0, _SRC_ROOT)
++
++from anki_forge import profile_adapter, profile_compiler
++
++
++REPO_ROOT = Path(__file__).resolve().parent.parent.parent
++DEFAULT_CATALOG_PATH = REPO_ROOT / "config" / "study-profiles.json"
++DEFAULT_ASSIGNMENTS_PATH = REPO_ROOT / "config" / "deck-assignments.json"
++
++
++def _fzf_pick(items: List[str], header: str) -> Optional[str]:
++    if not shutil.which("fzf"):
++        raise RuntimeError("'fzf' is required for interactive selection (or pass --deck / --profile).")
++    proc = subprocess.run(
++        ["fzf", f"--header={header}", "--height=50%", "--reverse"],
++        input="\n".join(items),
++        capture_output=True,
++        text=True,
++    )
++    if proc.returncode != 0 or not proc.stdout.strip():
++        return None
++    return proc.stdout.strip()
++
++
++def cmd_catalog(catalog: Dict[str, Any], as_json: bool) -> int:
++    profiles = catalog.get("profiles") or {}
++    if as_json:
++        print(json.dumps(profiles, indent=2, ensure_ascii=False))
++        return 0
++    print(f"Study Profile Catalog ({len(profiles)} profiles):\n")
++    for pid, p in profiles.items():
++        fsrs = p.get("fsrs") or {}
++        nc = p.get("new_cards") or {}
++        rv = p.get("reviews") or {}
++        lim = p.get("limits") or {}
++        dr = round(float(fsrs.get("desired_retention", 0.90)) * 100)
++        print(
++            f"  {pid:24s} | {dr:2d}% | gather={nc.get('gather_order', '?'):12s} | "
++            f"rev={rv.get('sort_order', '?'):23s} | new={lim.get('new_per_day', '?'):3}/d | "
++            f"{p.get('description', '')}"
++        )
++    return 0
++
++
++def cmd_status(
++    snapshot: profile_adapter.CollectionSnapshot,
++    catalog: Dict[str, Any],
++    assignments: Dict[str, Any],
++    as_json: bool,
++) -> int:
++    plan = profile_compiler.compile_plan(snapshot, catalog, assignments)
++    presets_by_id = {p.id: p for p in snapshot.presets}
++    if as_json:
++        payload = {
++            "source": snapshot.source,
++            "scheduler": snapshot.scheduler,
++            "decks": [dataclasses.asdict(d) for d in plan.deck_actions],
++            "unmatched_decks": plan.unmatched_decks,
++            "issues": [dataclasses.asdict(i) for i in plan.issues],
++        }
++        print(json.dumps(payload, indent=2, ensure_ascii=False))
++        return 0
++
++    print(f"Source: {snapshot.source} | Scheduler: {snapshot.scheduler.upper()}")
++    print(f"Managed Decks ({len(plan.deck_actions)}):")
++    for d in plan.deck_actions:
++        cur = presets_by_id.get(d.current_preset_id or "")
++        opt = " [FSRS-opt]" if (cur and cur.has_optimized_fsrs) else ""
++        drift_flag = " [NEEDS-SYNC]" if d.needs_assign else " [OK]"
++        print(
++            f"  {d.deck_name:48s} | profile={d.profile_id:22s} | "
++            f"bucket={d.fsrs_bucket:22s} | preset={d.current_preset_name}{opt}{drift_flag}"
++        )
++    if plan.unmatched_decks:
++        print(f"\nUnmatched Normal Decks ({len(plan.unmatched_decks)}): {', '.join(plan.unmatched_decks)}")
++    return 0
++
++
++def cmd_plan(
++    snapshot: profile_adapter.CollectionSnapshot,
++    catalog: Dict[str, Any],
++    assignments: Dict[str, Any],
++    as_json: bool,
++    check_drift: bool = False,
++) -> int:
++    plan = profile_compiler.compile_plan(snapshot, catalog, assignments)
++    if as_json:
++        payload = {
++            "source": plan.snapshot_source,
++            "scheduler": plan.scheduler,
++            "has_changes": plan.has_changes,
++            "preset_actions": [dataclasses.asdict(a) for a in plan.preset_actions],
++            "deck_actions": [dataclasses.asdict(d) for d in plan.deck_actions],
++            "unmatched_decks": plan.unmatched_decks,
++            "unused_managed_presets": [dataclasses.asdict(p) for p in plan.unused_managed_presets],
++            "unused_legacy_presets": [dataclasses.asdict(p) for p in plan.unused_legacy_presets],
++            "issues": [dataclasses.asdict(i) for i in plan.issues],
++        }
++        print(json.dumps(payload, indent=2, ensure_ascii=False))
++    else:
++        print(profile_compiler.format_plan_summary(plan))
++
++    if plan.errors:
++        return 2
++    if check_drift and plan.has_changes:
++        return 3
++    return 0
++
++
++def cmd_apply(
++    base_url: str,
++    catalog: Dict[str, Any],
++    assignments: Dict[str, Any],
++    dry_run: bool,
++    allow_warnings: bool,
++    reschedule_fsrs: bool,
++    as_json: bool,
++) -> int:
++    client = profile_adapter.AnkiConnectV1Client(base_url=base_url)
++    snapshot = client.snapshot()
++    plan = profile_compiler.compile_plan(snapshot, catalog, assignments)
++
++    if plan.errors:
++        if not as_json:
++            print(profile_compiler.format_plan_summary(plan), file=sys.stderr)
++            print("\nABORTED: Fix validation errors before applying.", file=sys.stderr)
++        else:
++            print(json.dumps({"ok": False, "errors": [dataclasses.asdict(e) for e in plan.errors]}))
++        return 2
++
++    if plan.warnings and not allow_warnings:
++        if not as_json:
++            print(profile_compiler.format_plan_summary(plan), file=sys.stderr)
++            print(
++                "\nABORTED: Constitutional warnings present. Re-run with --allow-warnings to override.",
++                file=sys.stderr,
++            )
++        else:
++            print(json.dumps({"ok": False, "warnings": [dataclasses.asdict(w) for w in plan.warnings]}))
++        return 2
++
++    if dry_run:
++        return cmd_plan(snapshot, catalog, assignments, as_json=as_json)
++
++    created = 0
++    updated = 0
++    assigned = 0
++    spec_to_preset_id: Dict[tuple[str, str], str] = {}
++
++    for act in plan.preset_actions:
++        key = (act.spec.bucket, act.spec.settings_hash)
++        if act.action == "create":
++            new_p = client.create_preset(act.spec.target_name, clone_from_id="1")
++            client.update_preset(
++                new_p.id,
++                name=act.spec.target_name,
++                settings=act.spec.settings,
++                reschedule_fsrs=reschedule_fsrs,
++            )
++            spec_to_preset_id[key] = new_p.id
++            created += 1
++        elif act.action == "update":
++            assert act.preset_id is not None
++            client.update_preset(
++                act.preset_id,
++                name=act.spec.target_name,
++                settings=act.spec.settings,
++                reschedule_fsrs=reschedule_fsrs,
++            )
++            spec_to_preset_id[key] = act.preset_id
++            updated += 1
++        else:
++            assert act.preset_id is not None
++            spec_to_preset_id[key] = act.preset_id
++
++    # Batch deck assignments by target preset ID
++    decks_by_target_pid: Dict[str, List[str]] = {}
++    for d in plan.deck_actions:
++        # Find matching spec
++        target_pid = d.target_preset_id
++        if target_pid is None:
++            for act in plan.preset_actions:
++                if d.deck_id in act.spec.deck_ids:
++                    target_pid = spec_to_preset_id[(act.spec.bucket, act.spec.settings_hash)]
++                    break
++        if target_pid and d.current_preset_id != target_pid:
++            decks_by_target_pid.setdefault(target_pid, []).append(d.deck_id)
++
++    for pid, dids in decks_by_target_pid.items():
++        client.assign_decks(dids, pid, reschedule_fsrs=reschedule_fsrs)
++        assigned += len(dids)
++
++    # Post-apply drift check
++    after_snapshot = client.snapshot()
++    after_plan = profile_compiler.compile_plan(after_snapshot, catalog, assignments)
++    if as_json:
++        print(
++            json.dumps(
++                {
++                    "ok": True,
++                    "created_presets": created,
++                    "updated_presets": updated,
++                    "assigned_decks": assigned,
++                    "remaining_changes": after_plan.has_changes,
++                },
++                indent=2,
++            )
++        )
++    else:
++        print(
++            f"Apply complete: created_presets={created} updated_presets={updated} "
++            f"assigned_decks={assigned} remaining_drift={after_plan.has_changes}"
++        )
++    return 0
++
++
++def cmd_assign(
++    args: argparse.Namespace,
++    catalog: Dict[str, Any],
++    assignments: Dict[str, Any],
++    assignments_path: Path,
++) -> int:
++    profiles = catalog.get("profiles") or {}
++
++    deck_pattern = args.deck
++    if not deck_pattern:
++        snap = profile_adapter.load_snapshot_auto(base_url=args.url, db_path=Path(args.db).expanduser())
++        choices = sorted({d.name for d in snap.decks if d.kind == "normal" and d.name != "Default"})
++        if not choices:
++            print("No normal decks found in collection.", file=sys.stderr)
++            return 1
++        picked = _fzf_pick(choices, "Select a deck (or type exact deck name)")
++        if not picked:
++            return 0
++        deck_pattern = picked
++
++    profile_id = args.profile
++    if not profile_id:
++        p_lines = [
++            f"{pid:24s} | {p.get('description', '')}" for pid, p in profiles.items()
++        ]
++        picked_p = _fzf_pick(p_lines, "Select a Study Profile")
++        if not picked_p:
++            return 0
++        profile_id = picked_p.split("|", 1)[0].strip()
++
++    if profile_id not in profiles:
++        print(f"Error: unknown profile '{profile_id}'.", file=sys.stderr)
++        return 2
++
++    bucket = args.bucket
++    if not bucket:
++        bucket = profile_compiler.slugify_bucket(deck_pattern.replace("*", "").strip(":"))
++
++    overrides: Dict[str, Any] = {}
++    if args.retention is not None:
++        overrides["desired_retention"] = float(args.retention)
++    if args.new_per_day is not None:
++        overrides["new_per_day"] = int(args.new_per_day)
++    if args.reviews_per_day is not None:
++        overrides["reviews_per_day"] = int(args.reviews_per_day)
++
++    new_rule: Dict[str, Any] = {
++        "match": deck_pattern,
++        "profile": profile_id,
++        "fsrs_bucket": bucket,
++    }
++    if overrides:
++        new_rule["overrides"] = overrides
++
++    rules = list(assignments.get("rules") or [])
++    replaced = False
++    for idx, r in enumerate(rules):
++        if r.get("match") == deck_pattern:
++            rules[idx] = new_rule
++            replaced = True
++            break
++    if not replaced:
++        rules.append(new_rule)
++    assignments["rules"] = rules
++    profile_compiler.save_assignments(assignments_path, assignments)
++    print(
++        f"{'Updated' if replaced else 'Added'} assignment: match='{deck_pattern}' -> "
++        f"profile='{profile_id}', bucket='{bucket}'"
++        + (f", overrides={overrides}" if overrides else "")
++    )
++
++    if args.apply:
++        return cmd_apply(
++            base_url=args.url,
++            catalog=catalog,
++            assignments=assignments,
++            dry_run=False,
++            allow_warnings=args.allow_warnings,
++            reschedule_fsrs=False,
++            as_json=args.json,
++        )
++    return 0
++
++
++def cmd_prune(
++    args: argparse.Namespace,
++    catalog: Dict[str, Any],
++    assignments: Dict[str, Any],
++) -> int:
++    if args.apply:
++        client = profile_adapter.AnkiConnectV1Client(base_url=args.url)
++        snapshot = client.snapshot()
++    else:
++        snapshot = profile_adapter.load_snapshot_auto(
++            base_url=args.url, db_path=Path(args.db).expanduser()
++        )
++        client = None
++
++    plan = profile_compiler.compile_plan(snapshot, catalog, assignments)
++    targets = list(plan.unused_managed_presets)
++    if args.include_legacy:
++        targets.extend(plan.unused_legacy_presets)
++
++    if args.json and not args.apply:
++        print(
++            json.dumps(
++                {
++                    "apply": False,
++                    "targets": [dataclasses.asdict(p) for p in targets],
++                },
++                indent=2,
++            )
++        )
++        return 0
++
++    if not targets:
++        print("No unused presets to prune.")
++        return 0
++
++    mode = "PRUNING" if args.apply else "DRY-RUN PRUNE"
++    print(f"{mode} ({len(targets)} unused preset(s)):")
++    deleted = 0
++    for p in targets:
++        kind = "managed" if p.name.startswith(plan.managed_prefix) else "legacy"
++        print(f"  [{kind:7s}] {p.name} (id={p.id})")
++        if args.apply and client is not None:
++            client.delete_preset(p.id, replacement_id="1")
++            deleted += 1
++
++    if not args.apply:
++        print("\nRe-run with --apply (while Anki is open) to delete these presets.")
++    else:
++        print(f"\nDeleted {deleted} unused preset(s).")
++    return 0
++
++
++def build_parser() -> argparse.ArgumentParser:
++    parser = argparse.ArgumentParser(
++        prog="anki-profile",
++        description="Declarative Anki Study Profile manager, compiler, and drift reconciler.",
++    )
++    parser.add_argument("--catalog", default=str(DEFAULT_CATALOG_PATH), help="Path to study-profiles.json.")
++    parser.add_argument("--assignments", default=str(DEFAULT_ASSIGNMENTS_PATH), help="Path to deck-assignments.json.")
++    parser.add_argument("--url", default=profile_adapter.DEFAULT_ANKICONNECT_BASE_URL, help="AnkiConnect base URL.")
++    parser.add_argument("--db", default=str(profile_adapter.DEFAULT_COLLECTION_DB), help="Fallback read-only collection.anki2 path.")
++    parser.add_argument("--json", action="store_true", help="Emit JSON output.")
++
++    sub = parser.add_subparsers(dest="command")
++
++    sub.add_parser("catalog", help="List available declarative study profiles.")
++    sub.add_parser("status", help="Show deck profile mappings and drift status.")
++
++    p_plan = sub.add_parser("plan", help="Compile profiles and show diff against Anki.")
++    p_plan.add_argument("--check-drift", action="store_true", help="Exit 3 if any changes/drift are pending.")
++
++    p_drift = sub.add_parser("drift", help="Alias for 'plan --check-drift'.")
++
++    p_apply = sub.add_parser("apply", help="Compile and apply profiles to live AnkiConnect /api/v1.")
++    p_apply.add_argument("--dry-run", action="store_true", help="Preview plan without mutating Anki.")
++    p_apply.add_argument("--allow-warnings", action="store_true", help="Proceed despite constitutional warnings.")
++    p_apply.add_argument("--reschedule-fsrs", action="store_true", help="Reschedule cards with FSRS on preset update.")
++
++    p_assign = sub.add_parser("assign", help="Assign a deck/glob to a study profile (interactive fzf if omitted).")
++    p_assign.add_argument("--deck", default="", help="Deck name or glob pattern (e.g. 'Languages::Spanish*').")
++    p_assign.add_argument("--profile", default="", help="Study profile ID from catalog.")
++    p_assign.add_argument("--bucket", default="", help="FSRS parameter bucket name (or 'auto_subdeck').")
++    p_assign.add_argument("--retention", type=float, default=None, help="Override desired retention (e.g. 0.90).")
++    p_assign.add_argument("--new-per-day", type=int, default=None, help="Override daily new cards.")
++    p_assign.add_argument("--reviews-per-day", type=int, default=None, help="Override daily max reviews.")
++    p_assign.add_argument("--apply", action="store_true", help="Immediately apply after updating assignments.")
++    p_assign.add_argument("--allow-warnings", action="store_true", help="Allow warnings if --apply is set.")
++
++    p_prune = sub.add_parser("prune", help="List or delete unused presets (dry-run by default).")
++    p_prune.add_argument("--include-legacy", action="store_true", help="Also include unused non-AF legacy presets.")
++    p_prune.add_argument("--apply", action="store_true", help="Actually delete unused presets via AnkiConnect.")
++
++    return parser
++
++
++def main(argv: Optional[List[str]] = None) -> int:
++    parser = build_parser()
++    args = parser.parse_args(argv)
++    cmd = args.command or "plan"
++
++    catalog = profile_compiler.load_catalog(Path(args.catalog).expanduser())
++    assignments = profile_compiler.load_assignments(Path(args.assignments).expanduser())
++
++    try:
++        if cmd == "catalog":
++            return cmd_catalog(catalog, as_json=args.json)
++        if cmd == "status":
++            snap = profile_adapter.load_snapshot_auto(
++                base_url=args.url, db_path=Path(args.db).expanduser()
++            )
++            return cmd_status(snap, catalog, assignments, as_json=args.json)
++        if cmd in ("plan", "drift"):
++            snap = profile_adapter.load_snapshot_auto(
++                base_url=args.url, db_path=Path(args.db).expanduser()
++            )
++            check_drift = cmd == "drift" or bool(getattr(args, "check_drift", False))
++            return cmd_plan(snap, catalog, assignments, as_json=args.json, check_drift=check_drift)
++        if cmd == "apply":
++            return cmd_apply(
++                base_url=args.url,
++                catalog=catalog,
++                assignments=assignments,
++                dry_run=args.dry_run,
++                allow_warnings=args.allow_warnings,
++                reschedule_fsrs=args.reschedule_fsrs,
++                as_json=args.json,
++            )
++        if cmd == "assign":
++            return cmd_assign(
++                args, catalog, assignments, Path(args.assignments).expanduser()
++            )
++        if cmd == "prune":
++            return cmd_prune(args, catalog, assignments)
++    except (profile_adapter.AnkiProfileAdapterError, RuntimeError, ValueError) as exc:
++        print(f"Error: {exc}", file=sys.stderr)
++        return 1
++
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git c/tests/test_profiles.py w/tests/test_profiles.py
+new file mode 100644
+index 0000000..aedf72d
+--- /dev/null
++++ w/tests/test_profiles.py
+@@ -0,0 +1,377 @@
++#!/usr/bin/env python3
++"""Offline unittest suite for Declarative Anki Study Profiles (`anki-profile`)."""
++
++from __future__ import annotations
++
++import copy
++import json
++import shutil
++import sqlite3
++import sys
++import tempfile
++import threading
++import unittest
++from http.server import BaseHTTPRequestHandler, HTTPServer
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
++from anki_forge import profile_adapter, profile_compiler, profiles
++
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++REAL_CATALOG = REPO_ROOT / "config" / "study-profiles.json"
++REAL_ASSIGNMENTS = REPO_ROOT / "config" / "deck-assignments.json"
++
++
++def _default_preset_settings() -> dict:
++    return {
++        "desiredRetention": 0.90,
++        "newGatherOrder": "deck",
++        "newSortOrder": "template",
++        "reviewOrder": "day",
++        "newMix": "mixed",
++        "dayLearningMix": "mixed",
++        "learnStepsMinutes": [1.0, 10.0],
++        "relearnStepsMinutes": [10.0],
++        "newPerDay": 20,
++        "reviewsPerDay": 200,
++        "maximumIntervalDays": 36500,
++        "buryNew": False,
++        "buryReviews": False,
++        "buryDayLearning": False,
++        "leechAction": "suspend",
++        "leechThreshold": 8,
++        "fsrsParameters6": [],
++    }
++
++
++class MockAnkiV1State:
++    def __init__(self) -> None:
++        self.scheduler = "fsrs"
++        self.next_pid = 2000
++        self.presets = {
++            "1": {"id": "1", "name": "Default", "settings": _default_preset_settings()},
++            "999": {"id": "999", "name": "OldLegacyUnused", "settings": _default_preset_settings()},
++        }
++        self.decks = {
++            "1": {"id": "1", "name": "Default", "kind": "normal", "presetId": "1"},
++            "10": {"id": "10", "name": "Languages::Japanese", "kind": "normal", "presetId": "1"},
++            "11": {"id": "11", "name": "Languages::Japanese::Core", "kind": "normal", "presetId": "1"},
++            "12": {"id": "12", "name": "Languages::Hebrew-Modern", "kind": "normal", "presetId": "1"},
++            "13": {"id": "13", "name": "Languages::English-Vocabulary", "kind": "normal", "presetId": "1"},
++            "14": {"id": "14", "name": "Tech::Lukes-Dev", "kind": "normal", "presetId": "1"},
++            "15": {"id": "15", "name": "Summrize::Psychology::Book1", "kind": "normal", "presetId": "1"},
++            "16": {"id": "16", "name": "Summrize::Business::Book2", "kind": "normal", "presetId": "1"},
++        }
++        self.calls: list[tuple[str, dict]] = []
++
++
++def make_v1_handler(state: MockAnkiV1State):
++    class Handler(BaseHTTPRequestHandler):
++        def log_message(self, fmt, *args) -> None:
++            return
++
++        def do_POST(self) -> None:
++            if self.path != "/api/v1":
++                self.send_response(404)
++                self.end_headers()
++                return
++            length = int(self.headers.get("Content-Length", "0"))
++            req = json.loads(self.rfile.read(length).decode("utf-8"))
++            method = req["method"]
++            params = req.get("params", {})
++            state.calls.append((method, copy.deepcopy(params)))
++
++            result = None
++            err = None
++
++            if method == "collection.get":
++                result = {"profile": "test", "session": "s1", "scheduler": state.scheduler}
++            elif method == "decks.list":
++                result = list(state.decks.values())
++            elif method == "deckPresets.list":
++                result = [{"id": p["id"], "name": p["name"]} for p in state.presets.values()]
++            elif method == "deckPresets.get":
++                ref = params["preset"]
++                found = next(
++                    (
++                        p
++                        for p in state.presets.values()
++                        if p["id"] == ref.get("id") or p["name"] == ref.get("name")
++                    ),
++                    None,
++                )
++                if found is None:
++                    err = {"code": -32000, "message": "Preset not found"}
++                else:
++                    result = copy.deepcopy(found)
++            elif method == "deckPresets.create":
++                pid = str(state.next_pid)
++                state.next_pid += 1
++                clone_id = str((params.get("cloneFrom") or {}).get("id") or "1")
++                base_settings = copy.deepcopy(state.presets[clone_id]["settings"])
++                state.presets[pid] = {
++                    "id": pid,
++                    "name": params["name"],
++                    "settings": base_settings,
++                }
++                result = copy.deepcopy(state.presets[pid])
++            elif method == "deckPresets.update":
++                ref = params["preset"]
++                pid = str(ref["id"])
++                p = state.presets[pid]
++                if params.get("name"):
++                    p["name"] = params["name"]
++                if params.get("settings"):
++                    p["settings"].update(copy.deepcopy(params["settings"]))
++                result = copy.deepcopy(p)
++            elif method == "deckPresets.assign":
++                pid = str(params["preset"]["id"])
++                for dref in params["decks"]:
++                    did = str(dref["id"])
++                    state.decks[did]["presetId"] = pid
++                result = {"items": []}
++            elif method == "deckPresets.delete":
++                pid = str(params["preset"]["id"])
++                rep = str((params.get("replacement") or {}).get("id") or "1")
++                for d in state.decks.values():
++                    if d["presetId"] == pid:
++                        d["presetId"] = rep
++                state.presets.pop(pid, None)
++                result = {"changed": True}
++            else:
++                err = {"code": -32601, "message": f"Unknown method {method}"}
++
++            resp_obj = {"jsonrpc": "2.0", "id": req.get("id")}
++            if err:
++                resp_obj["error"] = err
++            else:
++                resp_obj["result"] = result
++            raw = json.dumps(resp_obj).encode("utf-8")
++            self.send_response(200)
++            self.send_header("Content-Type", "application/json")
++            self.send_header("Content-Length", str(len(raw)))
++            self.end_headers()
++            self.wfile.write(raw)
++
++    return Handler
++
++
++class ProfileSystemTests(unittest.TestCase):
++    def setUp(self) -> None:
++        self.tmp = Path(tempfile.mkdtemp(prefix="anki_prof_test_"))
++
++    def tearDown(self) -> None:
++        shutil.rmtree(self.tmp, ignore_errors=True)
++
++    def test_catalog_and_specificity_and_fsrs_bucket_isolation(self) -> None:
++        catalog = profile_compiler.load_catalog(REAL_CATALOG)
++        assignments = profile_compiler.load_assignments(REAL_ASSIGNMENTS)
++
++        snap = profile_adapter.CollectionSnapshot(
++            source="test",
++            scheduler="fsrs",
++            decks=[
++                profile_adapter.DeckRecord("10", "Languages::Japanese", "normal", "1"),
++                profile_adapter.DeckRecord("11", "Languages::Japanese::Core2k", "normal", "1"),
++                profile_adapter.DeckRecord("12", "Languages::Hebrew-Modern", "normal", "1"),
++                profile_adapter.DeckRecord("13", "Languages::English-Vocabulary", "normal", "1"),
++                profile_adapter.DeckRecord("14", "Summrize::Psychology::A", "normal", "1"),
++                profile_adapter.DeckRecord("15", "Summrize::Business::B", "normal", "1"),
++            ],
++            presets=[
++                profile_adapter.PresetRecord("1", "Default", _default_preset_settings()),
++            ],
++        )
++
++        plan = profile_compiler.compile_plan(snap, catalog, assignments)
++        self.assertEqual(plan.errors, [])
++        self.assertEqual(plan.warnings, [])
++
++        by_deck = {d.deck_name: d for d in plan.deck_actions}
++        # English-Vocabulary beats Languages::*
++        self.assertEqual(by_deck["Languages::English-Vocabulary"].profile_id, "polyglot-vocab-random")
++        self.assertEqual(by_deck["Languages::English-Vocabulary"].fsrs_bucket, "languages-english-vocab")
++        # Japanese subdecks share languages-japanese bucket, separate from Hebrew
++        self.assertEqual(by_deck["Languages::Japanese"].fsrs_bucket, "languages-japanese")
++        self.assertEqual(by_deck["Languages::Japanese::Core2k"].fsrs_bucket, "languages-japanese")
++        self.assertEqual(by_deck["Languages::Hebrew-Modern"].fsrs_bucket, "languages-hebrew-modern")
++        # Summrize subdecks collapse into 1 preset
++        summrize_specs = [a.spec for a in plan.preset_actions if a.spec.bucket == "summrize"]
++        self.assertEqual(len(summrize_specs), 1)
++        self.assertEqual(len(summrize_specs[0].deck_ids), 2)
++        self.assertEqual(summrize_specs[0].settings["newPerDay"], 5)
++
++    def test_constitutional_hygiene_validator(self) -> None:
++        catalog = profile_compiler.load_catalog(REAL_CATALOG)
++        bad_catalog = copy.deepcopy(catalog)
++        bad_catalog["profiles"]["bad-step"] = copy.deepcopy(catalog["profiles"]["polymath-broad"])
++        bad_catalog["profiles"]["bad-step"]["learning"]["steps"] = ["1d"]
++        bad_catalog["profiles"]["warn-broad"] = copy.deepcopy(catalog["profiles"]["polymath-broad"])
++        bad_catalog["profiles"]["warn-broad"]["fsrs"]["desired_retention"] = 0.95
++        bad_catalog["profiles"]["warn-broad"]["burying"]["new"] = False
++        bad_catalog["profiles"]["warn-broad"]["leeches"]["action"] = "tagOnly"
++
++        snap = profile_adapter.CollectionSnapshot(
++            source="test",
++            scheduler="fsrs",
++            decks=[
++                profile_adapter.DeckRecord("2", "Tech::Test", "normal", "1"),
++                profile_adapter.DeckRecord("3", "CVG::Test", "normal", "1"),
++            ],
++            presets=[profile_adapter.PresetRecord("1", "Default", _default_preset_settings())],
++        )
++        assignments = {
++            "managed_prefix": "AF:",
++            "rules": [
++                {"match": "Tech::*", "profile": "bad-step", "fsrs_bucket": "tech"},
++                {"match": "CVG::*", "profile": "warn-broad", "fsrs_bucket": "cvg"},
++            ],
++        }
++        plan = profile_compiler.compile_plan(snap, bad_catalog, assignments)
++        self.assertTrue(any("Law 4" in e.message for e in plan.errors))
++        self.assertGreaterEqual(len(plan.warnings), 3)
++
++    def test_mock_ankiconnect_v1_apply_idempotency_drift_and_prune(self) -> None:
++        state = MockAnkiV1State()
++        server = HTTPServer(("127.0.0.1", 0), make_v1_handler(state))
++        port = server.server_address[1]
++        url = f"http://127.0.0.1:{port}"
++        thread = threading.Thread(target=server.serve_forever, daemon=True)
++        thread.start()
++
++        try:
++            # 1. Apply from clean state
++            rc1 = profiles.main(["--url", url, "apply"])
++            self.assertEqual(rc1, 0)
++            # 5 distinct buckets: languages-japanese (2 decks), languages-hebrew-modern, languages-english-vocab, tech, summrize (2 decks)
++            af_presets = [p for p in state.presets.values() if p["name"].startswith("AF:")]
++            self.assertEqual(len(af_presets), 5)
++
++            # 2. Second apply is a complete no-op
++            state.calls.clear()
++            rc2 = profiles.main(["--url", url, "apply"])
++            self.assertEqual(rc2, 0)
++            mutating = [m for m, _ in state.calls if m in ("deckPresets.create", "deckPresets.update", "deckPresets.assign")]
++            self.assertEqual(mutating, [])
++
++            # 3. Simulate FSRS optimization + manual GUI drift on tech preset
++            tech_preset = next(p for p in state.presets.values() if "AF: tech" in p["name"])
++            tech_pid = tech_preset["id"]
++            tech_preset["settings"]["fsrsParameters6"] = [0.21, 1.18, 3.04]
++            tech_preset["settings"]["newPerDay"] = 99
++
++            # Plan detects drift
++            rc_drift = profiles.main(["--url", url, "plan", "--check-drift"])
++            self.assertEqual(rc_drift, 3)
++
++            # Reconcile updates in-place and NEVER sends fsrsParameters6
++            state.calls.clear()
++            rc3 = profiles.main(["--url", url, "apply"])
++            self.assertEqual(rc3, 0)
++            update_calls = [params for m, params in state.calls if m == "deckPresets.update"]
++            self.assertEqual(len(update_calls), 1)
++            self.assertEqual(update_calls[0]["preset"]["id"], tech_pid)
++            for protected in profile_compiler.FSRS_PROTECTED_KEYS:
++                self.assertNotIn(protected, update_calls[0]["settings"])
++            self.assertEqual(state.presets[tech_pid]["settings"]["fsrsParameters6"], [0.21, 1.18, 3.04])
++            self.assertEqual(state.presets[tech_pid]["settings"]["newPerDay"], 10)
++
++            # 4. Prune legacy unused preset
++            rc_p_dry = profiles.main(["--url", url, "prune", "--include-legacy"])
++            self.assertEqual(rc_p_dry, 0)
++            self.assertIn("999", state.presets)
++
++            rc_p_apply = profiles.main(["--url", url, "prune", "--include-legacy", "--apply"])
++            self.assertEqual(rc_p_apply, 0)
++            self.assertNotIn("999", state.presets)
++        finally:
++            server.shutdown()
++            server.server_close()
++
++    def test_sqlite_readonly_reader_decodes_protobuf(self) -> None:
++        from anki import deck_config_pb2, decks_pb2
++
++        db_path = self.tmp / "collection.anki2"
++        con = sqlite3.connect(str(db_path))
++        con.executescript(
++            """
++            CREATE TABLE config (key text PRIMARY KEY, usn integer, mtime_secs integer, val blob);
++            CREATE TABLE decks (id integer PRIMARY KEY, name text, mtime_secs integer, usn integer, common blob, kind blob);
++            CREATE TABLE deck_config (id integer PRIMARY KEY, name text, mtime_secs integer, usn integer, config blob);
++            """
++        )
++        con.execute("INSERT INTO config VALUES ('fsrs', 0, 0, ?)", (b"true",))
++
++        cfg = deck_config_pb2.DeckConfig.Config()
++        cfg.desired_retention = 0.88
++        cfg.new_per_day = 12
++        cfg.reviews_per_day = 9999
++        cfg.maximum_review_interval = 36500
++        cfg.learn_steps.extend([10.0])
++        cfg.relearn_steps.extend([10.0])
++        cfg.bury_new = True
++        cfg.bury_reviews = True
++        cfg.bury_interday_learning = True
++        cfg.new_card_gather_priority = deck_config_pb2.DeckConfig.Config.NEW_CARD_GATHER_PRIORITY_RANDOM_NOTES
++        cfg.new_card_sort_order = deck_config_pb2.DeckConfig.Config.NEW_CARD_SORT_ORDER_TEMPLATE_THEN_RANDOM
++        cfg.review_order = deck_config_pb2.DeckConfig.Config.REVIEW_CARD_ORDER_RETRIEVABILITY_ASCENDING
++        cfg.new_mix = deck_config_pb2.DeckConfig.Config.REVIEW_MIX_AFTER_REVIEWS
++        cfg.interday_learning_mix = deck_config_pb2.DeckConfig.Config.REVIEW_MIX_MIX_WITH_REVIEWS
++        cfg.leech_action = deck_config_pb2.DeckConfig.Config.LEECH_ACTION_SUSPEND
++        cfg.leech_threshold = 5
++        cfg.fsrs_params_6.extend([0.5, 1.2])
++        con.execute("INSERT INTO deck_config VALUES (42, 'AF: tech [88% · deadbe]', 0, 0, ?)", (cfg.SerializeToString(),))
++
++        kind = decks_pb2.Deck.KindContainer()
++        kind.normal.config_id = 42
++        con.execute("INSERT INTO decks VALUES (100, 'Tech\x1fLukes-Dev', 0, 0, X'', ?)", (kind.SerializeToString(),))
++        con.commit()
++        con.close()
++
++        snap = profile_adapter.SqliteReadOnlyReader(db_path).snapshot()
++        self.assertEqual(snap.scheduler, "fsrs")
++        self.assertEqual(len(snap.decks), 1)
++        self.assertEqual(snap.decks[0].name, "Tech::Lukes-Dev")
++        self.assertEqual(snap.decks[0].preset_id, "42")
++
++        p = snap.presets[0]
++        self.assertTrue(p.has_optimized_fsrs)
++        self.assertAlmostEqual(p.settings["desiredRetention"], 0.88, places=4)
++        self.assertEqual(p.settings["newGatherOrder"], "randomNotes")
++        self.assertEqual(p.settings["newSortOrder"], "templateThenRandom")
++        self.assertEqual(p.settings["reviewOrder"], "retrievabilityAscending")
++        self.assertEqual(p.settings["newMix"], "afterReviews")
++        self.assertEqual(p.settings["leechAction"], "suspend")
++
++    def test_non_interactive_assign_updates_file(self) -> None:
++        assign_copy = self.tmp / "deck-assignments.json"
++        assign_copy.write_text(REAL_ASSIGNMENTS.read_text(encoding="utf-8"), encoding="utf-8")
++
++        rc = profiles.main(
++            [
++                "--catalog",
++                str(REAL_CATALOG),
++                "--assignments",
++                str(assign_copy),
++                "assign",
++                "--deck",
++                "Languages::Spanish*",
++                "--profile",
++                "polyglot-grounded",
++                "--bucket",
++                "languages-spanish",
++                "--retention",
++                "0.91",
++            ]
++        )
++        self.assertEqual(rc, 0)
++        data = json.loads(assign_copy.read_text(encoding="utf-8"))
++        rule = next(r for r in data["rules"] if r["match"] == "Languages::Spanish*")
++        self.assertEqual(rule["profile"], "polyglot-grounded")
++        self.assertEqual(rule["fsrs_bucket"], "languages-spanish")
++        self.assertEqual(rule["overrides"]["desired_retention"], 0.91)
++
++
++if __name__ == "__main__":
++    unittest.main()
