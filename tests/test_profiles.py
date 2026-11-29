@@ -49,6 +49,8 @@ class MockAnkiV1State:
     def __init__(self) -> None:
         self.scheduler = "fsrs"
         self.next_pid = 2000
+        self.next_op = 1
+        self.operations: dict[str, dict] = {}
         self.presets = {
             "1": {"id": "1", "name": "Default", "settings": _default_preset_settings()},
             "999": {"id": "999", "name": "OldLegacyUnused", "settings": _default_preset_settings()},
@@ -116,6 +118,12 @@ def make_v1_handler(state: MockAnkiV1State):
                     "settings": base_settings,
                 }
                 result = copy.deepcopy(state.presets[pid])
+            elif method == "operations.get":
+                op_id = params["operationId"]
+                if op_id not in state.operations:
+                    err = {"code": -32000, "message": "Operation not found"}
+                else:
+                    result = copy.deepcopy(state.operations[op_id])
             elif method == "deckPresets.update":
                 ref = params["preset"]
                 pid = str(ref["id"])
@@ -124,13 +132,27 @@ def make_v1_handler(state: MockAnkiV1State):
                     p["name"] = params["name"]
                 if params.get("settings"):
                     p["settings"].update(copy.deepcopy(params["settings"]))
-                result = copy.deepcopy(p)
+                op_id = f"op-{state.next_op}"
+                state.next_op += 1
+                state.operations[op_id] = {
+                    "operationId": op_id,
+                    "state": "succeeded",
+                    "result": copy.deepcopy(p),
+                }
+                result = {"operationId": op_id, "method": method, "session": "s1"}
             elif method == "deckPresets.assign":
                 pid = str(params["preset"]["id"])
                 for dref in params["decks"]:
                     did = str(dref["id"])
                     state.decks[did]["presetId"] = pid
-                result = {"items": []}
+                op_id = f"op-{state.next_op}"
+                state.next_op += 1
+                state.operations[op_id] = {
+                    "operationId": op_id,
+                    "state": "succeeded",
+                    "result": {"items": []},
+                }
+                result = {"operationId": op_id, "method": method, "session": "s1"}
             elif method == "deckPresets.delete":
                 pid = str(params["preset"]["id"])
                 rep = str((params.get("replacement") or {}).get("id") or "1")
@@ -138,7 +160,14 @@ def make_v1_handler(state: MockAnkiV1State):
                     if d["presetId"] == pid:
                         d["presetId"] = rep
                 state.presets.pop(pid, None)
-                result = {"changed": True}
+                op_id = f"op-{state.next_op}"
+                state.next_op += 1
+                state.operations[op_id] = {
+                    "operationId": op_id,
+                    "state": "succeeded",
+                    "result": {"changed": True},
+                }
+                result = {"operationId": op_id, "method": method, "session": "s1"}
             else:
                 err = {"code": -32601, "message": f"Unknown method {method}"}
 

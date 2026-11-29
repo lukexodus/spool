@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -191,7 +192,36 @@ class AnkiConnectV1Client:
             err = data["error"]
             msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
             raise AnkiProfileAdapterError(f"AnkiConnect '{method}' error: {msg}")
-        return data.get("result")
+        result = data.get("result")
+        if (
+            method != "operations.get"
+            and isinstance(result, dict)
+            and "operationId" in result
+            and "method" in result
+        ):
+            return self._await_operation(str(result["operationId"]), method)
+        return result
+
+    def _await_operation(
+        self, op_id: str, method: str, timeout: float = 30.0
+    ) -> Any:
+        deadline = time.monotonic() + timeout
+        while True:
+            op = self.call("operations.get", operationId=op_id)
+            state = op.get("state") if isinstance(op, dict) else None
+            if state == "succeeded":
+                return op.get("result")
+            if state in ("failed", "cancelled"):
+                err = op.get("error") or {}
+                msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+                raise AnkiProfileAdapterError(
+                    f"AnkiConnect '{method}' operation {op_id} {state}: {msg}"
+                )
+            if time.monotonic() >= deadline:
+                raise AnkiProfileAdapterError(
+                    f"AnkiConnect '{method}' operation {op_id} timed out after {timeout}s"
+                )
+            time.sleep(0.05)
 
     def snapshot(self) -> CollectionSnapshot:
         col_info = self.call("collection.get")
