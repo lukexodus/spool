@@ -113,6 +113,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-chars", type=int, default=24000, help="Max input characters (default: 24000).")
     parser.add_argument("--out", type=Path, default=None, help="Output .cards.md path override.")
     parser.add_argument("--force", action="store_true", help="Overwrite existing output .cards.md.")
+    parser.add_argument(
+        "--auto-approve",
+        action="store_true",
+        help="Write `status: approved` instead of `status: draft`.",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Inspect discovered files without calling LLM.")
     return parser
 
@@ -179,6 +184,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         append=False,
         force=args.force,
         source=inferred_source,
+        status="approved" if args.auto_approve else "draft",
     )
     print(f"Synthesized {count} deduplicated card(s) via {used_backend} -> {out_path}")
     return 0

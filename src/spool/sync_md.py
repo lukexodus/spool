@@ -741,6 +741,7 @@ def sync_file(
     no_audio: bool = False,
     no_backlinks: bool = False,
     delete_superseded: bool = False,
+    auto_approve: bool = False,
 ) -> Dict[str, int]:
     """Parse and sync a single `.cards.md` file with AnkiConnect."""
     stats = {
@@ -771,6 +772,8 @@ def sync_file(
     for idx, raw_block in enumerate(raw_blocks):
         card = parse_card_block(raw_block, idx, meta)
         effective_status = card.status
+        if auto_approve and effective_status == "draft":
+            effective_status = "approved"
 
         if effective_status == "deleted":
             updated_blocks.append(raw_block)
@@ -1017,6 +1020,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Also sync cards with `status: draft`, adding tag `ai-draft` and suspending them.",
     )
     parser.add_argument(
+        "--auto-approve",
+        action="store_true",
+        help="Treat `status: draft` cards as `approved` and sync them active (no review gate).",
+    )
+    parser.add_argument(
         "--recreate-missing",
         action="store_true",
         help="Recreate notes in Anki if their `<!-- anki-id: ... -->` no longer exists.",
@@ -1085,6 +1093,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 no_audio=args.no_audio,
                 no_backlinks=args.no_backlinks,
                 delete_superseded=args.delete_superseded,
+                auto_approve=args.auto_approve,
             )
         except AnkiConnectError as exc:
             print(f"[FATAL] {exc}", file=sys.stderr)

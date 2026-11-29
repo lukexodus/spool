@@ -375,6 +375,7 @@ def write_cards_output(
     append: bool,
     force: bool,
     source: Optional[str] = None,
+    status: str = "draft",
 ) -> int:
     """Write or append drafted cards to target `.cards.md` file. Returns card count."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -383,7 +384,7 @@ def write_cards_output(
 
     tag_str = ", ".join(tags) if tags else "ai-draft"
     source_line = f"source: {source}\n" if source else ""
-    frontmatter = f"---\ndeck: {deck}\ntags: [{tag_str}]\n{source_line}status: draft\n---\n\n"
+    frontmatter = f"---\ndeck: {deck}\ntags: [{tag_str}]\n{source_line}status: {status}\n---\n\n"
 
     if out_path.exists():
         if append:

@@ -359,6 +359,19 @@ class AnkiToolkitTests(unittest.TestCase):
         self.assertFalse(call_resp["result"].get("isError", False))
         self.assertIn("What is CAP?", inbox_mcp.read_text(encoding="utf-8"))
 
+        # sync_md --auto-approve treats status: draft as active approved
+        draft_md = self.tmp / "auto_approve.cards.md"
+        draft_md.write_text(
+            "---\ndeck: Test\nstatus: draft\n---\n\nQ: Auto Q?\nA: Auto A.\n",
+            encoding="utf-8",
+        )
+        res_skipped = anki_sync_md.sync_file(draft_md, client=None, dry_run=True, auto_approve=False)
+        self.assertEqual(res_skipped["skipped_draft"], 1)
+        self.assertEqual(res_skipped["created"], 0)
+        res_auto = anki_sync_md.sync_file(draft_md, client=None, dry_run=True, auto_approve=True)
+        self.assertEqual(res_auto["skipped_draft"], 0)
+        self.assertEqual(res_auto["created"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
