@@ -25,6 +25,7 @@
 │   │   ├── STANDALONE-ADOPTION-PROMPT.md
 │   │   └── STANDALONE-PROMPT-TEMPLATE.md
 │   ├── reports
+│   │   ├── DOCS-001-vibe-user-guide-context-refresh.md
 │   │   ├── FUT-006-vibe-stats-doctor-core.md
 │   │   ├── FUT-007-vibe-pull-deck-merge.md
 │   │   ├── PROF-001-gemini-study-profiles.md
@@ -43,6 +44,7 @@
 ├── hypr
 │   └── anki-binds.lua
 ├── patch
+│   ├── DOCS-001-vibe-user-guide-context-refresh.patch
 │   ├── FUT-006-vibe-stats-doctor-core.patch
 │   ├── FUT-007-vibe-pull-deck-merge.patch
 │   ├── PROF-001-gemini-study-profiles.patch
@@ -74,6 +76,7 @@
 │       ├── hub.py
 │       ├── __init__.py
 │       ├── leech_doctor.py
+│       ├── lint.py
 │       ├── loom_batch.py
 │       ├── mcp_server.py
 │       ├── profile_adapter.py
@@ -88,6 +91,7 @@
 │       └── triage.py
 ├── tests
 │   ├── test_anki_toolkit.py
+│   ├── test_phase4c.py
 │   ├── test_profiles.py
 │   ├── test_pull_deck_merge.py
 │   ├── test_stats_doctor.py

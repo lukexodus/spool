@@ -318,6 +318,31 @@ class DesktopBindsCheck:
         return _result(self, Severity.PASS, "hypr binds + omarchy widget present")
 
 
+class CardQualityCheck:
+    """FUT-008: run the card quality linter over scan roots."""
+
+    id = "card-quality"
+    title = "Card quality lint (LEARNING-CONSTITUTION rules)"
+    default_severity = Severity.WARN
+
+    def run(self, ctx: CheckContext) -> CheckResult:
+        from . import lint
+        roots = ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str
+        report = lint.lint_paths(list(roots))
+        counts = report.counts()
+        data = {"files": report.files_scanned, "cards": report.cards_scanned,
+                "errors": counts["error"], "warns": counts["warn"],
+                "top": [i.to_dict() for i in report.issues[:10]]}
+        if counts["error"]:
+            return _result(self, self.default_severity,
+                           f"{counts['error']} error(s), {counts['warn']} warn(s) — run spool-lint", data)
+        if counts["warn"]:
+            return _result(self, Severity.INFO,
+                           f"no errors; {counts['warn']} warn(s) across {report.cards_scanned} cards", data)
+        return _result(self, Severity.PASS,
+                       f"clean: {report.cards_scanned} cards in {report.files_scanned} files", data)
+
+
 REGISTRY = [
     AnkiConnectCheck(),
     CollectionDbCheck(),
@@ -327,6 +352,7 @@ REGISTRY = [
     ProfilesCheck(),
     DraftsCheck(),
     UnsyncedCheck(),
+    CardQualityCheck(),
     McpRegisteredCheck(),
     DesktopBindsCheck(),
 ]

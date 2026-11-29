@@ -73,13 +73,25 @@ Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift)
 | `spool-doctor` | 10-check stack health report | read-only |
 | `spool-profile` | declarative study profiles (plan/apply/assign/prune) | Anki presets (--apply) |
 | `spool-deck-merge` | consolidate decks onto 4 FSRS tier presets | Anki (--apply) |
-| `spool-leech-doctor` | diagnose + redraft leeches | md (drafts) |
+| `spool-leech-doctor` | diagnose + redraft leeches (`--vault-context` injects your vault notes into the diagnosis prompt, FUT-005) | md (drafts) |
+| `spool-lint` | card quality linter — 8 LEARNING-CONSTITUTION rules (L1–L8) over `.cards.md`; `--json`, exit 1 on errors (FUT-008) | read-only |
 | `spool-bridge` | cross-domain synthesis cards | md (drafts) |
 | `spool-shadow` | speaking/shadowing drill (Kokoro + whisper) | audio files |
 | `spool-summrize` | scrape Summrize.com books → cards | md / `.apkg` |
 | `spool-mcp` | `anki-memory` MCP server for coding agents | drafts (inbox) |
 
 Machine-readable: every Phase 4 tool speaks `--json`. The Omarchy bar widget consumes `anki-due --json`; agents consume `spool-stats --json` / `spool-doctor --json` / `spool-pull --json`.
+
+### Agent-facing: the `anki-memory` MCP server (FUT-014)
+
+Registered in `~/.gemini/config/mcp_config.json` and `~/.claude.json`. 12 tools:
+
+| Tool | Kind | Notes |
+| :--- | :--- | :--- |
+| `anki_due_summary`, `anki_weakest_concepts`, `anki_search_notes` | read | original telemetry |
+| `anki_stats_summary`, `anki_doctor_report`, `anki_leech_report` | read | Phase 4 telemetry (same as `spool-stats/doctor --json`) |
+| `anki_draft_card`, `anki_capture_text` | **draft-only writes** | append `status: draft` to the inbox; never touch Anki |
+| `anki_list_drafts`, `anki_approve_draft`, `anki_approve_all_drafts`, `anki_delete_draft` | gated writes on md | approval is the explicit human-gate action; Anki sync still happens only via `anki-sync-md` |
 
 ## 4. How it works
 

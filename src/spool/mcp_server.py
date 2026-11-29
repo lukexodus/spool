@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from spool import capture as anki_capture
 from spool import sync_md as anki_sync_md
+from spool.core.anki_gateway import AnkiGateway
+from spool.core.paths import default_paths
 
 
 DEFAULT_DB_PATH = Path(
@@ -181,6 +183,151 @@ def draft_card_to_inbox(
     return {"drafted": count, "file": str(target), "status": "draft"}
 
 
+# ---------------------------------------------------------------------------
+# FUT-014: gated write tools + read tools built on spool.core
+# ---------------------------------------------------------------------------
+
+def _scan_roots(roots: Optional[List[str]] = None) -> List[Path]:
+    if roots:
+        return [Path(r).expanduser() for r in roots]
+    return default_paths().scan_roots
+
+
+def list_drafts(scan_roots: Optional[List[str]] = None, limit: int = 50) -> Dict[str, Any]:
+    """List pending `status: draft` card blocks across scan roots (read-only)."""
+    items: List[Dict[str, Any]] = []
+    for root in _scan_roots(scan_roots):
+        if not root.is_dir():
+            continue
+        for f in sorted(root.rglob("*.cards.md")):
+            try:
+                meta, body = anki_sync_md.parse_frontmatter(f.read_text(encoding="utf-8"))
+            except OSError:
+                continue
+            for i, raw in enumerate(anki_sync_md.split_card_blocks(body)):
+                card = anki_sync_md.parse_card_block(raw, i, meta)
+                if card.status == "draft":
+                    items.append({
+                        "file": str(f), "index": i, "deck": card.deck,
+                        "anki_id": card.anki_id, "preview": card.body[:200].replace("\n", " "),
+                    })
+                    if len(items) >= max(1, min(limit, 200)):
+                        return {"drafts": items, "truncated": True, "count": len(items)}
+    return {"drafts": items, "truncated": False, "count": len(items)}
+
+
+def _resolve_md_file(file_arg: str, scan_roots: Optional[List[str]]) -> Path:
+    p = Path(file_arg).expanduser()
+    if p.is_file():
+        return p
+    for root in _scan_roots(scan_roots):
+        cand = root / file_arg
+        if cand.is_file():
+            return cand
+    raise ValueError(f".cards.md file not found: {file_arg}")
+
+
+def _rewrite_block(file_path: Path, index: int, transform) -> Dict[str, Any]:
+    raw_content = file_path.read_text(encoding="utf-8")
+    meta, body = anki_sync_md.parse_frontmatter(raw_content)
+    blocks = anki_sync_md.split_card_blocks(body)
+    if not (0 <= index < len(blocks)):
+        raise ValueError(f"block index {index} out of range (0..{len(blocks) - 1}) in {file_path}")
+    blocks[index] = transform(blocks[index])
+    lines = raw_content.splitlines(keepends=True)
+    fm_prefix = ""
+    if meta:
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() == "---":
+                fm_prefix = "".join(lines[: idx + 1])
+                break
+    joined = "\n---\n".join(b.strip("\n") for b in blocks)
+    new_content = f"{fm_prefix.rstrip()}\n\n{joined}\n" if fm_prefix else f"{joined}\n"
+    anki_sync_md.atomic_write_text(file_path, new_content)
+    return {"file": str(file_path), "index": index}
+
+
+def approve_draft(file: str, index: int, scan_roots: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Approve ONE draft block (status: draft -> approved).
+
+    This is the explicit approval action of the human review gate
+    (LEARNING-CONSTITUTION §1): drafts never reach Anki until approved here
+    or in `anki-triage`.
+    """
+    fp = _resolve_md_file(file, scan_roots)
+    res = _rewrite_block(fp, int(index), lambda b: anki_sync_md.upsert_directive(b, "status", "approved"))
+    res["status"] = "approved"
+    return res
+
+
+def approve_all_drafts(scan_roots: Optional[List[str]] = None) -> Dict[str, Any]:
+    out = list_drafts(scan_roots=scan_roots, limit=500)
+    n = 0
+    for d in out["drafts"]:
+        approve_draft(d["file"], d["index"], scan_roots=scan_roots)
+        n += 1
+    return {"approved": n}
+
+
+def delete_draft(file: str, index: int, scan_roots: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Mark a draft block `status: delete` (tombstone; sync-md removes it from Anki if synced)."""
+    fp = _resolve_md_file(file, scan_roots)
+    res = _rewrite_block(fp, int(index), lambda b: anki_sync_md.upsert_directive(b, "status", "delete"))
+    res["status"] = "delete"
+    return res
+
+
+def capture_text(
+    text: str,
+    domain: str = "auto",
+    deck: str = "Inbox",
+    tags: Optional[List[str]] = None,
+    backend: str = "auto",
+) -> Dict[str, Any]:
+    """Draft cards from arbitrary text via Loom Shuttle into the inbox (status: draft)."""
+    cards_md, used_backend = anki_capture.generate_cards_markdown(
+        source_text=text, domain=domain, backend=backend, is_document=False,
+    )
+    target = Path(os.environ.get("ANKI_INBOX_MD", str(default_paths().inbox_md))).expanduser()
+    count = anki_capture.write_cards_output(
+        out_path=target, cards_md=cards_md, deck=deck,
+        tags=tags or ["mcp-draft"], append=True, force=False,
+    )
+    return {"drafted": count, "file": str(target), "backend": used_backend, "status": "draft"}
+
+
+def leech_report(min_lapses: int = 4, limit: int = 10,
+                 url: str = anki_sync_md.DEFAULT_ANKICONNECT_URL,
+                 db_path: Optional[Path] = None) -> Dict[str, Any]:
+    from spool import leech_doctor
+    db = db_path or DEFAULT_DB_PATH
+    try:
+        items = leech_doctor.fetch_leeches_ankiconnect(url, min_lapses, limit)
+        source = "ankiconnect"
+    except Exception:
+        items = leech_doctor.fetch_leeches_sqlite(db, min_lapses, limit)
+        source = "sqlite-ro"
+    return {"source": source, "min_lapses": min_lapses, "items": items}
+
+
+def stats_summary(days: int = 90, horizon: int = 7,
+                  db_path: Optional[Path] = None, url: str = "http://127.0.0.1:8765") -> Dict[str, Any]:
+    from spool import stats
+    gw = AnkiGateway(paths=default_paths(), base_url=url,
+                     db_path=db_path or default_paths().collection_db)
+    return stats.build_report(gw, days=days, horizon_days=horizon).to_dict()
+
+
+def doctor_report(only: Optional[List[str]] = None,
+                  db_path: Optional[Path] = None, url: str = "http://127.0.0.1:8765") -> Dict[str, Any]:
+    from spool import doctor as spool_doctor
+    from spool.core.checks import CheckContext, run_checks
+    paths = default_paths()
+    gw = AnkiGateway(paths=paths, base_url=url, db_path=db_path or paths.collection_db)
+    ctx = CheckContext(paths=paths, gateway=gw)
+    return run_checks(spool_doctor.REGISTRY, ctx, only=only).to_dict()
+
+
 TOOLS = [
     {
         "name": "anki_due_summary",
@@ -221,6 +368,100 @@ TOOLS = [
                 "cloze": {"type": "string", "default": ""},
                 "deck": {"type": "string", "default": "Inbox"},
                 "tags": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+    },
+    {
+        "name": "anki_list_drafts",
+        "description": "List pending `status: draft` card blocks across the vault scan roots (file, index, deck, preview).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "default": 50},
+                "scan_roots": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+    },
+    {
+        "name": "anki_approve_draft",
+        "description": "Approve ONE draft block (status: draft -> approved). This is the explicit approval step of the human review gate; approved cards sync on the next `anki-sync-md`.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string"},
+                "index": {"type": "integer"},
+                "scan_roots": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["file", "index"],
+        },
+    },
+    {
+        "name": "anki_approve_all_drafts",
+        "description": "Approve every pending draft (status: draft -> approved). Explicit bulk approval — prefer reviewing via anki-triage first.",
+        "inputSchema": {"type": "object", "properties": {"scan_roots": {"type": "array", "items": {"type": "string"}}}},
+    },
+    {
+        "name": "anki_delete_draft",
+        "description": "Mark a draft block `status: delete` (tombstone; removed from Anki on next sync if it was synced).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "file": {"type": "string"},
+                "index": {"type": "integer"},
+                "scan_roots": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["file", "index"],
+        },
+    },
+    {
+        "name": "anki_capture_text",
+        "description": "Draft cards from arbitrary text via Loom Shuttle into the Markdown inbox as `status: draft` (never auto-synced).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string"},
+                "domain": {"type": "string", "default": "auto"},
+                "deck": {"type": "string", "default": "Inbox"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "backend": {"type": "string", "default": "auto"},
+            },
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "anki_leech_report",
+        "description": "List leech / high-lapse notes (tag:leech or lapses >= min_lapses) for targeted repair by anki-leech-doctor.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "min_lapses": {"type": "integer", "default": 4},
+                "limit": {"type": "integer", "default": 10},
+            },
+        },
+    },
+    {
+        "name": "anki_stats_summary",
+        "description": "FSRS retention telemetry: per-deck retention vs tier target, workload forecast, leech hotspots (same as `spool-stats --json`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "days": {"type": "integer", "default": 90},
+                "horizon": {"type": "integer", "default": 7},
+                "db_path": {"type": "string"},
+                "url": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "anki_doctor_report",
+        "description": "Run the spool-doctor health checks and return the JSON report (same as `spool-doctor --json`).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "only": {"type": "array", "items": {"type": "string"},
+                         "description": "optional subset of check ids, e.g. ['scheduler-fsrs', 'deck-tiers']"},
+                "db_path": {"type": "string"},
+                "url": {"type": "string"},
             },
         },
     },
@@ -272,6 +513,35 @@ def handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                     deck=str(args.get("deck", "Inbox")),
                     tags=args.get("tags"),
                 )
+            elif name == "anki_list_drafts":
+                out = list_drafts(scan_roots=args.get("scan_roots"),
+                                 limit=int(args.get("limit", 50)))
+            elif name == "anki_approve_draft":
+                out = approve_draft(str(args["file"]), int(args["index"]),
+                                    scan_roots=args.get("scan_roots"))
+            elif name == "anki_approve_all_drafts":
+                out = approve_all_drafts(scan_roots=args.get("scan_roots"))
+            elif name == "anki_delete_draft":
+                out = delete_draft(str(args["file"]), int(args["index"]),
+                                   scan_roots=args.get("scan_roots"))
+            elif name == "anki_capture_text":
+                out = capture_text(
+                    text=str(args["text"]), domain=str(args.get("domain", "auto")),
+                    deck=str(args.get("deck", "Inbox")), tags=args.get("tags"),
+                    backend=str(args.get("backend", "auto")),
+                )
+            elif name == "anki_leech_report":
+                out = leech_report(min_lapses=int(args.get("min_lapses", 4)),
+                                   limit=int(args.get("limit", 10)))
+            elif name == "anki_stats_summary":
+                out = stats_summary(days=int(args.get("days", 90)),
+                                    horizon=int(args.get("horizon", 7)),
+                                    db_path=Path(args["db_path"]).expanduser() if args.get("db_path") else None,
+                                    url=str(args.get("url", "http://127.0.0.1:8765")))
+            elif name == "anki_doctor_report":
+                out = doctor_report(only=args.get("only"),
+                                    db_path=Path(args["db_path"]).expanduser() if args.get("db_path") else None,
+                                    url=str(args.get("url", "http://127.0.0.1:8765")))
             else:
                 return {
                     "jsonrpc": "2.0",

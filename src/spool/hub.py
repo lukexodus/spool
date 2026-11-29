@@ -32,6 +32,8 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("18. Pull Anki Edits -> .cards.md (check)", ["anki-pull"]),
     ("19. Pull Anki Edits -> .cards.md (APPLY)", ["anki-pull", "--apply", "--on-conflict", "skip"]),
     ("20. Deck Merge Plan (4 FSRS tiers, dry-run)", ["anki-deck-merge"]),
+    ("21. Card Quality Lint (LEARNING-CONSTITUTION rules)", ["anki-lint"]),
+    ("22. Leech Doctor + Vault Context (FUT-005)", ["anki-leech-doctor", "--vault-context"]),
 ]
 
 

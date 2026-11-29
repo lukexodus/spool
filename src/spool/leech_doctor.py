@@ -20,10 +20,16 @@ from typing import Dict, List, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from spool import capture as anki_capture
 from spool import sync_md as anki_sync_md
+from spool.core.paths import default_paths
 
 
 DEFAULT_DB_PATH = Path.home() / ".local" / "share" / "Anki2" / "lukexodus" / "collection.anki2"
 DEFAULT_OUT = Path.home() / "Documents" / "Knowledge" / "Flashcards" / "anki-leech-fixes.cards.md"
+
+_LEECH_STOPWORDS = {
+    "what", "which", "does", "mean", "meaning", "card", "anki", "with", "from",
+    "that", "this", "have", "been", "were", "what's", "define", "definition",
+}
 
 
 def strip_html_simple(text: str) -> str:
@@ -95,6 +101,83 @@ def fetch_leeches_sqlite(db_path: Path, min_lapses: int, limit: int) -> List[Dic
     return results
 
 
+# ---------------------------------------------------------------------------
+# FUT-005: vault-wide context injection
+# ---------------------------------------------------------------------------
+
+def extract_keywords(content: str, max_terms: int = 5) -> List[str]:
+    """Distinctive search terms from a leech's content (long, non-stopword tokens)."""
+    words = re.findall(r"[A-Za-z][A-Za-z\-']{4,}", content)
+    seen: set[str] = set()
+    out: List[str] = []
+    for w in words:
+        lw = w.lower()
+        if lw in _LEECH_STOPWORDS or lw in seen:
+            continue
+        seen.add(lw)
+        out.append(w)
+        if len(out) >= max_terms:
+            break
+    return out
+
+
+def search_vaults(
+    terms: List[str],
+    vaults_root: Path,
+    per_term: int = 3,
+    max_chars: int = 1200,
+) -> List[str]:
+    """ripgrep the vaults for the given terms; returns 'file:line: text' snippets."""
+    if not terms or not vaults_root.is_dir():
+        return []
+    import shutil
+    import subprocess
+    rg = shutil.which("rg")
+    if rg is None:
+        return []
+    snippets: List[str] = []
+    total = 0
+    for term in terms:
+        try:
+            proc = subprocess.run(
+                [rg, "--no-heading", "--max-count", str(per_term), "-i", "--", term,
+                 str(vaults_root)],
+                capture_output=True, text=True, timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        for line in proc.stdout.splitlines():
+            if total >= 30:
+                break
+            snippets.append(line[:300])
+            total += 1
+            if len("\n".join(snippets)) >= max_chars:
+                return snippets
+    return snippets
+
+
+def build_prompt(leeches: List[Dict[str, str]], source_mode: str,
+                 vault_context: Optional[Dict[str, List[str]]] = None) -> str:
+    """Build the Loom Shuttle diagnosis prompt (pure; vault_context maps nid -> snippets)."""
+    lines = []
+    for l in leeches:
+        lines.append(f"- [nid={l['nid']} | deck={l['deck']} | lapses={l['lapses']}] {l['content']}")
+        if vault_context:
+            for snip in vault_context.get(l["nid"], [])[:5]:
+                lines.append(f"    vault-context: {snip}")
+    formatted = "\n".join(lines)
+    return (
+        "You are an expert spaced-repetition memory coach applying SuperMemo's 20 Rules.\n"
+        "For each struggling Anki card below, diagnose why it is hard to remember (e.g. too broad, "
+        "missing context, interference) and rewrite it into 1-2 ultra-clear atomic replacement cards.\n"
+        "If `vault-context:` lines are present, ground the diagnosis in the user's own notes "
+        "(upstream comprehension repair per LEARNING-CONSTITUTION Law 5).\n"
+        "Include `<!-- replaces-nid: <nid> -->` and a short `Diagnosis:` comment or Extra note, "
+        "formatted as valid `.cards.md` blocks separated by `---`.\n\n"
+        f"STRUGGLING CARDS ({source_mode}):\n{formatted}\n"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="anki-leech-doctor",
@@ -111,6 +194,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="LLM backend (default: auto -> Loom Shuttle).",
     )
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Output .cards.md path.")
+    parser.add_argument(
+        "--vault-context",
+        action="store_true",
+        help="FUT-005: ripgrep ~/Documents/Knowledge/Vaults for each leech's key terms and "
+             "inject matching personal-note snippets into the diagnosis prompt.",
+    )
+    parser.add_argument("--vaults-root", type=Path, default=None,
+                        help="Vaults root for --vault-context (default: ~/Documents/Knowledge/Vaults).")
     return parser
 
 
@@ -128,17 +219,23 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"No leech/high-lapse cards found (checked via {source_mode}).")
         return 0
 
+    vault_context: Optional[Dict[str, List[str]]] = None
+    if args.vault_context:
+        vaults_root = args.vaults_root or default_paths().vaults_root
+        vault_context = {}
+        for l in leeches:
+            terms = extract_keywords(l["content"])
+            snippets = search_vaults(terms, vaults_root)
+            if snippets:
+                vault_context[l["nid"]] = snippets
+        if vault_context:
+            print(f"[vault-context] gathered {sum(len(v) for v in vault_context.values())} snippet(s) "
+                  f"for {len(vault_context)} leech(es) from {vaults_root}")
+
+    prompt = build_prompt(leeches, source_mode, vault_context=vault_context)
     formatted = "\n".join(
         f"- [nid={l['nid']} | deck={l['deck']} | lapses={l['lapses']}] {l['content']}"
         for l in leeches
-    )
-    prompt = (
-        "You are an expert spaced-repetition memory coach applying SuperMemo's 20 Rules.\n"
-        "For each struggling Anki card below, diagnose why it is hard to remember (e.g. too broad, "
-        "missing context, interference) and rewrite it into 1-2 ultra-clear atomic replacement cards.\n"
-        "Include `<!-- replaces-nid: <nid> -->` and a short `Diagnosis:` comment or Extra note, "
-        "formatted as valid `.cards.md` blocks separated by `---`.\n\n"
-        f"STRUGGLING CARDS ({source_mode}):\n{formatted}\n"
     )
 
     cards_md, used_backend = anki_capture.generate_cards_markdown(

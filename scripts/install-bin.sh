@@ -26,6 +26,7 @@ ENTRIES=(
   "doctor.py:anki-doctor spool-doctor"
   "pull.py:anki-pull spool-pull"
   "deck_merge.py:anki-deck-merge spool-deck-merge"
+  "lint.py:anki-lint spool-lint"
 )
 
 SRC_DIR="$(pwd)/src/spool"
