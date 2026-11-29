@@ -12,6 +12,12 @@ AnkiConnect actions get benign canned responses.
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import hashlib
 import json
@@ -21,9 +27,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import pull as spool_pull
-from . import sync_md
-from .core.paths import default_paths
+from spool import pull as spool_pull
+from spool import sync_md
+from spool.core.paths import default_paths
 
 DEFAULT_PORT = 8766
 

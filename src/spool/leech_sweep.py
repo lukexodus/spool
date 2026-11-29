@@ -11,15 +11,21 @@ dry-run without --apply) — reversible via Anki's browse/unsuspend.
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import leech_doctor
-from .core import output
-from .core.anki_gateway import AnkiGateway
-from .core.paths import default_paths
+from spool import leech_doctor
+from spool.core import output
+from spool.core.anki_gateway import AnkiGateway
+from spool.core.paths import default_paths
 
 
 def _deck_query(deck_filter: str, extra: str = "") -> str:
@@ -104,7 +110,7 @@ def suspend_unseen_new(gateway: AnkiGateway, deck_filter: str, dry_run: bool) ->
 
 def run_doctor(gateway: AnkiGateway, hotspots: List[Dict[str, Any]], out: Path,
                backend: str, vault_context: bool, vaults_root: Optional[Path]) -> Dict[str, Any]:
-    from . import capture as anki_capture
+    from spool import capture as anki_capture
     vc: Optional[Dict[str, List[str]]] = None
     if vault_context:
         root = vaults_root or default_paths().vaults_root

@@ -37,6 +37,8 @@ ENTRIES=(
 )
 
 SRC_DIR="$(pwd)/src/spool"
+# entry modules are executed directly via symlinks — ensure the exec bit
+chmod +x "$SRC_DIR"/*.py "$SRC_DIR"/core/*.py 2>/dev/null || true
 if [[ ! -d "$SRC_DIR" ]]; then
   echo "ERROR: run from the spool repository root (src/spool not found)." >&2
   exit 1

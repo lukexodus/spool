@@ -11,6 +11,12 @@ MCP registration, desktop bindings. Read-only. Exit: 0 ok, 1 any FAIL, 2 nothing
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import json
 import sys
@@ -18,12 +24,12 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .core import output, tiers
-from .core.anki_connect import AnkiAccessError
-from .core.anki_gateway import AnkiGateway
-from .core.checks import CheckContext, _result, health_exit_code, run_checks
-from .core.models import CheckResult, HealthReport, Severity
-from .core.paths import Paths, default_paths
+from spool.core import output, tiers
+from spool.core.anki_connect import AnkiAccessError
+from spool.core.anki_gateway import AnkiGateway
+from spool.core.checks import CheckContext, _result, health_exit_code, run_checks
+from spool.core.models import CheckResult, HealthReport, Severity
+from spool.core.paths import Paths, default_paths
 
 #: addon ids that must be installed under addons21 (ADDON-001)
 REQUIRED_ADDONS: Dict[str, str] = {
@@ -261,7 +267,7 @@ class UnsyncedCheck:
     default_severity = Severity.WARN
 
     def run(self, ctx: CheckContext) -> CheckResult:
-        from . import sync_md
+        from spool import sync_md
         roots = [Path(r) for r in ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str]
         unsynced = 0
         approved = 0
@@ -326,7 +332,7 @@ class CardQualityCheck:
     default_severity = Severity.WARN
 
     def run(self, ctx: CheckContext) -> CheckResult:
-        from . import lint
+        from spool import lint
         roots = ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str
         report = lint.lint_paths(list(roots))
         counts = report.counts()

@@ -20,6 +20,12 @@ Rules (severity: error = likely leech source, warn = quality smell):
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import re
 import sys
@@ -27,7 +33,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from . import sync_md
+from spool import sync_md
 
 MAX_BACK_CHARS = 600       # warn above this
 MAX_BACK_LINES = 12
@@ -170,15 +176,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    from .core.paths import default_paths
+    from spool.core.paths import default_paths
     args = build_parser().parse_args(argv)
     paths = args.paths or default_paths().scan_roots_str
     report = lint_paths(paths)
     if args.json:
-        from .core import output
+        from spool.core import output
         output.print_json(report.to_dict())
     else:
-        from .core import output
+        from spool.core import output
         print(f"== Spool Lint ==  files: {report.files_scanned}  cards: {report.cards_scanned}  "
               f"errors: {report.counts()['error']}  warns: {report.counts()['warn']}")
         issues = report.issues

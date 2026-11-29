@@ -11,15 +11,21 @@ presets (never the Default preset id "1", never managed `AF:` presets).
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import profile_adapter
-from .core import output, tiers
-from .core.paths import Paths, default_paths
+from spool import profile_adapter
+from spool.core import output, tiers
+from spool.core.paths import Paths, default_paths
 
 
 @dataclass

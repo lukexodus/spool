@@ -14,14 +14,20 @@ spool stays decoupled from the loom repo; communication is via the filesystem.
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import loom_batch
-from .core.paths import default_paths
+from spool import loom_batch
+from spool.core.paths import default_paths
 
 
 def hook_dir(topic_dir: Path, backend: str = "auto", dry_run: bool = False) -> Dict[str, Any]:

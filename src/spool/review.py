@@ -13,6 +13,12 @@ Honest grading is the point of retrieval practice (LEARNING-CONSTITUTION
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import re
 import sys
@@ -21,9 +27,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import pull as spool_pull
-from .core.anki_gateway import AnkiGateway
-from .core.paths import default_paths
+from spool import pull as spool_pull
+from spool.core.anki_gateway import AnkiGateway
+from spool.core.paths import default_paths
 
 EASE_LABELS = {1: "Again", 2: "Hard", 3: "Good", 4: "Easy"}
 
@@ -72,7 +78,7 @@ def fetch_due_cards(gateway: AnkiGateway, deck_filter: str = "", limit: int = 50
     # sqlite fallback (Anki closed): due cards + note fields
     con = gateway.connect()
     try:
-        from .core import sqlite_ro
+        from spool.core import sqlite_ro
         info = sqlite_ro.fetch_col_info(con)
         did = None
         decks = sqlite_ro.fetch_decks(con)
@@ -183,7 +189,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     cards = fetch_due_cards(gateway, deck_filter=args.deck, limit=max(1, args.limit))
     if args.list:
         if args.json:
-            from .core import output
+            from spool.core import output
             output.print_json({"source": gateway.channel, "count": len(cards),
                                "cards": [c.to_dict() for c in cards]})
         else:

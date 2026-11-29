@@ -14,14 +14,20 @@ with ease == 1. avg_time_ms averages all revlog rows in the window.
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import sys
 import time
 from typing import Any, Dict, List, Optional
 
-from .core import output, tiers
-from .core.anki_gateway import AnkiGateway
-from .core.models import (
+from spool.core import output, tiers
+from spool.core.anki_gateway import AnkiGateway
+from spool.core.models import (
     CardRow,
     DeckRetention,
     DeckRow,
@@ -30,7 +36,7 @@ from .core.models import (
     RevlogRow,
     StatsReport,
 )
-from .core.paths import Paths, default_paths
+from spool.core.paths import Paths, default_paths
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,12 @@ addNote, suspended + `ai-draft` tag = gated) and stamps anki-id/anki-hash.
 
 from __future__ import annotations
 
+import sys as _sys
+from pathlib import Path as _Path
+_SRC_ROOT = str(_Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in _sys.path:
+    _sys.path.insert(0, _SRC_ROOT)
+
 import argparse
 import base64
 import json
@@ -26,10 +32,10 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from . import sync_md
-from .core import output
-from .core.anki_gateway import AnkiGateway
-from .core.paths import default_paths
+from spool import sync_md
+from spool.core import output
+from spool.core.anki_gateway import AnkiGateway
+from spool.core.paths import default_paths
 
 IO_MODEL = "Image Occlusion"
 
