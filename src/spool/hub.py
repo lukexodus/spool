@@ -41,6 +41,8 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("27. Hook loom weave topic -> cards (FUT-001)", ["anki-loom-hook"]),
     ("28. Image -> Image Occlusion draft (FUT-002)", ["anki-image-occlusion"]),
     ("29. Due Count (spool-due, core-based)", ["spool-due"]),
+    ("30. Web Dashboard (localhost:8090)", ["spool-dashboard"]),
+    ("31. Terminal Dashboard (curses)", ["spool-tui"]),
 ]
 
 

@@ -97,3 +97,12 @@ This file exists so that across API-credit-limited handoffs between APC AI insta
 - **Reasoning:** Six stacked branches are only safe to merge if packaging can't drift silently; executable guards turn "did I wire it?" into a test. The `anki-due` alias ban prevents an installer foot-gun on a real (non-symlink) user file.
 - **Affects:** `src/spool/due.py` (new), `src/spool/pull.py` (timeout/batching), `tests/test_packaging.py` (new), `scripts/apc-bundle.sh`, `scripts/install-bin.sh`, `pyproject.toml`, `src/spool/hub.py`, `README.md`, `docs/guide/USER-GUIDE.md`, `docs/tasks/status.md`.
 - **Note for APC:** ID D-10 was not APC-reserved; renumber at merge if needed.
+
+---
+
+**[D-11]** Spool gets a loom-style dashboard pair, zero-dependency: one shared payload, two renderers.
+- **Date / Session:** 2026-11-30 (task DASH-001)
+- **Decision:** `src/spool/dash_data.py` aggregates ALL spool telemetry into one JSON payload (`collect_dashboard`: nudge due/leeches/retention-alerts + stats retention/forecast + doctor checks + lint + draft backlog, via `spool.core`, never raising — each section degrades independently). Two UIs render it: `spool-dashboard` (web, stdlib `http.server` on `127.0.0.1:8090`, inline single-file HTML/CSS/JS polling `/api/data` every 10s — structured so a `web/` asset dir can be layered on later without route changes) and `spool-tui` (stdlib `curses`, views 1–7, `r` refresh, `q` quit, `--print` headless frame; rendering split into pure `render_*` functions for headless tests). No new dependencies — spool stays `dependencies = []` (unlike loom's FastAPI/Svelte/Textual stack, which needs uv/npm builds).
+- **Reasoning:** The user asked for a dashboard/TUI "like loom has" but appropriate to spool's circumstances: Arch/Omarchy terminal-centric workflow, stdlib-only constraint, and read-only telemetry over Anki. One payload guarantees the web and terminal views can never disagree.
+- **Affects:** `src/spool/dash_data.py`, `src/spool/dashboard.py`, `src/spool/tui.py` (new), `pyproject.toml`, `src/spool/hub.py`, `scripts/install-bin.sh`, `scripts/apc-bundle.sh`, `tests/test_dashboard.py`, `README.md`, `docs/guide/USER-GUIDE.md`, `docs/tasks/status.md`.
+- **Note for APC:** ID D-11 was not APC-reserved; renumber at merge if needed.

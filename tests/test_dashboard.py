@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Offline tests for DASH-001: dash_data aggregation, dashboard HTTP server, tui renderers.
+Hermetic: fixture SQLite DB + ephemeral HTTP server; curses itself is not driven
+(the render functions are pure and tested directly)."""
+
+from __future__ import annotations
+
+import io
+import json
+import shutil
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from contextlib import redirect_stdout
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+from spool import dash_data, dashboard, tui
+from spool.core.anki_gateway import AnkiGateway
+from spool.core.paths import default_paths
+
+
+def build_db(path: Path) -> None:
+    now = int(time.time())
+    crt = now - 40 * 86400
+    days = (now - crt) // 86400
+    con = sqlite3.connect(path)
+    con.executescript(
+        """
+        CREATE TABLE col (id INTEGER PRIMARY KEY, crt INTEGER);
+        CREATE TABLE config (key TEXT PRIMARY KEY, val TEXT);
+        CREATE TABLE decks (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE notes (id INTEGER PRIMARY KEY, mid INTEGER, mod INTEGER, tags TEXT, flds TEXT);
+        CREATE TABLE cards (id INTEGER PRIMARY KEY, nid INTEGER, did INTEGER, queue INTEGER,
+                            due INTEGER, ivl INTEGER, reps INTEGER, lapses INTEGER, type INTEGER);
+        CREATE TABLE revlog (id INTEGER PRIMARY KEY, cid INTEGER, ease INTEGER, ivl INTEGER,
+                             lastIvl INTEGER, factor INTEGER, time INTEGER, type INTEGER);
+        CREATE TABLE models (id INTEGER PRIMARY KEY, name TEXT);
+        """
+    )
+    con.execute("INSERT INTO col (id, crt) VALUES (1, ?)", (crt,))
+    con.execute("INSERT INTO config (key, val) VALUES ('fsrs', 'true')")
+    con.execute("INSERT INTO decks (id, name) VALUES (1, 'Languages::Japanese')")
+    con.execute("INSERT INTO decks (id, name) VALUES (2, 'Tech::OS')")
+    con.execute("INSERT INTO models (id, name) VALUES (1, 'Basic')")
+    con.execute("INSERT INTO notes VALUES (101, 1, ?, ' leech ', '猫\\x1fcat')", (now - 5,))
+    con.execute("INSERT INTO notes VALUES (102, 1, ?, '', 'ASLR\\x1frandomizes')", (now - 4,))
+    con.execute("INSERT INTO cards VALUES (1, 101, 1, 2, ?, 5, 8, 5, 2)", (days,))
+    con.execute("INSERT INTO cards VALUES (2, 102, 2, 2, ?, 9, 4, 0, 2)", (days + 1,))
+    con.execute("INSERT INTO cards VALUES (3, 102, 2, 0, ?, 0, 0, 0, 0)", (days,))
+    for i in range(30):
+        ease = 1 if i < 6 else 3  # 20% again rate
+        con.execute("INSERT INTO revlog VALUES (?, 2, ?, 9, 1, 2500, 5000, 1)",
+                    (now * 1000 - i * 3600 * 1000 - 500000, ease))
+    con.commit()
+    con.close()
+
+
+class DashDataTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="spool_dash_test_"))
+        self.db = self.tmp / "collection.anki2"
+        build_db(self.db)
+        # scan roots with one draft + one approved-unsynced card
+        self.scan = self.tmp / "scan"
+        self.scan.mkdir()
+        (self.scan / "a.cards.md").write_text(
+            "---\ndeck: Tech::OS\nstatus: approved\n---\n\n<!-- status: draft -->\nQ: draft q?\nA: draft a\n\n---\n\nQ: unsynced?\nA: yes\n",
+            encoding="utf-8",
+        )
+        import dataclasses
+        self.paths = dataclasses.replace(default_paths(), scan_roots=[self.scan],
+                                         flashcards_root=self.scan, collection_db=self.db)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _gw(self) -> AnkiGateway:
+        return AnkiGateway(paths=self.paths, base_url="http://127.0.0.1:1", live_timeout=0.2)
+
+    def test_collect_dashboard_payload(self) -> None:
+        d = dash_data.collect_dashboard(self._gw(), self.paths, days=30)
+        self.assertEqual(d["source"], "sqlite-ro")
+        self.assertEqual(d["scheduler"], "fsrs")
+        self.assertIn("Languages", d["tiers"])
+        self.assertEqual(d["nudge"]["due"], 1)
+        self.assertTrue(any(l["note_id"] == 101 for l in d["nudge"]["leeches"]))
+        self.assertEqual(d["stats"]["total_cards"], 3)
+        rows = {r["deck"]: r for r in d["stats"]["deck_retention"]}
+        self.assertAlmostEqual(rows["Tech::OS"]["retention"], 24 / 30)
+        self.assertEqual(d["drafts"]["drafts"], 1)
+        self.assertEqual(d["drafts"]["unsynced_approved"], 1)
+        self.assertEqual(d["doctor"]["counts"].get("fail", 0), 0)  # fixture has fsrs+db
+        self.assertGreaterEqual(d["lint"]["cards"], 2)
+        # JSON-serializable
+        json.dumps(d)
+
+    def test_tui_renderers(self) -> None:
+        d = dash_data.collect_dashboard(self._gw(), self.paths, days=30)
+        for view in tui.VIEWS:
+            lines = tui.render_view(view, d, 110)
+            self.assertTrue(any("spool-tui" in l for l in lines[:1]), view)
+            self.assertGreater(len(lines), 3, view)
+        overview = "\n".join(tui.render_view("overview", d, 110))
+        self.assertIn("DUE 1", overview)
+        self.assertIn("Languages::Japanese", overview)
+        decks = "\n".join(tui.render_view("decks", d, 110))
+        self.assertIn("RET", decks)
+        leeches = "\n".join(tui.render_view("leeches", d, 110))
+        self.assertIn("101", leeches)
+
+    def test_tui_print_headless(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = tui.main(["--print", "--screen", "overview"])
+        # uses real default paths; just assert it renders without crashing
+        self.assertEqual(rc, 0)
+        self.assertIn("spool-tui", buf.getvalue())
+
+
+class DashboardServerTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="spool_dash_http_test_"))
+        self.db = self.tmp / "collection.anki2"
+        build_db(self.db)
+        self.server = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(30))
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_index_and_api(self) -> None:
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/", timeout=5) as r:
+            html = r.read().decode()
+        self.assertIn("spool dashboard", html)
+        self.assertIn("/api/data", html)
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/health", timeout=5) as r:
+            self.assertEqual(json.loads(r.read().decode())["ok"], True)
+        # /api/data uses default paths (real machine) — assert structure only
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/data", timeout=60) as r:
+            d = json.loads(r.read().decode())
+        for key in ("source", "nudge", "stats", "doctor", "lint", "drafts", "tiers"):
+            self.assertIn(key, d)
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{self.port}/nope", timeout=5)
+            self.fail("expected 404")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

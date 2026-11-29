@@ -32,6 +32,7 @@
 │   │   ├── FUT-007-vibe-pull-deck-merge.md
 │   │   ├── FUT-011-vibe-phase4e-review-yomitan-hook.md
 │   │   ├── FUT-014-vibe-phase4c-drafting-friction.md
+│   │   ├── OPS-001-vibe-merge-readiness-spool-due.md
 │   │   ├── PROF-001-gemini-study-profiles.md
 │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
 │   │   └── TASK-TEMPLATE.md
@@ -58,6 +59,7 @@
 │   ├── FUT-007-vibe-pull-deck-merge.patch
 │   ├── FUT-011-vibe-phase4e-review-yomitan-hook.patch
 │   ├── FUT-014-vibe-phase4c-drafting-friction.patch
+│   ├── OPS-001-vibe-merge-readiness-spool-due.patch
 │   ├── PROF-001-gemini-study-profiles.patch
 │   └── SCRAPE-001-gemini-summrize-scraper.patch
 ├── scripts
@@ -82,6 +84,8 @@
 │       ├── apkg_export.py
 │       ├── bridge.py
 │       ├── capture.py
+│       ├── dashboard.py
+│       ├── dash_data.py
 │       ├── deck_merge.py
 │       ├── doctor.py
 │       ├── due.py
@@ -106,9 +110,11 @@
 │       ├── summrize.py
 │       ├── sync_md.py
 │       ├── triage.py
+│       ├── tui.py
 │       └── yomitan.py
 ├── tests
 │   ├── test_anki_toolkit.py
+│   ├── test_dashboard.py
 │   ├── test_image_occlusion.py
 │   ├── test_packaging.py
 │   ├── test_phase4c.py

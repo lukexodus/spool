@@ -60,6 +60,9 @@ PROFILE_DEV=(
   src/spool/image_occlusion.py
   omarchy/local.anki/BarWidget.qml
   src/spool/mcp_server.py
+  src/spool/dash_data.py
+  src/spool/dashboard.py
+  src/spool/tui.py
   docs/specs/phase4-core-architecture.md
   config/study-profiles.json
   config/deck-assignments.json
@@ -73,6 +76,7 @@ PROFILE_DEV=(
   tests/test_phase4e.py
   tests/test_image_occlusion.py
   tests/test_packaging.py
+  tests/test_dashboard.py
 )
 
 # full: union of all profiles, de-duplicated during resolution

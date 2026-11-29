@@ -34,6 +34,8 @@ ENTRIES=(
   "loom_hook.py:anki-loom-hook spool-loom-hook"
   "image_occlusion.py:anki-image-occlusion spool-image-occlusion"
   "due.py:spool-due"  # spool-due only; never anki-due (legacy real file)
+  "dashboard.py:anki-dashboard spool-dashboard"
+  "tui.py:anki-tui spool-tui"
 )
 
 SRC_DIR="$(pwd)/src/spool"
