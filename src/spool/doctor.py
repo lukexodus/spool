@@ -125,7 +125,7 @@ class DeckTierCheck:
     default_severity = Severity.WARN
 
     def _snapshot(self, ctx: CheckContext):
-        from . import profile_adapter  # lazy: pulls protobuf only when needed
+        from spool import profile_adapter  # lazy: pulls protobuf only when needed
         return profile_adapter.load_snapshot_auto(
             base_url=ctx.gateway.base_url, db_path=ctx.gateway.db_path
         )
@@ -177,7 +177,7 @@ class ProfilesCheck:
     default_severity = Severity.WARN
 
     def run(self, ctx: CheckContext) -> CheckResult:
-        from . import profile_adapter, profile_compiler
+        from spool import profile_adapter, profile_compiler
         catalog_path = ctx.paths.config_dir / "study-profiles.json"
         assignments_path = ctx.paths.config_dir / "deck-assignments.json"
         missing = [str(p) for p in (catalog_path, assignments_path) if not p.is_file()]
@@ -214,7 +214,7 @@ class DraftsCheck:
     default_severity = Severity.INFO
 
     def _scan(self, ctx: CheckContext):
-        from . import sync_md  # existing parser — exact same semantics as triage
+        from spool import sync_md  # existing parser — exact same semantics as triage
         roots = [Path(r) for r in ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str]
         files: List[Path] = []
         for root in roots:
