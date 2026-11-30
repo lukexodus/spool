@@ -206,5 +206,5 @@ spool-tui --print --screen leeches       # headless frame, for scripts/logs
 ## 6. Testing
 
 ```bash
-python3 -m unittest discover -s tests -v    # 157 tests, hermetic (mock servers + fixture DBs)
+python3 -m unittest discover -s tests -v    # 162 tests, hermetic (mock servers + fixture DBs)
 ```

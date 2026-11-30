@@ -43,6 +43,8 @@
 │   │   ├── FUT-011-vibe-phase4e-review-yomitan-hook.md
 │   │   ├── FUT-014-vibe-phase4c-drafting-friction.md
 │   │   ├── FUT-016-vibe-umbrella-cli.md
+│   │   ├── FUT-017-vibe-visual-tui.md
+│   │   ├── FUT-018-vibe-loom-web-ui.md
 │   │   ├── OPS-001-vibe-merge-readiness-spool-due.md
 │   │   ├── OPS-004-vibe-design-bundle.md
 │   │   ├── PROF-001-gemini-study-profiles.md
@@ -90,6 +92,8 @@
 │   ├── FUT-011-vibe-phase4e-review-yomitan-hook.patch
 │   ├── FUT-014-vibe-phase4c-drafting-friction.patch
 │   ├── FUT-016-vibe-umbrella-cli.patch
+│   ├── FUT-017-vibe-visual-tui.patch
+│   ├── FUT-018-vibe-loom-web-ui.patch
 │   ├── OPS-001-vibe-merge-readiness-spool-due.patch
 │   ├── OPS-004-vibe-design-bundle.patch
 │   ├── PROF-001-gemini-study-profiles.patch
@@ -107,6 +111,7 @@
 │   ├── install-bin.sh
 │   ├── manage-decisions.py
 │   ├── README.md
+│   ├── run-tests.sh
 │   ├── task-worktree.sh
 │   └── validate-report.py
 ├── src
