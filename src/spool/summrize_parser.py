@@ -686,10 +686,16 @@ def sanitize_deck_segment(name: str) -> str:
 
 
 def sanitize_directive_text(name: str) -> str:
-    """REV-006: text interpolated into `<!-- ... -->` directives must not be able
-    to close the comment or inject a new directive."""
+    """REV-006/007: text interpolated into `<!-- ... -->` directives must not be
+    able to close the comment or inject a new directive — loop to a fixed point."""
     import re as _re
-    return _re.sub(r"[\r\n]+", " ", str(name)).replace("<!--", "").replace("-->", "")
+    out = _re.sub(r"[\r\n]+", " ", str(name))
+    for _ in range(10):
+        nxt = out.replace("<!--", "").replace("-->", "")
+        if nxt == out:
+            return out
+        out = nxt
+    return out
 
 
 def sanitize_fs_segment(name: str) -> str:

@@ -47,9 +47,16 @@ CANNED: Dict[str, Any] = {
 
 
 def _sanitize_directive_value(s: str) -> str:
-    """REV-003: a deck/tag must never break out of a `<!-- ... -->` directive."""
-    return (s.replace("<!--", "").replace("-->", "")
-             .replace("\r", " ").replace("\n", " ").strip())[:200]
+    """REV-003/007: a deck/tag must never break out of a `<!-- ... -->` directive.
+    Loop to a FIXED POINT — single-pass removal lets nested tokens
+    (`<!<!---- status: approved ---->>`) re-form a live directive afterwards."""
+    out = s.replace("\r", " ").replace("\n", " ")
+    for _ in range(10):
+        nxt = out.replace("<!--", "").replace("-->", "")
+        if nxt == out:
+            return out.strip()[:200]
+        out = nxt
+    return out.strip()[:200]
 
 
 def note_to_draft_block(note: Dict[str, Any]) -> str:

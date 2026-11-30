@@ -60,6 +60,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def whisper_lang_code(lang: str) -> Optional[str]:
+    """F2: map --lang values (en-us, cmn, fr-fr, iw...) to whisper.cpp ISO-639-1
+    codes; return None for English (whisper's default) so no -l is passed."""
+    base = (lang or "").replace("_", "-").split("-")[0].lower()
+    if base in ("", "en"):
+        return None
+    # common overrides: cmn->zh, iw->he
+    return {"cmn": "zh", "iw": "he"}.get(base, base)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     lang_key = args.lang.lower()
@@ -68,6 +78,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     kokoro_supported = lang_key in anki_sync_md.KOKORO_LANG_DEFAULTS
 
     recorder = shutil.which("pw-record") or shutil.which("arecord")
+    if recorder and Path(recorder).name == "pw-record" and shutil.which("timeout") is None:
+        print("[ERROR] Missing 'timeout' binary (coreutils) — cannot bound pw-record.", file=sys.stderr)
+        return 1
     whisper_bin = shutil.which("whisper-cli")
     ffmpeg_bin = shutil.which("ffmpeg")
     mpv_bin = shutil.which("mpv")
@@ -123,15 +136,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         raw_rec = tmp / "raw.wav"
         norm_rec = tmp / "rec_16k.wav"
         print(f"Speak now ({args.seconds}s)...")
-        rec_cmd = (
-            ["timeout", str(args.seconds), recorder, str(raw_rec)]
-            if Path(recorder).name == "pw-record"
-            else [recorder, "-d", str(args.seconds), "-f", "cd", str(raw_rec)]
-        )
-        # N6: bound every pipeline stage so a hung recorder cannot hang spool-shadow
-        rec_cmd = ["timeout", "-s", "INT", str(args.seconds + 5)] + rec_cmd if Path(recorder).name == "pw-record" else rec_cmd
-        rec_proc = subprocess.run(rec_cmd, check=False, capture_output=True, timeout=args.seconds + 10)
-        if rec_proc.returncode != 0 or not raw_rec.is_file() or raw_rec.stat().st_size == 0:
+        # F2: ONE timeout wrapper (REV-006 double-wrapped pw-record); timeout exits
+        # 124 (or 130 after SIGINT) on normal end-of-recording — only fail when we
+        # also got no audio; the subprocess timeout bounds a hung recorder.
+        if Path(recorder).name == "pw-record":
+            rec_cmd = ["timeout", "-s", "INT", str(args.seconds), recorder, str(raw_rec)]
+        else:
+            rec_cmd = [recorder, "-d", str(args.seconds), "-f", "cd", str(raw_rec)]
+        try:
+            rec_proc = subprocess.run(rec_cmd, check=False, capture_output=True,
+                                      timeout=args.seconds + 10)
+        except subprocess.TimeoutExpired:
+            print(f"ERROR: recorder '{recorder}' timed out — no audio captured", file=sys.stderr)
+            return 1
+        if (rec_proc.returncode not in (0, 124, 130)
+                or not raw_rec.is_file() or raw_rec.stat().st_size == 0):
             print(f"ERROR: recorder '{recorder}' failed (rc={rec_proc.returncode}) — no audio captured",
                   file=sys.stderr)
             return 1
@@ -150,8 +169,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                   file=sys.stderr)
             return 1
         whisper_cmd = [whisper_bin, "-m", str(args.whisper_model), "-f", str(norm_rec), "-nt"]
-        if getattr(args, "lang", "en") and args.lang != "en":
-            whisper_cmd += ["-l", args.lang]  # REV-006: non-English transcription needs -l
+        wl = whisper_lang_code(getattr(args, "lang", "en"))
+        if wl:  # F2: whisper.cpp wants ISO-639-1 2-letter codes; omit for English
+            whisper_cmd += ["-l", wl]
         try:
             w_proc = subprocess.run(
                 whisper_cmd,

@@ -278,7 +278,14 @@ def export_cards_md_to_apkg(
             seen_guids.add(guid)
 
             did = ensure_deck_hierarchy(card.deck)
-            tags_str = f" {' '.join(card.tags)} " if card.tags else ""
+            tags = list(card.tags)
+            # REV-007 (F10): drafts exported via --include-drafts must land in
+            # Anki SUSPENDED (queue=-1) with an ai-draft tag, mirroring
+            # `anki-sync-md --push-drafts-suspended`. They must never enter
+            # the active queue (LEARNING-CONSTITUTION §1 human gate).
+            if card.status == "draft" and "ai-draft" not in tags:
+                tags.append("ai-draft")
+            tags_str = f" {' '.join(tags)} " if tags else ""
             flds_joined = "\x1f".join(flds_list)
             sfld = _strip_html(flds_list[0])
             csum = _field_checksum(sfld)
@@ -295,7 +302,7 @@ def export_cards_md_to_apkg(
             )
             stats["notes"] += 1
 
-            queue = -1 if card.status == "suspend" else 0
+            queue = -1 if card.status in ("suspend", "draft") else 0
             for ord_idx in ords:
                 due_val = deck_due_counter.get(did, 0) + 1
                 deck_due_counter[did] = due_val

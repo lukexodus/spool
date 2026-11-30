@@ -199,8 +199,17 @@ def build_shapes(boxes: List[Box], img_w: int, img_h: int, max_masks: int = 12) 
 def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header: str,
                   extra: str, media_ref: str) -> str:
     occlusions_json = json.dumps(shapes, separators=(",", ":"))
-    # REV-006: sanitize directive interpolations (no newlines / comment terminators)
-    _clean = lambda v: re.sub(r"[\r\n]+", " ", str(v)).replace("<!--", "").replace("-->", "")
+    # REV-006/007: sanitize directive interpolations (no newlines / comment
+    # terminators). Loop to a fixed point — nested tokens would otherwise re-form
+    # a live `<!-- ... -->` directive after a single removal pass.
+    def _clean(v: object) -> str:
+        out = re.sub(r"[\r\n]+", " ", str(v))
+        for _ in range(10):
+            nxt = out.replace("<!--", "").replace("-->", "")
+            if nxt == out:
+                return out
+            out = nxt
+        return out
     deck, header, extra = _clean(deck), _clean(header), _clean(extra)
     lines = [
         f"<!-- model: {IO_MODEL} -->",

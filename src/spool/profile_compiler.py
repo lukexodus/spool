@@ -67,9 +67,6 @@ def managed_name_re(managed_prefix: str = "AF:") -> "re.Pattern[str]":
     return re.compile(r"^" + re.escape(managed_prefix) + r"\s*([a-z0-9][a-z0-9_-]*)\s*\[")
 
 
-MANAGED_NAME_RE = managed_name_re("AF:")
-
-
 @dataclass
 class ValidationIssue:
     severity: str  # "error" | "warning"
@@ -302,8 +299,10 @@ def build_managed_preset_name(
     return f"{managed_prefix} {bucket} [{pct}% · {settings_hash}]"
 
 
-def _parse_managed_bucket(preset_name: str) -> Optional[str]:
-    m = MANAGED_NAME_RE.match(preset_name.strip())
+def _parse_managed_bucket(preset_name: str, managed_prefix: str = "AF:") -> Optional[str]:
+    # F3: match against the CONFIGURED prefix, not the hardcoded module-global —
+    # non-AF: managed prefixes must reuse their existing presets, not duplicate
+    m = managed_name_re(managed_prefix).match(preset_name.strip())
     return m.group(1) if m else None
 
 
@@ -531,7 +530,7 @@ def compile_plan(
         for p in managed_presets:
             if p.id in claimed_preset_ids:
                 continue
-            p_bucket = _parse_managed_bucket(p.name)
+            p_bucket = _parse_managed_bucket(p.name, managed_prefix)
             if p_bucket == spec.bucket and not settings_diff(p.settings, spec.settings):
                 claimed_preset_ids.add(p.id)
                 needs_rename = p.name != spec.target_name
@@ -553,7 +552,7 @@ def compile_plan(
         for p in managed_presets:
             if p.id in claimed_preset_ids:
                 continue
-            p_bucket = _parse_managed_bucket(p.name)
+            p_bucket = _parse_managed_bucket(p.name, managed_prefix)
             if p_bucket == spec.bucket:
                 claimed_preset_ids.add(p.id)
                 diffs = settings_diff(p.settings, spec.settings)

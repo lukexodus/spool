@@ -7,6 +7,9 @@ set -euo pipefail
 # REV-006: resolve from this script's location, not the caller's cwd
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_NAME="$(basename "$REPO_ROOT")"
+# REV-007 (F9): git calls below must operate on the checkout this script lives
+# in, never on the caller's cwd.
+cd "$REPO_ROOT"
 
 show_help() {
   cat <<'EOF'
@@ -43,7 +46,7 @@ start)
     echo "ERROR: Missing TASK_ID. Example: ./scripts/task-worktree.sh start CORE-001" >&2
     exit 1
   fi
-  TARGET_DIR="../${REPO_NAME}-${task_id}"
+  TARGET_DIR="$(dirname "$REPO_ROOT")/${REPO_NAME}-${task_id}"
   BRANCH_NAME="task/${task_id}"
 
   if [[ -d "$TARGET_DIR" ]]; then
@@ -63,7 +66,7 @@ status)
     echo "ERROR: Missing TASK_ID." >&2
     exit 1
   fi
-  TARGET_DIR="../${REPO_NAME}-${task_id}"
+  TARGET_DIR="$(dirname "$REPO_ROOT")/${REPO_NAME}-${task_id}"
   if [[ ! -d "$TARGET_DIR" ]]; then
     echo "ERROR: Worktree '$TARGET_DIR' does not exist." >&2
     exit 1
@@ -76,7 +79,7 @@ diff)
     echo "ERROR: Missing TASK_ID." >&2
     exit 1
   fi
-  TARGET_DIR="../${REPO_NAME}-${task_id}"
+  TARGET_DIR="$(dirname "$REPO_ROOT")/${REPO_NAME}-${task_id}"
   if [[ ! -d "$TARGET_DIR" ]]; then
     echo "ERROR: Worktree '$TARGET_DIR' does not exist." >&2
     exit 1
@@ -89,7 +92,7 @@ handoff)
     echo "ERROR: Missing TASK_ID." >&2
     exit 1
   fi
-  TARGET_DIR="../${REPO_NAME}-${task_id}"
+  TARGET_DIR="$(dirname "$REPO_ROOT")/${REPO_NAME}-${task_id}"
   if [[ ! -d "$TARGET_DIR" ]]; then
     echo "ERROR: Worktree '$TARGET_DIR' does not exist." >&2
     exit 1
@@ -150,11 +153,13 @@ merge)
     echo "ERROR: Missing TASK_ID. Example: ./scripts/task-worktree.sh merge CORE-001" >&2
     exit 1
   fi
-  TARGET_DIR="../${REPO_NAME}-${task_id}"
+  TARGET_DIR="$(dirname "$REPO_ROOT")/${REPO_NAME}-${task_id}"
   BRANCH_NAME="task/${task_id}"
 
-  # 1. Verify executed from main checkout
-  if [[ ! -d ".git" ]]; then
+  # 1. Verify executed from main checkout (.git is a real directory only in the
+  #    primary checkout; worktrees carry a .git *file*). REV-007: check REPO_ROOT,
+  #    not the caller's cwd.
+  if [[ ! -d "$REPO_ROOT/.git" ]]; then
     echo "ERROR: Run merge command from the main repository checkout, not from inside a worktree." >&2
     exit 1
   fi
@@ -187,7 +192,7 @@ merge)
   # 5. Run handoff audit check
   echo "Running pre-merge audit..."
   # REV-004: abort the merge if the handoff audit fails (e.g. report validation)
-  if ! "$0" handoff "$task_id"; then
+  if ! bash "$REPO_ROOT/scripts/task-worktree.sh" handoff "$task_id"; then
     echo "ERROR: Pre-merge audit failed for $task_id; merge aborted." >&2
     exit 1
   fi
@@ -224,7 +229,7 @@ remove)
     echo "ERROR: Missing TASK_ID." >&2
     exit 1
   fi
-  TARGET_DIR="../${REPO_NAME}-${task_id}"
+  TARGET_DIR="$(dirname "$REPO_ROOT")/${REPO_NAME}-${task_id}"
   if [[ ! -d "$TARGET_DIR" ]]; then
     echo "ERROR: Worktree '$TARGET_DIR' does not exist." >&2
     exit 1

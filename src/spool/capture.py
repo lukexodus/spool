@@ -376,8 +376,16 @@ def generate_cards_markdown(
 
 
 def _sanitize_directive_value(v: object) -> str:
-    """REV-005: directive values must never inject newlines or comment terminators."""
-    return re.sub(r"[\r\n]+", " ", str(v)).replace("<!--", "").replace("-->", "")
+    """REV-005/007: directive values must never inject newlines or comment
+    terminators. Loop to a FIXED POINT — single-pass replace lets nested tokens
+    like `<!<!---- ... ---->>` re-form a live `<!-- ... -->` after removal."""
+    out = re.sub(r"[\r\n]+", " ", str(v))
+    for _ in range(10):
+        nxt = out.replace("<!--", "").replace("-->", "")
+        if nxt == out:
+            return out
+        out = nxt
+    return out
 
 
 def write_cards_output(
@@ -419,8 +427,14 @@ def write_cards_output(
 
     card_chunks = []
     for c in _sync_md.split_card_blocks(cards_md):
-        c = _gate_re.sub("", c)
-        c = _replaces_re.sub(_keep_replaces, c).strip()
+        # F6: loop to a fixed point — a single sub pass can leave re-formed
+        # directives behind nested tokens (e.g. `<!<!-- x -->-- status: approved -->`)
+        for _ in range(10):
+            nxt = _replaces_re.sub(_keep_replaces, _gate_re.sub("", c))
+            if nxt == c:
+                break
+            c = nxt
+        c = c.strip()
         if c:
             card_chunks.append(c)
 
