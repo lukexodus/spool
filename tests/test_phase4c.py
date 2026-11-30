@@ -228,8 +228,13 @@ class McpToolTests(unittest.TestCase):
         self.md.write_text(
             "---\ndeck: Tech::OS\nstatus: draft\n---\n\nQ: Only draft?\nA: y\n", encoding="utf-8"
         )
+        # REV-001 / D-13: bulk approve is refused without explicit confirm (constitution §1 gate)
         r3 = self._result(self._call("anki_approve_all_drafts", {"scan_roots": [str(self.scan)]}))
-        self.assertEqual(r3["approved"], 1)
+        self.assertEqual(r3["approved"], 0)
+        self.assertTrue(r3["refused"])
+        r3b = self._result(self._call("anki_approve_all_drafts",
+                                      {"scan_roots": [str(self.scan)], "confirm": True}))
+        self.assertEqual(r3b["approved"], 1)
 
     def test_leech_report_and_stats_and_doctor_tools(self) -> None:
         out = mcp_server.leech_report(min_lapses=4, limit=5, url="http://127.0.0.1:1", db_path=self.db)

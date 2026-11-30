@@ -260,7 +260,19 @@ def approve_draft(file: str, index: int, scan_roots: Optional[List[str]] = None)
     return res
 
 
-def approve_all_drafts(scan_roots: Optional[List[str]] = None) -> Dict[str, Any]:
+def approve_all_drafts(scan_roots: Optional[List[str]] = None,
+                       confirm: bool = False) -> Dict[str, Any]:
+    """Approve ALL drafts at once.
+
+    LEARNING-CONSTITUTION §1: human review before Anki sync is mandatory, so a
+    bulk approve is refused unless the caller explicitly passes confirm=True
+    (REV-001 / decision D-13). Prefer `spool-triage` for interactive review or
+    `anki_approve_draft` per card.
+    """
+    if not confirm:
+        return {"approved": 0, "refused": True,
+                "reason": "bulk approval requires confirm=True (LEARNING-CONSTITUTION §1 human gate); "
+                          "use spool-triage or approve drafts one by one"}
     out = list_drafts(scan_roots=scan_roots, limit=500)
     n = 0
     for d in out["drafts"]:
@@ -397,8 +409,9 @@ TOOLS = [
     },
     {
         "name": "anki_approve_all_drafts",
-        "description": "Approve every pending draft (status: draft -> approved). Explicit bulk approval — prefer reviewing via anki-triage first.",
-        "inputSchema": {"type": "object", "properties": {"scan_roots": {"type": "array", "items": {"type": "string"}}}},
+        "description": "Approve every pending draft (status: draft -> approved). REFUSED without confirm=true — LEARNING-CONSTITUTION §1 human review gate; prefer spool-triage or anki_approve_draft per card.",
+        "inputSchema": {"type": "object", "properties": {"scan_roots": {"type": "array", "items": {"type": "string"}},
+                                                        "confirm": {"type": "boolean", "description": "must be true to bulk-approve"}}},
     },
     {
         "name": "anki_delete_draft",
@@ -520,7 +533,7 @@ def handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 out = approve_draft(str(args["file"]), int(args["index"]),
                                     scan_roots=args.get("scan_roots"))
             elif name == "anki_approve_all_drafts":
-                out = approve_all_drafts(scan_roots=args.get("scan_roots"))
+                out = approve_all_drafts(scan_roots=args.get("scan_roots"), confirm=bool(args.get("confirm", False)))
             elif name == "anki_delete_draft":
                 out = delete_draft(str(args["file"]), int(args["index"]),
                                    scan_roots=args.get("scan_roots"))

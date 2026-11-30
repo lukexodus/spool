@@ -1,6 +1,6 @@
 # Spool User Guide — Daily Workflow & How It Works
 
-> *Everything you need to run spool day-to-day: the draft → triage → sync → review loop, all 15 commands, the machine interfaces (bar widget, MCP), and an explanation of the machinery underneath.*
+> *Everything you need to run spool day-to-day: the draft → triage → sync → review loop, all 25 commands, the machine interfaces (bar widget, MCP), and an explanation of the machinery underneath.*
 
 Companion docs: [Two-Way Sync Guide](TWO-WAY-SYNC-GUIDE.md) · [Stats & Doctor Guide](STATS-DOCTOR-GUIDE.md) · [Study Profiles Guide](STUDY-PROFILES-GUIDE.md) · [Summrize Guide](SUMMRIZE-GUIDE.md) · [Core Architecture](../specs/phase4-core-architecture.md) (`[D-04]`) · [Learning Constitution](../specs/LEARNING-CONSTITUTION.md)
 
@@ -43,7 +43,7 @@ read/understand (vault, PDF, loom weave)
   anki-stats / anki-doctor            verify retention & stack health
 ```
 
-Quick start in one command: **`anki-hub`** — a single fzf palette listing all 20 actions (drafting, triage, sync, pull, stats, doctor, profiles, scraping).
+Quick start in one command: **`anki-hub`** — a single fzf palette listing all 31 actions (drafting, triage, sync, pull, stats, doctor, profiles, scraping).
 
 ### Step by step
 
@@ -60,7 +60,7 @@ Quick start in one command: **`anki-hub`** — a single fzf palette listing all 
 
 Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift), `anki-deck-merge` (tier consolidation plan), `anki-bridge` (cross-domain synthesis cards), `anki-shadow` (speaking drills).
 
-## 3. Command reference (all 15)
+## 3. Command reference (all 25)
 
 | Command | One-liner | Writes? |
 | :--- | :--- | :--- |
@@ -176,7 +176,7 @@ spool-tui --print --screen leeches       # headless frame, for scripts/logs
 
 **Web UI** — tabs `1..7` / click: **Overview** (KPIs: due, new, cards, drafts, leeches, doctor fail, lint err/warn; top-12 retention vs tier target; doctor; forecast), **Decks**, **Forecast** (7-day workload), **Leeches**, **Drafts**, **Doctor**, **Lint**. The page polls `/api/data` every 10 s (plus `?days=N`), shows a source/scheduler badge (`ankiconnect`/`sqlite-ro`, `fsrs`), and each section degrades independently with an error chip when Anki is closed. Routes: `/` (static UI from `src/spool/web/`), `/api/data`, `/api/health`, `/favicon.ico`. Serving is path-traversal-guarded; if `web/` is missing the server falls back to a tiny inline page that still serves the JSON API.
 
-**TUI** — keys `1`–`7` switch views, `Tab` cycles, `r` refresh, `q` quit; `--print [--screen VIEW]` renders one frame without a TTY (used by tests and scripts). Views mirror the web tabs.
+**TUI** — keys `1`–`7` switch views, `Tab` cycles, `r` refresh, `j`/`k` or ↑/↓ scroll, `q` quit; `--print [--screen VIEW]` renders one frame without a TTY (used by tests and scripts). Views mirror the web tabs.
 
 **Constitution pointers in the UI** (pinned by tests): drafts render as *“approve via spool-triage · sync via spool-sync-md”* (human approval gate, LEARNING-CONSTITUTION §1), and the leeches views carry the Law 5 framing — *leech = card-design/comprehension bug, not learner failure — diagnose & repair via `spool-leech-doctor`*.
 
@@ -200,5 +200,5 @@ spool-tui --print --screen leeches       # headless frame, for scripts/logs
 ## 6. Testing
 
 ```bash
-python3 -m unittest discover -s tests -v    # 32 tests, hermetic (mock servers + fixture DBs)
+python3 -m unittest discover -s tests -v    # 81 tests, hermetic (mock servers + fixture DBs)
 ```

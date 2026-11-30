@@ -37,8 +37,6 @@ spool-image-occlusion = "spool.image_occlusion:main"
 spool-due = "spool.due:main"  # NOTE: no anki-due alias — would clobber legacy ~/.local/bin/anki-due
 spool-dashboard = "spool.dashboard:main"
 spool-tui = "spool.tui:main"
-anki-dashboard = "spool.dashboard:main"
-anki-tui = "spool.tui:main"
 
 # Backward-compatible anki-* aliases (Hyprland / Neovim / Omarchy bar)
 anki-sync-md = "spool.sync_md:main"
@@ -63,6 +61,8 @@ anki-review = "spool.review:main"
 anki-yomitan = "spool.yomitan:main"
 anki-loom-hook = "spool.loom_hook:main"
 anki-image-occlusion = "spool.image_occlusion:main"
+anki-dashboard = "spool.dashboard:main"
+anki-tui = "spool.tui:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/spool"]

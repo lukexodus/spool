@@ -117,23 +117,32 @@ class DashDataTests(unittest.TestCase):
         self.assertIn("Law 5", leeches)
         self.assertIn("spool-leech-doctor", leeches)
         drafts = "\n".join(tui.render_view("drafts", d, 110))
-        self.assertIn("anki-triage", drafts)
+        self.assertIn("spool-triage", drafts)
 
     def test_tui_print_headless(self) -> None:
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = tui.main(["--print", "--screen", "overview"])
-        # uses real default paths; just assert it renders without crashing
+            rc = tui.main(["--print", "--screen", "overview"], paths=self.paths)  # REV-001: hermetic fixture
         self.assertEqual(rc, 0)
         self.assertIn("spool-tui", buf.getvalue())
 
 
 class DashboardServerTests(unittest.TestCase):
     def setUp(self) -> None:
+        import dataclasses
         self.tmp = Path(tempfile.mkdtemp(prefix="spool_dash_http_test_"))
         self.db = self.tmp / "collection.anki2"
         build_db(self.db)
-        self.server = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(30))
+        scan = self.tmp / "scan"
+        scan.mkdir()
+        (scan / "a.cards.md").write_text("---\ndeck: Tech::OS\nstatus: approved\n---\n\nQ: x?\nA: y\n", encoding="utf-8")
+        self.paths = dataclasses.replace(default_paths(), scan_roots=[scan],
+                                         flashcards_root=scan, collection_db=self.db)
+        # REV-001: hermetic handler — fixture paths + dead-end gateway, no real Anki/vault reads
+        self.server = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(
+            30, paths=self.paths,
+            gateway_factory=lambda: AnkiGateway(paths=self.paths, base_url="http://127.0.0.1:1",
+                                                live_timeout=0.2)))
         self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -152,11 +161,25 @@ class DashboardServerTests(unittest.TestCase):
         self.assertIn("/api/data", js)
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/health", timeout=5) as r:
             self.assertEqual(json.loads(r.read().decode())["ok"], True)
-        # /api/data uses default paths (real machine) — assert structure only
-        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/data", timeout=60) as r:
+        # /api/data now served from the fixture (hermetic); assert structure + fixture values
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/data", timeout=10) as r:
+            self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+            self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
             d = json.loads(r.read().decode())
         for key in ("source", "nudge", "stats", "doctor", "lint", "drafts", "tiers"):
             self.assertIn(key, d)
+        self.assertEqual(d["source"], "sqlite-ro")
+        self.assertEqual(d["stats"]["total_cards"], 3)
+        # REV-001: ?days= query is honored / clamped / falls back, never 500
+        for q in ("?days=1", "?days=99999", "?days=abc"):
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/data{q}", timeout=10) as r:
+                self.assertEqual(r.status, 200, q)
+        # REV-001: exact route matching — /api/datafoo is a static 404, not the API
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/datafoo", timeout=5)
+            self.fail("expected 404")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 404)
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{self.port}/nope", timeout=5)
             self.fail("expected 404")
@@ -207,7 +230,8 @@ class WebAssetTests(unittest.TestCase):
         import http.client
         for raw in ("/../pyproject.toml", "/%2e%2e/pyproject.toml",
                     "/assets/..%2f..%2fspool%2fdashboard.py", "/../../etc/passwd",
-                    "/assets/brand/../../../pyproject.toml"):
+                    "/assets/brand/../../../pyproject.toml", "/index.html%00",
+                    "/%00", "/assets/brand/%00logo.svg"):
             c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
             c.request("GET", raw)
             r = c.getresponse()
@@ -227,24 +251,33 @@ class WebAssetTests(unittest.TestCase):
                 continue  # prose docs (brand-notes.md) may mention http://; not loaded by the page
             text = f.read_text(encoding="utf-8", errors="replace")
             if f.suffix == ".svg":
-                # xmlns namespace is required and local; no external references allowed
-                self.assertNotRegex(text, r'(?:xlink:)?href\s*=\s*"https?://', str(f))
-                self.assertNotIn("<script", text, str(f))
+                # xmlns namespace is required and local; strip it, then forbid ANY remote ref
+                scan = text.replace('xmlns="http://www.w3.org/2000/svg"', "").replace("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", "")
+                self.assertNotRegex(scan, r'(?i)https?://', str(f))
+                self.assertNotRegex(scan, r'(?i)(?:xlink:)?href\s*=\s*["\']?//', str(f))  # protocol-relative
+                self.assertNotRegex(scan, r'(?i)<script', str(f))
+                self.assertNotRegex(scan, r'(?i)\son\w+\s*=', str(f))       # inline event handlers
+                self.assertNotRegex(scan, r'(?i)<image\b', str(f))
+                self.assertNotRegex(scan, r'(?i)url\(\s*["\']?https?', str(f))
             else:
-                self.assertNotRegex(text, r'https?://', str(f))
-                self.assertNotIn("//cdn", text, str(f))
-                self.assertNotRegex(text, r'<script[^>]+src\s*=\s*"https?://', str(f))
+                self.assertNotRegex(text, r'(?i)https?://', str(f))
+                self.assertNotRegex(text, r'["\']//', str(f))
+                self.assertNotRegex(text, r'(?i)<script[^>]+src\s*=\s*["\']?https?', str(f))
 
     def test_glyph_contract_and_payload_keys(self) -> None:
         web = dashboard.WEB_DIR
         appjs = (web / "app.js").read_text(encoding="utf-8")
         glyphs = (web / "assets" / "brand" / "glyphs.svg").read_text(encoding="utf-8")
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(glyphs)  # REV-001: real XML parse, not substring matching
+        symbols = {s.get("id"): s for s in root.iter("{http://www.w3.org/2000/svg}symbol")}
         for icon in ("i-overview", "i-decks", "i-forecast", "i-leeches",
                      "i-drafts", "i-doctor", "i-lint",
-                     "i-pass", "i-warn", "i-fail", "i-info", "i-skip"):
-            self.assertIn(f'id="{icon}"', glyphs, icon)
-            if icon.startswith("i-") and icon not in ("i-pass", "i-warn", "i-fail", "i-info", "i-skip"):
-                self.assertIn(icon, appjs, icon)
+                     "i-pass", "i-warn", "i-fail", "i-info", "i-skip", "i-dot"):
+            self.assertIn(icon, symbols, icon)
+            self.assertEqual(symbols[icon].get("viewBox"), "0 0 24 24", icon)
+            if icon.startswith("i-") and icon not in ("i-pass", "i-warn", "i-fail", "i-info", "i-skip", "i-dot"):
+                self.assertIn(icon, appjs, icon)  # tab icons must be referenced; status/dot glyphs are contract-only
         # drift alarm: payload keys the frontend renders must stay referenced
         for key in ("deck_retention_total", "retention_alerts", "unsynced_approved",
                     "again_rate", "est_minutes", "note_id", "check_id", "severity"):
@@ -253,6 +286,38 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("spool-leech-doctor", appjs)
         self.assertIn("Law 5", appjs)
         self.assertIn("spool-triage", appjs)
+
+    def test_symlink_escape_and_fallback(self) -> None:
+        """REV-001: symlink inside web/ must 404; missing index.html -> FALLBACK_HTML."""
+        import http.client
+        tmp = Path(tempfile.mkdtemp(prefix="spool_web_guard_"))
+        (tmp / "index.html").write_text("<title>spool dashboard</title>ok", encoding="utf-8")
+        try:
+            (tmp / "evil.svg").symlink_to("/etc/hostname")
+        except OSError:
+            self.skipTest("symlinks unsupported")
+        old_dir = dashboard.WEB_DIR
+        try:
+            dashboard.WEB_DIR = tmp
+            server = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(30))
+            port = server.server_address[1]
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request("GET", "/evil.svg")
+                r = c.getresponse(); r.read(); c.close()
+                self.assertEqual(r.status, 404)  # symlink escape blocked
+                # fallback: remove index.html -> FALLBACK_HTML (still references /api/data)
+                (tmp / "index.html").unlink()
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r2:
+                    body = r2.read().decode()
+                self.assertIn("/api/data", body)
+                self.assertIn("assets missing", body)
+            finally:
+                server.shutdown(); server.server_close()
+        finally:
+            dashboard.WEB_DIR = old_dir
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_brand_files_present(self) -> None:
         brand = dashboard.WEB_DIR / "assets" / "brand"

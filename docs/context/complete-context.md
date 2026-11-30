@@ -65,7 +65,7 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
 | `mcp_server.py` | `spool-mcp` | `anki-memory` MCP stdio server (query + draft to inbox) |
 | `hub.py` | `spool-hub` | fzf command palette over all tools |
 
-- **`tests/`**: hermetic unittest suite (32 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
+- **`tests/`**: hermetic unittest suite (81 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
 - **`docs/`**: context, tasks, decisions, reports, guides, specs.
 - **`scripts/`**: `apc-bundle.sh`, `task-worktree.sh`, `validate-report.py`, `install-bin.sh` (symlink entrypoints into `~/.local/bin`).
 
@@ -141,13 +141,14 @@ This project is coordinated by Luke relaying work between two distinct entities:
 
 ## 6. Open Items & Active Risks
 
-- **Phase 4 in progress** (`docs/tasks/status.md`): 4a analytics (FUT-006 stats,
-  FUT-009 doctor) and 4b hygiene (FUT-007 pull, FUT-012 deck-merge, FUT-015
-  conflicts) are `done` on branches `task/FUT-006` → `task/FUT-007` (stacked —
-  merge in that order). Next: 4c drafting friction (FUT-014 MCP write tools,
-  FUT-005 vault context, FUT-008 card linter), then 4d/4e (FUT-003 leech sweep,
-  FUT-010 bar nudges, FUT-011 review TUI, FUT-001 loom hooks, FUT-002 image
-  occlusion, FUT-004 polyglot audio).
+- **Phase 4+ done and merged on master** (`docs/tasks/status.md`): analytics
+  (FUT-006/009), two-way pull + conflicts (FUT-007/015), deck-merge (FUT-012),
+  MCP write tools (FUT-014), vault-context leech doctor (FUT-005), linter
+  (FUT-008), leech sweep (FUT-003), bar nudges (FUT-010), review TUI
+  (FUT-011), loom hook (FUT-001), image occlusion (FUT-002), plus the
+  dashboard pair: `spool-dashboard` (web, :8090) + `spool-tui` (curses) with
+  designer brand art (DASH-001…004). Open: FUT-004 polyglot audio models,
+  DASH-004 future asset packs.
 - **Deployment lag:** `~/.local/bin/anki-*` symlinks track the master checkout;
   new Phase 4 tools are not on PATH until the branches merge and
   `scripts/install-bin.sh` runs. `pip install -e .` is PEP 668-blocked on this

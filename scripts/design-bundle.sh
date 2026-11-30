@@ -51,6 +51,12 @@ SPEC="$REPO_ROOT/docs/specs/brand-assets-roadmap.md"
 [[ -f "$SPEC" ]] && cp "$SPEC" "$STAGE/prompt/FUTURE-ASSETS-SPEC.md"
 cp "$WEB/index.html" "$WEB/app.js" "$WEB/styles.css" "$STAGE/spool-web/"
 cp "$BRAND"/*.svg "$STAGE/spool-web/assets/brand/"
+cp "$BRAND"/brand-notes.md "$STAGE/spool-web/assets/brand/" 2>/dev/null || true
+# REV-001: future icon packs (assets/icons/, e.g. tools.svg) ship too, if present
+if [[ -d "$WEB/assets/icons" ]]; then
+  mkdir -p "$STAGE/spool-web/assets/icons"
+  cp "$WEB"/assets/icons/* "$STAGE/spool-web/assets/icons/" 2>/dev/null || true
+fi
 cp "$REPO_ROOT/src/spool/dashboard.py" "$STAGE/spool-code/"
 cp "$REPO_ROOT/src/spool/tui.py" "$STAGE/spool-code/"
 
@@ -93,7 +99,7 @@ Everything needed to design spool's dashboard brand assets.
 | :--- | :--- |
 | `prompt/DASH-002-WEB-ASSETS-PROMPT.md` | **The task.** Read this first; it is the authoritative spec. |
 | `prompt/FUTURE-ASSETS-SPEC.md` | Forward-looking inventory of icons/graphics for future features (Pack A–F) — use when the task is not the shipped brand |
-| `spool-web/` | The live dashboard frontend. `assets/brand/*.svg` are **placeholders you replace** — same file names, same glyph ids. |
+| `spool-web/` | The live dashboard frontend. `assets/brand/` holds the shipped brand art (frozen contract); `assets/icons/` is where future packs (e.g. `tools.svg` `t-*` glyphs) go. |
 | `spool-code/dashboard.py` | How the files are served (static from `src/spool/web/`, `/favicon.ico` → `favicon-dark.svg`). |
 | `spool-code/tui.py` | spool's curses TUI — same `◈` header mark; glyphs must feel consistent with it. |
 | `loom-reference/brand/` | loom's brand SVGs (mark / wordmark / app icon, dark+light). spool is loom's cousin: borrow the *structure*, not the hue. |
@@ -115,19 +121,22 @@ Return each as complete SVG source. The operator drops them in place and runs
 EOF
 
 # --- preview page (generated from the real brand dir) -----------------------
-python3 - "$BRAND" "$STAGE/reference/brand-preview.html" <<'PY'
+python3 - "$STAGE/spool-web/assets" "$STAGE/reference/brand-preview.html" <<'PY'
 import re
 import sys
 from pathlib import Path
 
-brand, out = Path(sys.argv[1]), Path(sys.argv[2])
-glyphs = (brand / "glyphs.svg").read_text(encoding="utf-8")
-ids = re.findall(r'<symbol id="(i-[a-z]+)"', glyphs)
+assets, out = Path(sys.argv[1]), Path(sys.argv[2])
+sprites = sorted(assets.rglob("*.svg"))
+# REV-001: any sprite (brand i-*, future icons t-*), hyphenated ids included
+by_file = {f: re.findall(r'<symbol id="([a-z]+-[a-z0-9-]+)"', f.read_text(encoding="utf-8"))
+           for f in sprites if "<symbol" in f.read_text(encoding="utf-8")}
 
 def glyph_row() -> str:
     cells = "".join(
-        f'<figure><svg class="gi"><use href="../spool-web/assets/brand/glyphs.svg#{g}"/></svg>'
-        f"<figcaption>{g}</figcaption></figure>" for g in ids)
+        f'<figure><svg class="gi"><use href="../spool-web/assets/{f.relative_to(assets)}#{g}"/></svg>'
+        f"<figcaption>{g}</figcaption></figure>"
+        for f, ids in by_file.items() for g in ids)
     return f'<div class="row">{cells}</div>'
 
 html = f"""<!doctype html><meta charset="utf-8"><title>spool brand preview</title>
@@ -165,7 +174,7 @@ img.logo{{height:22px}} img.fav{{width:32px;height:32px}} img.icon{{width:96px;h
 </section>
 """
 out.write_text(html, encoding="utf-8")
-print(f"preview: {len(ids)} glyphs")
+print(f"preview: {sum(len(v) for v in by_file.values())} glyphs in {len(by_file)} sprites")
 PY
 
 # --- manifest ---------------------------------------------------------------

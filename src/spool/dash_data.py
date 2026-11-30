@@ -37,8 +37,8 @@ def collect_drafts(paths: Paths, limit: int = 20) -> Dict[str, Any]:
     for f in files:
         try:
             meta, body = sync_md.parse_frontmatter(f.read_text(encoding="utf-8"))
-        except OSError:
-            continue
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue  # REV-001: unreadable/invalid file degrades to skip, not section failure
         for i, raw in enumerate(sync_md.split_card_blocks(body)):
             card = sync_md.parse_card_block(raw, i, meta)
             if card.status == "draft":

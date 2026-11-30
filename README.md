@@ -1,6 +1,6 @@
 # Polymath & Polyglot Agentic Anki Blueprint (Arch Linux + Omarchy Quattro)
 
-> **Start here for day-to-day usage:** [docs/guide/USER-GUIDE.md](file:///home/lukexodus/projects/spool/docs/guide/USER-GUIDE.md) — the daily loop (capture → triage → sync → pull → stats), all 15 commands, and how it works under the hood.
+> **Start here for day-to-day usage:** [docs/guide/USER-GUIDE.md](file:///home/lukexodus/projects/spool/docs/guide/USER-GUIDE.md) — the daily loop (capture → triage → sync → pull → stats), all 25 commands, and how it works under the hood.
 
 > *Understand first in Markdown, PDF, or EPUB. Let Loom Shuttle synthesize draft `.cards.md` files at zero API cost. Approve only what you want to remember, then sync bidirectionally into Anki.*
 

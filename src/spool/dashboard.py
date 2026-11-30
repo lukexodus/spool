@@ -8,6 +8,12 @@ styles.css, assets/brand/*) plus a JSON API (`/api/data`) backed by
 dash_data.collect_dashboard (nudge + stats + doctor + lint + drafts).
 The page polls /api/data every 10s. If `web/` is missing (e.g. a wheel built
 without assets) a tiny inline fallback still exposes the JSON API.
+
+Hardening (REV-001): query-string `?days=` is honored per request (clamped),
+`/api/*` routes match exactly, path resolution is guarded against null bytes /
+symlink escapes / IO races, API responses are `Cache-Control: no-store`, all
+responses carry `X-Content-Type-Options: nosniff`, and /api/data payloads are
+TTL-cached (5s) so 10s polls don't re-scan the vault every request.
 """
 
 from __future__ import annotations
@@ -22,14 +28,18 @@ if _SRC_ROOT not in _sys.path:
 import argparse
 import json
 import sys
+import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, Optional
-from urllib.parse import unquote, urlsplit
+from typing import Any, Callable, Dict, Optional
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from spool.core.paths import default_paths
+from spool.core.paths import Paths, default_paths
 from spool.dash_data import build_gateway, collect_dashboard
 
 DEFAULT_PORT = 8090
+MAX_DAYS = 3650
+CACHE_TTL = 5.0  # seconds; the page polls every 10s
 
 WEB_DIR = _Path(__file__).resolve().parent / "web"
 
@@ -54,7 +64,34 @@ FALLBACK_HTML = """<!doctype html><meta charset="utf-8"><title>spool dashboard</
 </body>"""
 
 
-def make_handler(days: int):
+class PayloadCache:
+    """Tiny thread-safe TTL cache for /api/data payloads."""
+
+    def __init__(self, ttl: float = CACHE_TTL) -> None:
+        self.ttl = ttl
+        self._lock = threading.Lock()
+        self._key: Optional[tuple] = None
+        self._ts = 0.0
+        self._value: Any = None
+
+    def get(self, key: tuple, factory: Callable[[], Any]) -> Any:
+        with self._lock:
+            if self._key == key and (time.monotonic() - self._ts) < self.ttl and self._value is not None:
+                return self._value
+            value = factory()
+            self._key, self._ts, self._value = key, time.monotonic(), value
+            return value
+
+
+def make_handler(days: int, paths: Optional[Paths] = None,
+                 gateway_factory: Optional[Callable[[], Any]] = None,
+                 cache: Optional[PayloadCache] = None):
+    """Build the request handler. `paths`/`gateway_factory` are injectable so
+    tests can serve /api/data hermetically from fixture DBs (REV-001)."""
+    paths = paths or default_paths()
+    gateway_factory = gateway_factory or build_gateway
+    cache = cache or PayloadCache()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args) -> None:
             return
@@ -64,6 +101,8 @@ def make_handler(days: int):
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
 
@@ -72,33 +111,48 @@ def make_handler(days: int):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store" if no_store else "max-age=300")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
 
         def _serve_web(self, rel: str) -> None:
             """Serve a file from WEB_DIR with path-traversal guard; 404 otherwise."""
-            rel = unquote(rel).lstrip("/")
-            if rel == "index.html" and not WEB_DIR.is_dir():
-                self._file(FALLBACK_HTML.encode("utf-8"), MIME[".html"], no_store=True)
-                return
-            candidate = (WEB_DIR / rel).resolve()
-            if not candidate.is_relative_to(WEB_DIR.resolve()) or not candidate.is_file():
+            try:
+                rel = unquote(rel).lstrip("/")
+                if rel == "index.html" and not (WEB_DIR / "index.html").is_file():
+                    self._file(FALLBACK_HTML.encode("utf-8"), MIME[".html"], no_store=True)
+                    return
+                candidate = (WEB_DIR / rel).resolve()
+                if not candidate.is_relative_to(WEB_DIR.resolve()) or not candidate.is_file():
+                    self._json({"error": "not found"}, 404)
+                    return
+                body = candidate.read_bytes()
+            except (ValueError, OSError):
+                # null bytes (%00), symlink escapes, IO races -> never leak, just 404
                 self._json({"error": "not found"}, 404)
                 return
             ctype = MIME.get(candidate.suffix.lower(), "application/octet-stream")
-            self._file(candidate.read_bytes(), ctype, no_store=candidate.suffix.lower() == ".html")
+            self._file(body, ctype, no_store=candidate.suffix.lower() == ".html")
 
         def do_GET(self) -> None:
-            path = urlsplit(self.path).path
+            split = urlsplit(self.path)
+            path = split.path
             if path in ("/", "/index.html"):
                 self._serve_web("index.html")
             elif path == "/favicon.ico":
                 self._serve_web("assets/brand/favicon-dark.svg")
-            elif path.startswith("/api/health"):
+            elif path == "/api/health":
                 self._json({"ok": True})
-            elif path.startswith("/api/data"):
-                gw = build_gateway()
-                self._json(collect_dashboard(gw, default_paths(), days=days))
+            elif path == "/api/data":
+                q_days = parse_qs(split.query).get("days")
+                req_days = days
+                if q_days:
+                    try:
+                        req_days = max(1, min(MAX_DAYS, int(q_days[0])))
+                    except (ValueError, IndexError):
+                        req_days = days
+                self._json(cache.get(("data", req_days), lambda: collect_dashboard(
+                    gateway_factory(), paths, days=req_days)))
             else:
                 self._serve_web(path)
 
@@ -112,13 +166,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
-    p.add_argument("--days", type=int, default=30, help="revlog window for stats (default 30)")
+    p.add_argument("--days", type=int, default=30, help="default revlog window for stats (default 30; /api/data?days=N overrides per request)")
     p.add_argument("--once", action="store_true", help="serve one request then exit (testing)")
     return p
 
 
 def main(argv: Optional[list] = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"spool-dashboard: WARNING binding non-loopback {args.host} — the dashboard has no auth", flush=True)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(args.days))
     print(f"spool-dashboard on http://{args.host}:{args.port} (Ctrl-C to stop)", flush=True)
     try:

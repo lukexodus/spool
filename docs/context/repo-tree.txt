@@ -1,6 +1,4 @@
 .
-├── artifacts
-│   └── files.zip
 ├── bin
 │   ├── anki-add-card.sh
 │   ├── anki-due.sh
@@ -32,7 +30,9 @@
 │   │   ├── DASH-002-claude-brand-graphics.md
 │   │   ├── DASH-002-vibe-asset-prompt.md
 │   │   ├── DASH-003-vibe-web-asset-pipeline.md
+│   │   ├── DASH-004-vibe-future-assets-spec.md
 │   │   ├── DOCS-001-vibe-user-guide-context-refresh.md
+│   │   ├── DOCS-002-vibe-dashboard-tui-usage-docs.md
 │   │   ├── FUT-002-vibe-image-occlusion.md
 │   │   ├── FUT-003-vibe-phase4d-nudges-sweep.md
 │   │   ├── FUT-006-vibe-stats-doctor-core.md
@@ -65,7 +65,9 @@
 │   ├── DASH-002-claude-brand-graphics.patch
 │   ├── DASH-002-vibe-asset-prompt.patch
 │   ├── DASH-003-vibe-web-asset-pipeline.patch
+│   ├── DASH-004-vibe-future-assets-spec.patch
 │   ├── DOCS-001-vibe-user-guide-context-refresh.patch
+│   ├── DOCS-002-vibe-dashboard-tui-usage-docs.patch
 │   ├── FUT-002-vibe-image-occlusion.patch
 │   ├── FUT-003-vibe-phase4d-nudges-sweep.patch
 │   ├── FUT-006-vibe-stats-doctor-core.patch

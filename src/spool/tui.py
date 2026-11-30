@@ -67,14 +67,20 @@ def render_overview(d: Dict[str, Any], width: int) -> List[str]:
     return lines
 
 
-def render_deck_rows(rows: List[Dict[str, Any]], width: int) -> List[str]:
-    out = [f"  {'DECK':<44} {'TIER':<10} {'TGT':>6} {'REV':>5} {'RET':>6}  bar  {'AGAIN':>6} {'DUE':>4}"]
+def render_deck_rows(rows: List[Dict[str, Any]], width: int, total: Optional[int] = None) -> List[str]:
+    deck_w = max(20, min(44, width - 70))  # REV-001: adapt to terminal width
+    note = f"  (showing {len(rows)} of {total})" if total is not None and total > len(rows) else ""
+    out = [note, f"  {'DECK':<{deck_w}} {'TIER':<10} {'TGT':>6} {'REV':>5} {'RET':>6}  {'bar':<20} {'AGAIN':>6} {'DUE':>4}"] if note else [
+        f"  {'DECK':<{deck_w}} {'TIER':<10} {'TGT':>6} {'REV':>5} {'RET':>6}  {'bar':<20} {'AGAIN':>6} {'DUE':>4}"]
     for r in rows:
         bar = "#" * int(round((r.get("retention") or 0) * 20))
+        rev = r.get("reviews", 0)
+        ret = _pct(r.get("retention")) if rev else "-"      # REV-001: no reviews -> "-"
+        again = _pct(r.get("again_rate")) if rev else "-"
         out.append(
-            f"  {r['deck'][:44]:<44} {str(r.get('tier') or ''):<10} "
-            f"{_pct(r.get('target_retention')):>6} {r.get('reviews', 0):>5} "
-            f"{_pct(r.get('retention')):>6}  {bar:<20} {_pct(r.get('again_rate')):>6} {r.get('due_now', 0):>4}"
+            f"  {r['deck'][:deck_w]:<{deck_w}} {str(r.get('tier') or ''):<10} "
+            f"{_pct(r.get('target_retention')):>6} {rev:>5} "
+            f"{ret:>6}  {bar:<20} {again:>6} {r.get('due_now', 0):>4}"
         )
     return out
 
@@ -109,7 +115,7 @@ def render_draft_rows(dr: Dict[str, Any], width: int) -> List[str]:
            f"  {'FILE':<30} {'#':>3} {'DECK':<24} PREVIEW"]
     for x in dr.get("top") or []:
         out.append(f"  {Path(x['file']).name[:30]:<30} {x['index'] + 1:>3} {str(x.get('deck', ''))[:24]:<24} {str(x.get('preview', ''))[:60]}")
-    out.append("  (approve: anki-triage · sync: anki-sync-md)")
+    out.append("  (approve: spool-triage · sync: spool-sync-md — human approval gate)")
     return out
 
 
@@ -136,7 +142,8 @@ def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
     if view == "overview":
         body = render_overview(d, width)
     elif view == "decks":
-        body = render_deck_rows(d.get("stats", {}).get("deck_retention") or [], width)
+        st = d.get("stats") or {}
+        body = render_deck_rows(st.get("deck_retention") or [], width, total=st.get("deck_retention_total"))
     elif view == "forecast":
         body = render_forecast_rows(d.get("stats", {}).get("forecast") or [], width)
     elif view == "leeches":
@@ -150,6 +157,11 @@ def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
         body = render_lint_rows(d.get("lint") or {}, width)
     else:
         body = ["unknown view"]
+    # REV-001: surface per-section degradation (dash_data emits {"error": ...})
+    for name in ("nudge", "stats", "doctor", "lint", "drafts"):
+        sec = d.get(name)
+        if isinstance(sec, dict) and sec.get("error"):
+            body = [f"  ! {name}: {sec['error']}"] + body
     return header + body
 
 
@@ -166,10 +178,11 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: Optional[List[str]] = None, paths: Optional[Any] = None) -> int:
     args = build_parser().parse_args(argv)
-    gw = build_gateway()
-    data = collect_dashboard(gw, default_paths(), days=args.days)
+    paths = paths or default_paths()  # REV-001: injectable for hermetic tests
+    gw = build_gateway(paths)
+    data = collect_dashboard(gw, paths, days=args.days)
     if args.print:
         width = 110
         for line in render_view(args.screen, data, width):
@@ -183,16 +196,21 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     def run(stdscr):
         import curses as c
-        c.curs_set(0)
-        state = {"idx": view_idx, "data": data}
         def refresh():
-            gw2 = build_gateway()
-            state["data"] = collect_dashboard(gw2, default_paths(), days=args.days)
+            gw2 = build_gateway(paths)
+            state["data"] = collect_dashboard(gw2, paths, days=args.days)
+            state["off"] = 0
+        state = {"idx": view_idx, "data": data, "off": 0}
+        try:
+            c.curs_set(0)  # REV-001: not all terminals support cursor visibility
+        except Exception:
+            pass
         while True:
             stdscr.erase()
             h, w = stdscr.getmaxyx()
             lines = render_view(VIEWS[state["idx"]], state["data"], w)
-            for i, line in enumerate(lines[: h - 1]):
+            vis = lines[state["off"]: max(state["off"], h - 1 + state["off"])]  # REV-001: scroll window
+            for i, line in enumerate(vis[: h - 1]):
                 try:
                     stdscr.addnstr(i, 0, line, w - 1)
                 except Exception:
@@ -204,13 +222,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             elif ch == ord("r"):
                 refresh()
             elif ch == ord("\t") or ch == c.KEY_RIGHT:
-                state["idx"] = (state["idx"] + 1) % len(VIEWS)
+                state["idx"] = (state["idx"] + 1) % len(VIEWS); state["off"] = 0
             elif ch == c.KEY_LEFT:
-                state["idx"] = (state["idx"] - 1) % len(VIEWS)
+                state["idx"] = (state["idx"] - 1) % len(VIEWS); state["off"] = 0
+            elif ch in (c.KEY_DOWN, ord("j")):
+                state["off"] = min(max(0, len(lines) - (h - 1)), state["off"] + 1)
+            elif ch in (c.KEY_UP, ord("k")):
+                state["off"] = max(0, state["off"] - 1)
             elif ord("1") <= ch <= ord("9"):
                 i = ch - ord("1")
                 if i < len(VIEWS):
-                    state["idx"] = i
+                    state["idx"] = i; state["off"] = 0
 
     curses.wrapper(run)
     return 0
