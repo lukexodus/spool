@@ -337,6 +337,49 @@ class WebAssetTests(unittest.TestCase):
             server.shutdown(); server.server_close()
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_loom_shell_structure(self) -> None:
+        """FUT-018: loom-family shell — rail, top bar, page head, cards,
+        segmented controls, theme persistence, deep-linked views."""
+        web = dashboard.WEB_DIR
+        html = (web / "index.html").read_text(encoding="utf-8")
+        css = (web / "styles.css").read_text(encoding="utf-8")
+        js = (web / "app.js").read_text(encoding="utf-8")
+        for fid in ("topbar", "rail", "pagehead", "view", "err"):
+            self.assertIn(f'id="{fid}"', html, fid)
+        self.assertIn("read-only", html)          # constitution: no write affordances
+        self.assertIn("prefers-color-scheme", css)
+        for cls in ("#rail", ".seg", ".card", ".kpi", ".ladder", ".wafer", "--r-lg"):
+            self.assertIn(cls, css, cls)
+        self.assertIn("@media (max-width:900px)", css)   # rail collapses on narrow screens
+        for fn in ("setTab", "renderRail", "tierLadder", "wafer", "sparkline"):
+            self.assertIn(fn, js, fn)
+        self.assertIn("location.hash", js)        # /#decks deep links
+        self.assertIn("localStorage", js)         # theme choice persists
+        # width discipline: the main grid track must be allowed to shrink below its
+        # content (minmax(0,1fr)), long free-text columns must wrap, and the poll loop
+        # must abort superseded requests instead of surfacing a raw TypeError.
+        self.assertIn("grid-template-columns:72px minmax(0,1fr)", css)
+        for cls in ("td.preview", "td.detail", "td.msg", "min-width:0"):
+            self.assertIn(cls, css, cls)
+        self.assertIn("AbortController", js)
+        self.assertIn("connection lost", js)
+        self.assertNotIn('"fetch failed: "', js)   # never surface a raw fetch TypeError
+        # first paint must never be an empty page: a view-shaped skeleton renders
+        # before /api/data answers, marked busy for AT, and its shimmer respects
+        # reduced-motion preferences.
+        self.assertIn("renderSkeleton", js)
+        self.assertIn("aria-busy", js)
+        # theme-aware lockup: the OS preference alone is not enough — the in-page
+        # auto/dark/light toggle must swap the artwork too, or the light-ink logo
+        # lands on the cream canvas and disappears (operator report, round 4).
+        self.assertIn("logo-light.svg", html)
+        self.assertIn("logo-dark.svg", html)
+        self.assertIn('html[data-theme="light"] #topbar .logo-light', css)
+        self.assertIn('html[data-theme="dark"] #topbar .logo-dark', css)
+        self.assertNotIn("<picture><source", html)
+        self.assertIn("@keyframes sk-shimmer", css)
+        self.assertIn("prefers-reduced-motion", css)
+
     def test_brand_files_present(self) -> None:
         brand = dashboard.WEB_DIR / "assets" / "brand"
         for name in ("logo-dark.svg", "logo-light.svg", "favicon-dark.svg",

@@ -9,7 +9,34 @@
 <meta property="og:image" content="/assets/brand/og-image.svg">
 <link rel="stylesheet" href="/styles.css">
 </head><body>
-<header><picture><source srcset="/assets/brand/logo-light.svg" media="(prefers-color-scheme: light)"><img class="logo" src="/assets/brand/logo-dark.svg" alt="spool"></picture><span id="src" class="src"></span><span id="ts" class="src"></span></header>
-<nav id="tabs"></nav><main id="view"></main><div id="err"></div>
+<header id="topbar">
+  <span class="logo-set"><img class="logo logo-dark" src="/assets/brand/logo-dark.svg" alt="spool"><img class="logo logo-light" src="/assets/brand/logo-light.svg" alt="spool"></span>
+  <span id="src" class="src-pill"><i class="dot"></i><span id="src-label">connecting…</span></span>
+  <span class="grow"></span>
+  <div id="days" class="seg" role="group" aria-label="revlog window">
+    <button data-days="7" title="last 7 days">7d</button>
+    <button data-days="30" title="last 30 days">30d</button>
+    <button data-days="90" title="last 90 days">90d</button>
+  </div>
+  <button id="refresh" class="iconbtn" title="refresh (r)" aria-label="refresh">↻</button>
+  <button id="theme" class="iconbtn" title="theme: auto / dark / light" aria-label="theme">◐</button>
+  <span id="fresh" class="chip ghost" title="data timestamp">connecting…</span>
+</header>
+
+<aside id="rail" aria-label="views"></aside>
+
+<main>
+  <div id="pagehead" class="pagehead">
+    <div class="ph-l">
+      <span id="ph-icon" class="ph-icon"></span>
+      <div><h1 id="ph-title">Overview</h1><p id="ph-sub" class="sub"></p></div>
+    </div>
+    <div class="ph-r"><span class="chip ghost" title="this dashboard never writes">read-only</span></div>
+  </div>
+  <div id="degraded"></div>
+  <div id="view"></div>
+</main>
+
+<div id="err" role="alert"></div>
 <script type="module" src="/app.js"></script>
 </body></html>
