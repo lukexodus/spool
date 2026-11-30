@@ -113,6 +113,11 @@ class DashDataTests(unittest.TestCase):
         self.assertIn("RET", decks)
         leeches = "\n".join(tui.render_view("leeches", d, 110))
         self.assertIn("101", leeches)
+        # LEARNING-CONSTITUTION alignment: leech framed as design bug + triage path; drafts gated behind human approval
+        self.assertIn("Law 5", leeches)
+        self.assertIn("spool-leech-doctor", leeches)
+        drafts = "\n".join(tui.render_view("drafts", d, 110))
+        self.assertIn("anki-triage", drafts)
 
     def test_tui_print_headless(self) -> None:
         buf = io.StringIO()
@@ -141,7 +146,10 @@ class DashboardServerTests(unittest.TestCase):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/", timeout=5) as r:
             html = r.read().decode()
         self.assertIn("spool dashboard", html)
-        self.assertIn("/api/data", html)
+        self.assertIn("/app.js", html)  # assets are external files now, not inline
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/app.js", timeout=5) as r:
+            js = r.read().decode()
+        self.assertIn("/api/data", js)
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/health", timeout=5) as r:
             self.assertEqual(json.loads(r.read().decode())["ok"], True)
         # /api/data uses default paths (real machine) — assert structure only
@@ -154,6 +162,103 @@ class DashboardServerTests(unittest.TestCase):
             self.fail("expected 404")
         except urllib.error.HTTPError as e:
             self.assertEqual(e.code, 404)
+
+
+class WebAssetTests(unittest.TestCase):
+    """DASH-003: static web/ serving, traversal guard, asset hygiene, packaging."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(30))
+        cls.port = cls.server.server_address[1]
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def _get(self, path: str):
+        return urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=5)
+
+    def test_static_assets_served(self) -> None:
+        with self._get("/") as r:
+            html = r.read().decode()
+            self.assertEqual(r.status, 200)
+            self.assertIn("text/html", r.headers["Content-Type"])
+        self.assertIn("/styles.css", html)
+        self.assertIn("/assets/brand/logo-dark.svg", html)
+        self.assertIn("/assets/brand/favicon-light.svg", html)
+        with self._get("/styles.css") as r:
+            self.assertIn("text/css", r.headers["Content-Type"])
+            self.assertIn("--accent", r.read().decode())
+        with self._get("/app.js") as r:
+            self.assertIn("text/javascript", r.headers["Content-Type"])
+        with self._get("/assets/brand/logo-dark.svg") as r:
+            self.assertIn("image/svg+xml", r.headers["Content-Type"])
+        with self._get("/favicon.ico") as r:
+            self.assertIn("image/svg+xml", r.headers["Content-Type"])
+        with self._get("/assets/brand/glyphs.svg") as r:
+            self.assertIn("i-overview", r.read().decode())
+        with self._get("/assets/brand/icon-light.svg") as r:
+            self.assertIn("image/svg+xml", r.headers["Content-Type"])
+
+    def test_path_traversal_blocked(self) -> None:
+        import http.client
+        for raw in ("/../pyproject.toml", "/%2e%2e/pyproject.toml",
+                    "/assets/..%2f..%2fspool%2fdashboard.py", "/../../etc/passwd",
+                    "/assets/brand/../../../pyproject.toml"):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+            c.request("GET", raw)
+            r = c.getresponse()
+            body = r.read().decode(errors="replace")
+            c.close()
+            self.assertEqual(r.status, 404, raw)
+            self.assertNotIn("build-system", body)
+            self.assertNotIn("root:", body)
+
+    def test_no_remote_urls_in_assets(self) -> None:
+        web = dashboard.WEB_DIR
+        self.assertTrue(web.is_dir(), "web/ assets must ship next to dashboard.py")
+        for f in web.rglob("*"):
+            if not f.is_file():
+                continue
+            text = f.read_text(encoding="utf-8", errors="replace")
+            if f.suffix == ".svg":
+                # xmlns namespace is required and local; no external references allowed
+                self.assertNotRegex(text, r'(?:xlink:)?href\s*=\s*"https?://', str(f))
+                self.assertNotIn("<script", text, str(f))
+            else:
+                self.assertNotRegex(text, r'https?://', str(f))
+                self.assertNotIn("//cdn", text, str(f))
+                self.assertNotRegex(text, r'<script[^>]+src\s*=\s*"https?://', str(f))
+
+    def test_glyph_contract_and_payload_keys(self) -> None:
+        web = dashboard.WEB_DIR
+        appjs = (web / "app.js").read_text(encoding="utf-8")
+        glyphs = (web / "assets" / "brand" / "glyphs.svg").read_text(encoding="utf-8")
+        for icon in ("i-overview", "i-decks", "i-forecast", "i-leeches",
+                     "i-drafts", "i-doctor", "i-lint",
+                     "i-pass", "i-warn", "i-fail", "i-info", "i-skip"):
+            self.assertIn(f'id="{icon}"', glyphs, icon)
+            if icon.startswith("i-") and icon not in ("i-pass", "i-warn", "i-fail", "i-info", "i-skip"):
+                self.assertIn(icon, appjs, icon)
+        # drift alarm: payload keys the frontend renders must stay referenced
+        for key in ("deck_retention_total", "retention_alerts", "unsynced_approved",
+                    "again_rate", "est_minutes", "note_id", "check_id", "severity"):
+            self.assertIn(key, appjs, key)
+        # LEARNING-CONSTITUTION alignment pinned in the UI copy (read-only, human-gated)
+        self.assertIn("spool-leech-doctor", appjs)
+        self.assertIn("Law 5", appjs)
+        self.assertIn("spool-triage", appjs)
+
+    def test_brand_files_present(self) -> None:
+        brand = dashboard.WEB_DIR / "assets" / "brand"
+        for name in ("logo-dark.svg", "logo-light.svg", "favicon-dark.svg",
+                     "favicon-light.svg", "icon-dark.svg", "icon-light.svg", "glyphs.svg"):
+            self.assertTrue((brand / name).is_file(), name)
+        for name in ("index.html", "app.js", "styles.css"):
+            self.assertTrue((dashboard.WEB_DIR / name).is_file(), name)
 
 
 if __name__ == "__main__":

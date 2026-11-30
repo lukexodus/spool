@@ -86,6 +86,19 @@
 │       │   ├── paths.py
 │       │   ├── sqlite_ro.py
 │       │   └── tiers.py
+│       ├── web
+│       │   ├── assets
+│       │   │   └── brand
+│       │   │       ├── favicon-dark.svg
+│       │   │       ├── favicon-light.svg
+│       │   │       ├── glyphs.svg
+│       │   │       ├── icon-dark.svg
+│       │   │       ├── icon-light.svg
+│       │   │       ├── logo-dark.svg
+│       │   │       └── logo-light.svg
+│       │   ├── app.js
+│       │   ├── index.html
+│       │   └── styles.css
 │       ├── apkg_export.py
 │       ├── bridge.py
 │       ├── capture.py

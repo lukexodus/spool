@@ -83,7 +83,7 @@ Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift)
 | `spool-loom-hook` | hook a `loom weave` topic dir (or `--watch` a root) into `spool-loom-batch` (FUT-001) | md (drafts) |
 | `spool-image-occlusion` | diagram image → Image Occlusion draft block (OCR auto-masks / `--manual`); `--to-anki` pushes gated, `--preview` HTML overlay (FUT-002) | md (drafts) / Anki with `--to-anki` |
 | `spool-due` | due count on `spool.core` (`--json`); canonical successor of legacy `anki-due` (widget now prefers `spool-nudge`) | read-only |
-| `spool-dashboard` | web dashboard at `http://127.0.0.1:8090` — KPIs, retention vs tier targets, forecast, leeches, drafts, doctor, lint (auto-refresh, `/api/data`) | read-only |
+| `spool-dashboard` | web dashboard at `http://127.0.0.1:8090` — static UI from `src/spool/web/` (logo/favicon/glyphs in `web/assets/brand/`), data via `/api/data`: KPIs, retention vs tier targets, forecast, leeches, drafts, doctor, lint, auto-refresh every 10 s | read-only |
 | `spool-tui` | the same dashboard as a curses TUI (1–7 views, `r` refresh, `q` quit; `--print` headless frame) | read-only |
 | `spool-bridge` | cross-domain synthesis cards | md (drafts) |
 | `spool-shadow` | speaking/shadowing drill (Kokoro + whisper) | audio files |

@@ -63,6 +63,16 @@ PROFILE_DEV=(
   src/spool/dash_data.py
   src/spool/dashboard.py
   src/spool/tui.py
+  src/spool/web/index.html
+  src/spool/web/app.js
+  src/spool/web/styles.css
+  src/spool/web/assets/brand/logo-dark.svg
+  src/spool/web/assets/brand/logo-light.svg
+  src/spool/web/assets/brand/favicon-dark.svg
+  src/spool/web/assets/brand/favicon-light.svg
+  src/spool/web/assets/brand/icon-dark.svg
+  src/spool/web/assets/brand/icon-light.svg
+  src/spool/web/assets/brand/glyphs.svg
   docs/specs/phase4-core-architecture.md
   config/study-profiles.json
   config/deck-assignments.json

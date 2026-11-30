@@ -99,6 +99,8 @@ def render_leech_rows(leeches: List[Dict[str, Any]], alerts: List[Dict[str, Any]
     out += ["", "retention alerts:"]
     for a in alerts:
         out.append(f"  {str(a.get('deck', ''))[:44]:<44} ret={_pct(a.get('retention'))} target={_pct(a.get('target'))} ({a.get('reviews')} reviews)")
+    out += ["", "  leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5)",
+            "  diagnose & repair — split / re-cue / contrast card / dual-coding / delete: spool-leech-doctor"]
     return out
 
 

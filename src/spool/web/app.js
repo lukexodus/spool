@@ -1,0 +1,31 @@
+const TABS=[["overview","Overview","i-overview"],["decks","Decks","i-decks"],["forecast","Forecast","i-forecast"],["leeches","Leeches","i-leeches"],["drafts","Drafts","i-drafts"],["doctor","Doctor","i-doctor"],["lint","Lint","i-lint"]];
+let data=null,tab="overview";
+const $=id=>document.getElementById(id);
+function esc(s){return String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+function pct(x){return x==null?"-":(x*100).toFixed(1)+"%"}
+function glyph(id){return `<svg class="gi" aria-hidden="true"><use href="/assets/brand/glyphs.svg#${id}"/></svg>`}
+function renderTabs(){const n=$("tabs");n.innerHTML="";for(const[id,label,icon]of TABS){const b=document.createElement("button");b.innerHTML=glyph(icon)+esc(label);b.className=id===tab?"on":"";b.onclick=()=>{tab=id;renderTabs();render()};n.appendChild(b)}}
+function kpi(k,v){return `<div class="kpi"><div class="v">${v}</div><div class="k">${k}</div></div>`}
+function render(){
+ if(!data)return;const v=$("view");const d=data;
+ $("src").textContent=`source: ${d.source} · scheduler: ${d.scheduler}`;
+ $("ts").textContent=new Date(d.generated_at*1000).toLocaleTimeString();
+ if(tab==="overview"){
+  const n=d.nudge||{},s=d.stats||{},dr=d.drafts||{},dc=(d.doctor&&d.doctor.counts)||{},li=(d.lint&&d.lint.counts)||{};
+  v.innerHTML=`<div class="kpis">`+kpi("due now",n.due??"-")+kpi("new",s.new_now??"-")+kpi("cards",s.total_cards??"-")+kpi("drafts",dr.drafts??0)+kpi("leeches",(n.leeches||[]).length)+kpi("doctor fail",dc.fail??0)+kpi("lint err/warn",(li.error??0)+"/"+(li.warn??0))+`</div>`
+   +`<h2>retention vs tier target (top decks by reviews)</h2>`+deckTable((s.deck_retention||[]).slice(0,12))
+   +`<h2>doctor</h2>`+doctorTable(d.doctor)
+   +`<h2>forecast</h2>`+forecastTable(s.forecast||[]);
+ }else if(tab==="decks"){v.innerHTML=`<h2>all decks (${d.stats.deck_retention_total??"?"})</h2>`+deckTable(d.stats.deck_retention||[])}
+ else if(tab==="forecast"){v.innerHTML=`<h2>workload forecast</h2>`+forecastTable(d.stats.forecast||[])}
+ else if(tab==="leeches"){const l=(d.nudge&&d.nudge.leeches)||[];v.innerHTML=`<h2>leech hotspots (${l.length})</h2><table><tr><th>note</th><th>deck</th><th class="num">lapses</th><th>preview</th></tr>`+l.map(x=>`<tr><td class="num">${x.note_id}</td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td>${esc(x.preview)}</td></tr>`).join("")+`</table><p class="muted">leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5) — diagnose &amp; repair (split · re-cue · contrast card · dual-coding · delete) via spool-leech-doctor</p><h2>retention alerts</h2>`+alertsTable(d.nudge.retention_alerts||[])}
+ else if(tab==="drafts"){const dr=d.drafts||{};v.innerHTML=`<h2>draft backlog: ${dr.drafts??0} drafts · ${dr.unsynced_approved??0} approved-unsynced · ${dr.files??0} files</h2><table><tr><th>file</th><th>#</th><th>deck</th><th>preview</th></tr>`+(dr.top||[]).map(x=>`<tr><td>${esc(x.file.split("/").pop())}</td><td>${x.index+1}</td><td>${esc(x.deck)}</td><td>${esc(x.preview)}</td></tr>`).join("")+`</table><p class="muted">approve via spool-triage · sync via spool-sync-md</p>`}
+ else if(tab==="doctor"){v.innerHTML=`<h2>health checks</h2>`+doctorTable(d.doctor)}
+ else if(tab==="lint"){const li=d.lint||{};v.innerHTML=`<h2>lint: ${li.counts.error??0} errors · ${li.counts.warn??0} warns over ${li.cards??0} cards</h2><table><tr><th>sev</th><th>rule</th><th>file</th><th>#</th><th>message</th></tr>`+(li.top||[]).map(x=>`<tr><td class="${x.severity}">${x.severity.toUpperCase()}</td><td>${x.rule}</td><td>${esc((x.file||"").split("/").pop())}</td><td>${x.index+1}</td><td>${esc(x.message)}</td></tr>`).join("")+`</table>`}
+}
+function deckTable(rows){return `<table><tr><th>deck</th><th>tier</th><th class="num">target</th><th class="num">reviews</th><th class="num">retention</th><th></th><th class="num">again</th><th class="num">due</th></tr>`+rows.map(r=>{const diff=r.target_retention!=null&&r.reviews>=20?r.retention-r.target_retention:null;const cls=diff==null?"":diff<-0.05?"fail":diff>0.02?"ok":"";return `<tr><td>${esc(r.deck)}</td><td class="muted">${esc(r.tier??"")}</td><td class="num">${r.target_retention!=null?pct(r.target_retention):"-"}</td><td class="num">${r.reviews}</td><td class="num ${cls}">${r.reviews?pct(r.retention):"-"}</td><td><div class="bar"><i style="width:${r.reviews?Math.round(r.retention*100):0}%"></i></div></td><td class="num">${r.reviews?pct(r.again_rate):"-"}</td><td class="num">${r.due_now}</td></tr>`}).join("")+`</table>`}
+function forecastTable(fc){return `<table><tr><th>day</th><th class="num">reviews</th><th class="num">new</th><th class="num">est min</th><th></th></tr>`+fc.map(f=>{const mx=Math.max(...fc.map(x=>x.due_reviews+x.due_new),1);return `<tr><td>${f.day_offset===0?"today":"+"+f.day_offset+"d"}</td><td class="num">${f.due_reviews}</td><td class="num">${f.due_new}</td><td class="num">${Math.round(f.est_minutes)}</td><td><div class="bar"><i style="width:${Math.round((f.due_reviews+f.due_new)/mx*100)}%"></i></div></td></tr>`}).join("")+`</table>`}
+function alertsTable(al){if(!al.length)return `<p class="muted">none — good</p>`;return `<table><tr><th>deck</th><th class="num">retention</th><th class="num">target</th><th class="num">reviews</th></tr>`+al.map(a=>`<tr><td>${esc(a.deck)}</td><td class="num fail">${pct(a.retention)}</td><td class="num">${pct(a.target)}</td><td class="num">${a.reviews}</td></tr>`).join("")+`</table>`}
+function doctorTable(doc){if(!doc||!doc.results)return `<p class="muted">unavailable</p>`;const c=doc.counts||{};return `<p class="muted">PASS ${c.pass??0} · WARN ${c.warn??0} · FAIL ${c.fail??0} · SKIP ${c.skip??0}</p><table><tr><th>status</th><th>check</th><th>detail</th></tr>`+doc.results.map(r=>`<tr><td class="${r.status}">${glyph("i-"+r.status)}${r.status.toUpperCase()}</td><td>${esc(r.check_id)}</td><td>${esc(r.detail)}</td></tr>`).join("")+`</table>`}
+async function poll(){try{const r=await fetch("/api/data?days="+(new URLSearchParams(location.search).get("days")||30));data=await r.json();$("err").style.display="none";render()}catch(e){$("err").style.display="block";$("err").textContent="fetch failed: "+e}setTimeout(poll,10000)}
+renderTabs();poll();
