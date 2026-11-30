@@ -138,7 +138,7 @@ def approve_all(paths: List[str], yes: bool = False) -> int:
     return total
 
 
-def run_interactive(paths: List[str]) -> int:
+def run_interactive(paths: List[str], yes: bool = False) -> int:
     if not shutil.which("fzf"):
         print("Error: 'fzf' is required for interactive triage.", file=sys.stderr)
         return 1
@@ -188,8 +188,11 @@ def run_interactive(paths: List[str]) -> int:
 
             key = lines[0].strip()
             if key == "ctrl-y":
-                approve_all(paths, yes=args.yes)
-                touched_files.update(f for f, _, _, _, _ in drafts)
+                # F1: `args` is not defined in run_interactive — take the flag as a
+                # parameter; only mark files touched when the bulk approve did work
+                approved = approve_all(paths, yes=yes)
+                if approved > 0:
+                    touched_files.update(f for f, _, _, _, _ in drafts)
                 continue
             if key == "ctrl-s":
                 targets = sorted(str(p) for p in touched_files) if touched_files else paths
@@ -267,7 +270,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"{fpath} | #{cidx + 1} | {deck} | {preview}")
         print(f"Total draft cards: {len(drafts)}")
         return 0
-    return run_interactive(args.paths)
+    return run_interactive(args.paths, yes=args.yes)
 
 
 if __name__ == "__main__":

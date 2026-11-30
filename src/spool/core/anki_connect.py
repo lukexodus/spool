@@ -123,9 +123,13 @@ class AnkiConnectV1Client:
                 )
             time.sleep(0.05)
 
-    def ping(self) -> Optional[int]:
-        """Return AnkiConnect version if live, else None."""
+    def ping(self) -> Optional[dict]:
+        """REV-007 (F11): probe the /api/v1 RPC surface. `version` is a legacy
+        v6-only action (not a v1 method — the v1 adapter dispatches dotted
+        names, e.g. `collection.get` -> `collection_get`); calling it always
+        failed. Return the collection summary if live, else None."""
         try:
-            return int(self.call("version"))
-        except AnkiAccessError:
+            result = self.call("collection.get")
+            return result if isinstance(result, dict) else None
+        except (AnkiAccessError, TypeError, ValueError):
             return None

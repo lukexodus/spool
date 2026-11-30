@@ -158,7 +158,7 @@ Extra: Leaves kernel source untouched; powers Cilium, bpftrace, and Falco.
 
 ## 7. Loom Shuttle (`weave` / `shuttle`) & Vault Integration
 
-`anki-capture` defaults to **Loom Shuttle** (`cl-shuttle` -> `cg-shuttle` -> `ds-shuttle` from `~/projects/loom`), using your existing 42-profile Chromium web-interface pool at **zero API cost**. If one provider hits rate limits/timeouts/session expiry (exit codes `10`, `11`, `12`, `15`), it fails over automatically to the next shuttle provider, then local `ollama`, then raw offline draft.
+`anki-capture` defaults to **Loom Shuttle** (`cl-shuttle` -> `cg-shuttle` -> `ds-shuttle` from `~/projects/loom`), using your existing 42-profile Chromium web-interface pool at **zero API cost**. If one provider hits rate limits/timeouts/session expiry (exit codes `10`, `11`, `12`, `15`), it fails over automatically to the next shuttle provider, then a raw offline draft. Local `ollama` is never in the auto chain — request it explicitly with `--backend ollama`.
 
 ### Draft Cards from a Loom `weave` Chapter or Vault Note
 ```bash

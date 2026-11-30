@@ -348,6 +348,8 @@ class SummrizeTests(unittest.TestCase):
 
                 # Run 3 (--rebuild-only --apkg): zero HTTP hits
                 hits.clear()
+                # REV-007 (F10): default status is draft — --include-drafts is
+                # required or the .apkg is silently 0-note. Assert notes exist.
                 apkg_out = self.tmp / "all.apkg"
                 rc3 = summrize.main(
                     [
@@ -358,11 +360,15 @@ class SummrizeTests(unittest.TestCase):
                         "--rebuild-only",
                         "--apkg",
                         str(apkg_out),
+                        "--include-drafts",
                     ]
                 )
                 self.assertEqual(rc3, 0)
                 self.assertEqual(hits, [])
                 self.assertTrue(apkg_out.is_file())
+                with zipfile.ZipFile(apkg_out) as zf:
+                    col = zf.read("collection.anki2")
+                self.assertGreater(col.count(b"\x1f"), 0)  # non-empty field data
         finally:
             server.shutdown()
             server.server_close()

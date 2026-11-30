@@ -166,7 +166,8 @@ def fields_to_body(model: str, fields: Dict[str, str]) -> str:
     if m == "basic":
         front = anki_html_to_md(fields.get("Front", ""))
         back = anki_html_to_md(fields.get("Back", ""))
-        return _escape_block_separators(f"Q:\n{front}\nA:\n{back}" if back else f"Q:\n{front}")
+        # F5: always emit the A: line — a missing A: makes sync_md.extract_fields raise
+        return _escape_block_separators(f"Q:\n{front}\nA:\n{back}")
     if m == "cloze":
         text = anki_html_to_md(fields.get("Text", ""))
         extra = anki_html_to_md(fields.get("Extra", ""))
@@ -188,8 +189,13 @@ def derive_md_hash(card: sync_md.CardBlock, file_path: Path) -> Tuple[str, str, 
     src_info = sync_md.resolve_obsidian_source(card.source, file_path)
     if src_info is not None:
         sync_md.append_obsidian_backlink(model, fields, src_info[0], src_info[1])
-    h = sync_md.compute_card_hash(card.deck, model, fields, card.tags, card.audio,
-                                  status=card.status)  # REV-006: keep in sync with sync_md
+    # F5: mirror sync_md's effective tags — a draft with an anki-id was necessarily
+    # pushed via --push-drafts-suspended, which hashes tags + ["ai-draft"]
+    eff_tags = list(card.tags)
+    if card.status == "draft" and "ai-draft" not in eff_tags:
+        eff_tags.append("ai-draft")
+    h = sync_md.compute_card_hash(card.deck, model, fields, eff_tags, card.audio,
+                                  status=card.status)  # keep in sync with sync_md
     return model, fields, h
 
 
@@ -310,8 +316,11 @@ def classify_card(card: sync_md.CardBlock, file_path: Path, note: Optional[NoteV
         base.detail = f"hash error: {exc}"
         return base
     md_changed = card.anki_hash is not None and card.anki_hash != md_now
-    anki_now = sync_md.compute_card_hash(card.deck, note.model, note.fields, note.tags, None,
-                                          status=card.status)  # REV-006
+    eff_tags = list(note.tags)
+    if card.status == "draft" and "ai-draft" not in eff_tags:
+        eff_tags.append("ai-draft")
+    anki_now = sync_md.compute_card_hash(card.deck, note.model, note.fields, eff_tags, None,
+                                          status=card.status)  # REV-006/F5
     if card.anki_mod is not None:
         anki_changed = note.mod > card.anki_mod
     else:
@@ -372,9 +381,17 @@ def scan_files(files: List[Path], notes: Dict[int, NoteView]) -> Tuple[List[Card
 # ---------------------------------------------------------------------------
 
 def _sanitize_pulled(v: str) -> str:
-    """REV-006: values coming back from Anki must not inject directives/newlines."""
+    """REV-006/007: values coming back from Anki must not inject directives/newlines.
+    Loop to a FIXED POINT — nested tokens can re-form a live directive after one
+    removal pass (`<!<!---- status: approved ---->>`)."""
     import re as _re
-    return _re.sub(r"[\r\n]+", " ", str(v)).replace("<!--", "").replace("-->", "").strip()
+    out = _re.sub(r"[\r\n]+", " ", str(v))
+    for _ in range(10):
+        nxt = out.replace("<!--", "").replace("-->", "")
+        if nxt == out:
+            return out.strip()
+        out = nxt
+    return out.strip()
 
 
 def rebuild_block(raw_block: str, card: sync_md.CardBlock, note: NoteView,
@@ -492,7 +509,8 @@ def apply_pull(files: List[Path], parsed, states: List[CardState], notes: Dict[i
             # stamp the hash/mod of the pulled note so the next sync sees in_sync
             _card = sync_md.parse_card_block(block, 0, {"deck": _deck})
             _m, _f = sync_md.extract_fields(_card, inbox.parent if inbox.parent.exists() else Path("."), None, dry_run=True)
-            _h = sync_md.compute_card_hash(_deck, _m, _f, _card.tags, None, status="draft")
+            _new_tags = list(_card.tags) + (["ai-draft"] if "ai-draft" not in _card.tags else [])
+            _h = sync_md.compute_card_hash(_deck, _m, _f, _new_tags, None, status="draft")  # F5
             block = sync_md.upsert_directive(block, "anki-hash", _h)
             block = sync_md.upsert_directive(block, "anki-mod", str(int(note.mod)))
             blocks.append(block)

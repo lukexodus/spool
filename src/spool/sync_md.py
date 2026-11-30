@@ -936,172 +936,112 @@ def sync_file(
     md_dir = file_path.parent
     superseded_nids: set[int] = set()
 
-    try:
-        for idx, raw_block in enumerate(raw_blocks):
-            card = parse_card_block(raw_block, idx, meta)
-            effective_status = card.status
-            if auto_approve and effective_status == "draft":
-                effective_status = "approved"
+    # F4 (REV-007): the try/except moved INSIDE the loop — one bad block must
+    # not abort the remaining blocks; AnkiConnect (connectivity) errors are
+    # flushed and re-raised so main() still reports [FATAL] and exits 2.
+    def _flush() -> None:
+        """Write processed blocks (+ untouched remainder) iff the file changed."""
+        if file_modified and not dry_run:
+            if len(updated_blocks) < len(raw_blocks):
+                updated_blocks.extend(raw_blocks[len(updated_blocks):])
+            joined = "\n---\n".join(b.strip("\n") for b in updated_blocks)
+            new_content = f"{fm_prefix.rstrip()}\n\n{joined}\n" if fm_prefix else f"{joined}\n"
+            atomic_write_text(file_path, new_content)
 
-            if effective_status == "deleted":
-                updated_blocks.append(raw_block)
-                continue
+    for idx, raw_block in enumerate(raw_blocks):
+        try:
+                card = parse_card_block(raw_block, idx, meta)
+                effective_status = card.status
+                if auto_approve and effective_status == "draft":
+                    # audit#2: persist the approval — the note is pushed ACTIVE;
+                    # leaving `status: draft` on disk desyncs every later hash
+                    # (sync_md and pull both re-derive draft + ai-draft → false
+                    # md_changed). The block is rewritten below either way.
+                    raw_block = upsert_directive(raw_block, "status", "approved")
+                    card = parse_card_block(raw_block, idx, meta)
+                    effective_status = "approved"
 
-            if effective_status == "delete":
-                if card.anki_id is None:
-                    updated_blocks.append(mark_block_deleted(raw_block) if not dry_run else raw_block)
-                    if not dry_run:
-                        file_modified = True
-                    stats["deleted"] += 1
-                    continue
-                if dry_run:
-                    print(f"[DRY-RUN DELETE] {file_path.name} #{idx + 1} -> anki-id={card.anki_id}")
-                    stats["deleted"] += 1
+                if effective_status == "deleted":
                     updated_blocks.append(raw_block)
                     continue
-                assert client is not None
-                client.invoke("deleteNotes", notes=[card.anki_id])
-                updated_blocks.append(mark_block_deleted(raw_block))
-                file_modified = True
-                stats["deleted"] += 1
-                print(f"[DELETED] {file_path.name} #{idx + 1} -> anki-id={card.anki_id}")
-                continue
 
-            if effective_status == "draft" and not push_drafts_suspended:
-                stats["skipped_draft"] += 1
-                updated_blocks.append(raw_block)
-                continue
-
-            should_suspend = (effective_status == "suspend") or (
-                effective_status == "draft" and push_drafts_suspended
-            )
-            effective_tags = list(card.tags)
-            if effective_status == "draft" and push_drafts_suspended and "ai-draft" not in effective_tags:
-                effective_tags.append("ai-draft")
-
-            if delete_superseded and effective_status != "draft":
-                for m_rep in re.finditer(r"<!--\s*replaces-nid\s*:\s*(\d+)\s*-->", raw_block, re.IGNORECASE):
-                    superseded_nids.add(int(m_rep.group(1)))
-                for t in effective_tags:
-                    m_src = re.match(r"^source-nid-(\d+)$", t)
-                    if m_src:
-                        superseded_nids.add(int(m_src.group(1)))
-
-            try:
-                model_name, fields = extract_fields(card, md_dir, client, dry_run)
-            except ValueError as exc:
-                print(f"[ERROR] {file_path}: {exc}", file=sys.stderr)
-                stats["errors"] += 1
-                updated_blocks.append(raw_block)
-                continue
-
-            if not no_backlinks:
-                src_info = resolve_obsidian_source(card.source, file_path)
-                if src_info is not None:
-                    append_obsidian_backlink(model_name, fields, src_info[0], src_info[1])
-
-            card_hash = compute_card_hash(card.deck, model_name, fields, effective_tags, card.audio,
-                                          status=effective_status)  # REV-006
-
-            if card.anki_id is not None and card.anki_hash == card_hash and not force_update:
-                stats["unchanged"] += 1
-                updated_blocks.append(raw_block)
-                continue
-
-            if card.audio and not no_audio:
-                maybe_generate_kokoro_audio(card.audio, model_name, fields, client, dry_run)
-
-            if card.anki_id is None:
-                if dry_run:
-                    print(
-                        f"[DRY-RUN CREATE] {file_path.name} #{idx + 1} -> deck='{card.deck}' "
-                        f"model='{model_name}' tags={effective_tags}"
-                    )
-                    stats["created"] += 1
-                    updated_blocks.append(raw_block)
-                else:
-                    assert client is not None
-                    client.ensure_deck(card.deck, dry_run=False)
-                    try:
-                        note_id = client.invoke(
-                            "addNote",
-                            note={
-                                "deckName": card.deck,
-                                "modelName": model_name,
-                                "fields": fields,
-                                "options": {"allowDuplicate": False},
-                                "tags": effective_tags,
-                            },
-                        )
-                    except AnkiConnectError as exc:
-                        # REV-004: keep going; the file is still flushed below with prior anki-ids intact
-                        print(f"[ERROR] {file_path.name} #{idx + 1} addNote: {exc}", file=sys.stderr)
-                        stats["errors"] += 1
+                if effective_status == "delete":
+                    if card.anki_id is None:
+                        updated_blocks.append(mark_block_deleted(raw_block) if not dry_run else raw_block)
+                        if not dry_run:
+                            file_modified = True
+                        stats["deleted"] += 1
+                        continue
+                    if dry_run:
+                        print(f"[DRY-RUN DELETE] {file_path.name} #{idx + 1} -> anki-id={card.anki_id}")
+                        stats["deleted"] += 1
                         updated_blocks.append(raw_block)
                         continue
-                    if should_suspend:
-                        suspend_note_cards(client, int(note_id))
-                    new_block = upsert_directive(raw_block, "anki-hash", card_hash)
-                    new_block = upsert_directive(new_block, "anki-id", str(int(note_id)))
-                    mod_val = _note_mod(client, int(note_id))
-                    if mod_val is not None:
-                        new_block = upsert_directive(new_block, "anki-mod", str(mod_val))
-                    updated_blocks.append(new_block)
-                    file_modified = True
-                    stats["created"] += 1
-                    print(f"[CREATED] {file_path.name} #{idx + 1} -> anki-id={note_id} ({card.deck})")
-            else:
-                if dry_run:
-                    print(
-                        f"[DRY-RUN UPDATE] {file_path.name} #{idx + 1} -> anki-id={card.anki_id} "
-                        f"tags={effective_tags}"
-                    )
-                    stats["updated"] += 1
-                    updated_blocks.append(raw_block)
-                else:
                     assert client is not None
-                    try:
-                        info = client.invoke("notesInfo", notes=[card.anki_id])
-                        exists = bool(
-                            info and isinstance(info, list) and info[0] and info[0].get("noteId")
+                    client.invoke("deleteNotes", notes=[card.anki_id])
+                    updated_blocks.append(mark_block_deleted(raw_block))
+                    file_modified = True
+                    stats["deleted"] += 1
+                    print(f"[DELETED] {file_path.name} #{idx + 1} -> anki-id={card.anki_id}")
+                    continue
+
+                if effective_status == "draft" and not push_drafts_suspended:
+                    stats["skipped_draft"] += 1
+                    updated_blocks.append(raw_block)
+                    continue
+
+                should_suspend = (effective_status == "suspend") or (
+                    effective_status == "draft" and push_drafts_suspended
+                )
+                effective_tags = list(card.tags)
+                if effective_status == "draft" and push_drafts_suspended and "ai-draft" not in effective_tags:
+                    effective_tags.append("ai-draft")
+
+                if delete_superseded and effective_status != "draft":
+                    for m_rep in re.finditer(r"<!--\s*replaces-nid\s*:\s*(\d+)\s*-->", raw_block, re.IGNORECASE):
+                        superseded_nids.add(int(m_rep.group(1)))
+                    for t in effective_tags:
+                        m_src = re.match(r"^source-nid-(\d+)$", t)
+                        if m_src:
+                            superseded_nids.add(int(m_src.group(1)))
+
+                try:
+                    model_name, fields = extract_fields(card, md_dir, client, dry_run)
+                except ValueError as exc:
+                    print(f"[ERROR] {file_path}: {exc}", file=sys.stderr)
+                    stats["errors"] += 1
+                    updated_blocks.append(raw_block)
+                    continue
+
+                if not no_backlinks:
+                    src_info = resolve_obsidian_source(card.source, file_path)
+                    if src_info is not None:
+                        append_obsidian_backlink(model_name, fields, src_info[0], src_info[1])
+
+                card_hash = compute_card_hash(card.deck, model_name, fields, effective_tags, card.audio,
+                                              status=effective_status)  # REV-006
+
+                if card.anki_id is not None and card.anki_hash == card_hash and not force_update:
+                    stats["unchanged"] += 1
+                    updated_blocks.append(raw_block)
+                    continue
+
+                if card.audio and not no_audio:
+                    maybe_generate_kokoro_audio(card.audio, model_name, fields, client, dry_run)
+
+                if card.anki_id is None:
+                    if dry_run:
+                        print(
+                            f"[DRY-RUN CREATE] {file_path.name} #{idx + 1} -> deck='{card.deck}' "
+                            f"model='{model_name}' tags={effective_tags}"
                         )
-                        if not exists:
-                            raise AnkiConnectError(f"Note ID {card.anki_id} does not exist in Anki")
-                        client.invoke(
-                            "updateNoteFields",
-                            note={"id": card.anki_id, "fields": fields},
-                        )
-                        sync_note_tags(client, card.anki_id, effective_tags)
-                        # REV-004: honor <!-- deck: ... --> changes on existing notes
-                        _cids = client.invoke("findCards", query=f"nid:{card.anki_id}") or []
-                        if _cids:
-                            _cinfo = client.invoke("cardsInfo", cards=_cids) or []
-                            _cur_deck = _cinfo[0].get("deckName") if _cinfo else None
-                            if _cur_deck and _cur_deck != card.deck:
-                                client.ensure_deck(card.deck, dry_run=False)
-                                client.invoke("changeDeck", cards=_cids, deck=card.deck)
-                                print(f"[MOVED] {file_path.name} #{idx + 1}: {_cur_deck} -> {card.deck}")
-                        if should_suspend:
-                            suspend_note_cards(client, card.anki_id)
-                        else:
-                            # REV-006: a card previously pushed suspended must be
-                            # unsuspended once approved
-                            unsuspend_note_cards(client, card.anki_id)
-                        new_block = upsert_directive(raw_block, "anki-hash", card_hash)
-                        # REV-004: Anki bumps note.mod on update — stamp the POST-update value,
-                        # else the next spool-pull falsely flags anki_changed/conflict
-                        mod_val = _note_mod(client, card.anki_id)
-                        if mod_val is not None:
-                            new_block = upsert_directive(new_block, "anki-mod", str(int(mod_val)))
-                        if new_block != raw_block:
-                            file_modified = True
-                        updated_blocks.append(new_block)
-                        stats["updated"] += 1
-                        print(f"[UPDATED] {file_path.name} #{idx + 1} -> anki-id={card.anki_id}")
-                    except AnkiConnectError as exc:
-                        if recreate_missing and "does not exist" in str(exc):
-                            client.ensure_deck(card.deck, dry_run=False)
-                            new_id = client.invoke(
+                        stats["created"] += 1
+                        updated_blocks.append(raw_block)
+                    else:
+                        assert client is not None
+                        client.ensure_deck(card.deck, dry_run=False)
+                        try:
+                            note_id = client.invoke(
                                 "addNote",
                                 note={
                                     "deckName": card.deck,
@@ -1111,44 +1051,132 @@ def sync_file(
                                     "tags": effective_tags,
                                 },
                             )
-                            if should_suspend:
-                                suspend_note_cards(client, int(new_id))
-                            else:
-                                unsuspend_note_cards(client, int(new_id))
-                            new_block = upsert_directive(raw_block, "anki-hash", card_hash)
-                            new_block = upsert_directive(new_block, "anki-id", str(int(new_id)))
-                            mod_val = _note_mod(client, int(new_id))
-                            if mod_val is not None:
-                                new_block = upsert_directive(new_block, "anki-mod", str(mod_val))
-                            updated_blocks.append(new_block)
-                            file_modified = True
-                            stats["created"] += 1
-                            print(
-                                f"[RECREATED] {file_path.name} #{idx + 1} -> old={card.anki_id} new={new_id}"
-                            )
-                        else:
-                            print(
-                                f"[ERROR] {file_path.name} #{idx + 1} (anki-id={card.anki_id}): {exc}. "
-                                "Tip: pass --recreate-missing to re-add deleted notes.",
-                                file=sys.stderr,
-                            )
+                        except AnkiConnectError as exc:
+                            # REV-004: keep going; the file is still flushed below with prior anki-ids intact
+                            print(f"[ERROR] {file_path.name} #{idx + 1} addNote: {exc}", file=sys.stderr)
                             stats["errors"] += 1
                             updated_blocks.append(raw_block)
+                            continue
+                        # F4(c): stamp the created id and append IMMEDIATELY — a later
+                        # suspend/mod failure must not orphan the created note (the
+                        # outer handlers only append when the slot is still empty, so
+                        # this stamped block is what gets flushed to disk)
+                        new_block = upsert_directive(raw_block, "anki-id", str(int(note_id)))
+                        if len(updated_blocks) < idx + 1:
+                            updated_blocks.append(new_block)
+                        else:
+                            updated_blocks[idx] = new_block
+                        file_modified = True
+                        if should_suspend:
+                            suspend_note_cards(client, int(note_id))
+                        new_block = upsert_directive(new_block, "anki-hash", card_hash)
+                        mod_val = _note_mod(client, int(note_id))
+                        if mod_val is not None:
+                            new_block = upsert_directive(new_block, "anki-mod", str(mod_val))
+                        updated_blocks[idx] = new_block
+                        stats["created"] += 1
+                        print(f"[CREATED] {file_path.name} #{idx + 1} -> anki-id={note_id} ({card.deck})")
+                else:
+                    if dry_run:
+                        print(
+                            f"[DRY-RUN UPDATE] {file_path.name} #{idx + 1} -> anki-id={card.anki_id} "
+                            f"tags={effective_tags}"
+                        )
+                        stats["updated"] += 1
+                        updated_blocks.append(raw_block)
+                    else:
+                        assert client is not None
+                        try:
+                            info = client.invoke("notesInfo", notes=[card.anki_id])
+                            exists = bool(
+                                info and isinstance(info, list) and info[0] and info[0].get("noteId")
+                            )
+                            if not exists:
+                                raise AnkiConnectError(f"Note ID {card.anki_id} does not exist in Anki")
+                            client.invoke(
+                                "updateNoteFields",
+                                note={"id": card.anki_id, "fields": fields},
+                            )
+                            sync_note_tags(client, card.anki_id, effective_tags)
+                            # REV-004: honor <!-- deck: ... --> changes on existing notes
+                            _cids = client.invoke("findCards", query=f"nid:{card.anki_id}") or []
+                            if _cids:
+                                _cinfo = client.invoke("cardsInfo", cards=_cids) or []
+                                _cur_deck = _cinfo[0].get("deckName") if _cinfo else None
+                                if _cur_deck and _cur_deck != card.deck:
+                                    client.ensure_deck(card.deck, dry_run=False)
+                                    client.invoke("changeDeck", cards=_cids, deck=card.deck)
+                                    print(f"[MOVED] {file_path.name} #{idx + 1}: {_cur_deck} -> {card.deck}")
+                            if should_suspend:
+                                suspend_note_cards(client, card.anki_id)
+                            else:
+                                # REV-006: a card previously pushed suspended must be
+                                # unsuspended once approved
+                                unsuspend_note_cards(client, card.anki_id)
+                            new_block = upsert_directive(raw_block, "anki-hash", card_hash)
+                            # REV-004: Anki bumps note.mod on update — stamp the POST-update value,
+                            # else the next spool-pull falsely flags anki_changed/conflict
+                            mod_val = _note_mod(client, card.anki_id)
+                            if mod_val is not None:
+                                new_block = upsert_directive(new_block, "anki-mod", str(int(mod_val)))
+                            if new_block != raw_block:
+                                file_modified = True
+                            updated_blocks.append(new_block)
+                            stats["updated"] += 1
+                            print(f"[UPDATED] {file_path.name} #{idx + 1} -> anki-id={card.anki_id}")
+                        except AnkiConnectError as exc:
+                            if recreate_missing and "does not exist" in str(exc):
+                                client.ensure_deck(card.deck, dry_run=False)
+                                new_id = client.invoke(
+                                    "addNote",
+                                    note={
+                                        "deckName": card.deck,
+                                        "modelName": model_name,
+                                        "fields": fields,
+                                        "options": {"allowDuplicate": False},
+                                        "tags": effective_tags,
+                                    },
+                                )
+                                if should_suspend:
+                                    suspend_note_cards(client, int(new_id))
+                                else:
+                                    unsuspend_note_cards(client, int(new_id))
+                                new_block = upsert_directive(raw_block, "anki-hash", card_hash)
+                                new_block = upsert_directive(new_block, "anki-id", str(int(new_id)))
+                                mod_val = _note_mod(client, int(new_id))
+                                if mod_val is not None:
+                                    new_block = upsert_directive(new_block, "anki-mod", str(mod_val))
+                                updated_blocks.append(new_block)
+                                file_modified = True
+                                stats["created"] += 1
+                                print(
+                                    f"[RECREATED] {file_path.name} #{idx + 1} -> old={card.anki_id} new={new_id}"
+                                )
+                            else:
+                                print(
+                                    f"[ERROR] {file_path.name} #{idx + 1} (anki-id={card.anki_id}): {exc}. "
+                                    "Tip: pass --recreate-missing to re-add deleted notes.",
+                                    file=sys.stderr,
+                                )
+                                stats["errors"] += 1
+                                updated_blocks.append(raw_block)
 
-    except Exception as exc:  # REV-006: one bad block must not abort the file
-        print(f"[ERROR] {file_path.name} block: {type(exc).__name__}: {exc}", file=sys.stderr)
-        stats["errors"] += 1
-        if len(updated_blocks) < idx + 1:  # N3: never double-append the failing block
-            updated_blocks.append(raw_block)
-    finally:
-        # REV-006: flush processed blocks even on a mid-file crash — created
-        # anki-ids must never be lost; pad with the untouched remainder
-        if file_modified and not dry_run:
-            if len(updated_blocks) < len(raw_blocks):
-                updated_blocks.extend(raw_blocks[len(updated_blocks):])
-            joined = "\n---\n".join(b.strip("\n") for b in updated_blocks)
-            new_content = f"{fm_prefix.rstrip()}\n\n{joined}\n" if fm_prefix else f"{joined}\n"
-            atomic_write_text(file_path, new_content)
+        except AnkiConnectError as exc:
+            # F4: flush what we have (created anki-ids survive), then
+            # re-raise so main()'s [FATAL] exit-2 still works
+            if len(updated_blocks) < idx + 1:
+                updated_blocks.append(raw_block)
+            stats["errors"] += 1
+            _flush()
+            raise
+        except Exception as exc:  # REV-006/007: isolate one bad block
+            print(f"[ERROR] {file_path.name} block: {type(exc).__name__}: {exc}", file=sys.stderr)
+            stats["errors"] += 1
+            if len(updated_blocks) < idx + 1:  # N3: never double-append
+                updated_blocks.append(raw_block)
+
+    _flush()  # normal path (the AnkiConnectError branch flushes itself, then raises)
+
 
 
     if delete_superseded and superseded_nids:

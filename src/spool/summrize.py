@@ -368,7 +368,12 @@ def _generate_llm_cards_for_snippet(
         r"<!--\s*(status|anki-id|anki-hash|anki-mod|replaces-nid|deck|tags|model|source|audio|occlusions|external-id)\s*:.*?-->",
         re.IGNORECASE | re.DOTALL,
     )
-    generated_md = _gate.sub("", generated_md)
+    # F6: loop to a fixed point (single-pass sub misses nested directives)
+    for _ in range(10):
+        nxt = _gate.sub("", generated_md)
+        if nxt == generated_md:
+            break
+        generated_md = nxt
     raw_blocks = sync_md.split_card_blocks(generated_md)
     tags = summrize_parser.build_snippet_tags(book, snip)
     tags_str = ", ".join(tags)

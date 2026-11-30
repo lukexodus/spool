@@ -4,7 +4,7 @@ review.py - `spool-review` (FUT-011): lightweight desktop review TUI.
 
 Review due cards from the terminal (foot/kitty) without opening the Anki GUI.
 Line-based loop: shows the front, Enter reveals the back, then grade
-1=Again 2=Hard 3=Good 4=Easy. Grading goes through AnkiConnect `guiAnswerCard`
+1=Again 2=Hard 3=Good 4=Easy. Grading goes through AnkiConnect `answerCards`
 (live Anki required); with Anki closed, use `--list` (read-only via SQLite-RO).
 
 Honest grading is the point of retrieval practice (LEARNING-CONSTITUTION
@@ -166,7 +166,7 @@ def run_session(cards: List[ReviewCard], gateway: AnkiGateway, shuffle: bool,
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="spool-review",
-        description="FUT-011: lightweight terminal review of due cards (grades via AnkiConnect guiAnswerCard; --list is read-only).",
+        description="FUT-011: lightweight terminal review of due cards (grades via AnkiConnect answerCards; --list is read-only).",
     )
     p.add_argument("--deck", default="", help="deck substring filter")
     p.add_argument("--limit", type=int, default=50, help="max cards (default 50)")

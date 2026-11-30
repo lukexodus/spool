@@ -333,7 +333,13 @@ def cmd_prune(
 ) -> int:
     if args.apply:
         client = profile_adapter.AnkiConnectV1Client(base_url=args.url)
-        snapshot = client.snapshot()
+        try:
+            snapshot = client.snapshot()
+        except Exception as exc:  # dead server: JSON callers get a JSON error
+            if args.json:
+                print(json.dumps({"ok": False, "error": f"snapshot failed: {exc}"}))
+                return 1
+            raise
     else:
         snapshot = profile_adapter.load_snapshot_auto(
             base_url=args.url, db_path=Path(args.db).expanduser()
@@ -357,28 +363,33 @@ def cmd_prune(
         )
         return 0
 
-    if not targets:
-        print("No unused presets to prune.")
+    # REV-007 (F7): under --json, stdout must be exactly one JSON object in
+    # every path — no interleaved prose (including the empty-targets branch).
+    deleted = 0
+    if not args.json:
+        if not targets:
+            print("No unused presets to prune.")
+            return 0
+        mode = "PRUNING" if args.apply else "DRY-RUN PRUNE"
+        print(f"{mode} ({len(targets)} unused preset(s)):")
+        for p in targets:
+            kind = "managed" if p.name.startswith(plan.managed_prefix) else "legacy"
+            print(f"  [{kind:7s}] {p.name} (id={p.id})")
+            if args.apply and client is not None:
+                client.delete_preset(p.id, replacement_id="1")
+                deleted += 1
+        if not args.apply:
+            print("\nRe-run with --apply (while Anki is open) to delete these presets.")
+        else:
+            print(f"\nDeleted {deleted} unused preset(s).")
         return 0
 
-    mode = "PRUNING" if args.apply else "DRY-RUN PRUNE"
-    print(f"{mode} ({len(targets)} unused preset(s)):")
-    deleted = 0
-    for p in targets:
-        kind = "managed" if p.name.startswith(plan.managed_prefix) else "legacy"
-        print(f"  [{kind:7s}] {p.name} (id={p.id})")
-        if args.apply and client is not None:
+    for p in targets:  # --json --apply: delete silently, report once as JSON
+        if client is not None:
             client.delete_preset(p.id, replacement_id="1")
             deleted += 1
-
-    if not args.apply:
-        print("\nRe-run with --apply (while Anki is open) to delete these presets.")
-    else:
-        print(f"\nDeleted {deleted} unused preset(s).")
-    if args.json:  # REV-006: --json must also hold with --apply
-        import json as _json
-        print(_json.dumps({"targets": [p.name for p in targets], "deleted": deleted,
-                           "applied": bool(args.apply)}))
+    print(json.dumps({"targets": [p.name for p in targets], "deleted": deleted,
+                      "applied": bool(args.apply)}))
     return 0
 
 
