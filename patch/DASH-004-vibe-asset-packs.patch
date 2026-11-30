@@ -1,16 +1,30 @@
+diff --git a/docs/context/complete-context.md b/docs/context/complete-context.md
+index e16508f..67240e2 100644
+--- a/docs/context/complete-context.md
++++ b/docs/context/complete-context.md
+@@ -65,7 +65,7 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
+ | `mcp_server.py` | `spool-mcp` | `anki-memory` MCP stdio server (query + draft to inbox) |
+ | `hub.py` | `spool-hub` | fzf command palette over all tools |
+ 
+-- **`tests/`**: hermetic unittest suite (91 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
++- **`tests/`**: hermetic unittest suite (92 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
+ - **`docs/`**: context, tasks, decisions, reports, guides, specs.
+ - **`scripts/`**: `apc-bundle.sh`, `task-worktree.sh`, `validate-report.py`, `install-bin.sh` (symlink entrypoints into `~/.local/bin`).
+ 
 diff --git a/docs/context/repo-tree.txt b/docs/context/repo-tree.txt
-index 5eda056..0a7a2a2 100644
+index 5eda056..40aa29e 100644
 --- a/docs/context/repo-tree.txt
 +++ b/docs/context/repo-tree.txt
-@@ -23,6 +23,7 @@
+@@ -23,6 +23,8 @@
  │   │   └── USER-GUIDE.md
  │   ├── prompts
  │   │   ├── DASH-002-WEB-ASSETS-PROMPT.md
++│   │   ├── DASH-004-ADD-T-WRENCH.md
 +│   │   ├── DASH-004-PROCESS-ASSETS.md
  │   │   ├── STANDALONE-ADOPTION-PROMPT.md
  │   │   └── STANDALONE-PROMPT-TEMPLATE.md
  │   ├── reports
-@@ -30,6 +31,7 @@
+@@ -30,6 +32,7 @@
  │   │   ├── DASH-002-claude-brand-graphics.md
  │   │   ├── DASH-002-vibe-asset-prompt.md
  │   │   ├── DASH-003-vibe-web-asset-pipeline.md
@@ -18,7 +32,7 @@ index 5eda056..0a7a2a2 100644
  │   │   ├── DASH-004-vibe-future-assets-spec.md
  │   │   ├── DOCS-001-vibe-user-guide-context-refresh.md
  │   │   ├── DOCS-002-vibe-dashboard-tui-usage-docs.md
-@@ -44,6 +46,7 @@
+@@ -44,6 +47,7 @@
  │   │   ├── PROF-001-gemini-study-profiles.md
  │   │   ├── REV-001-vibe-neon-review-fixes.md
  │   │   ├── REV-002-vibe-neon-round2-fixes.md
@@ -26,7 +40,7 @@ index 5eda056..0a7a2a2 100644
  │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
  │   │   └── TASK-TEMPLATE.md
  │   ├── specs
-@@ -61,12 +64,16 @@
+@@ -61,12 +65,16 @@
  │   └── anki-binds.lua
  ├── omarchy
  │   └── local.anki
@@ -44,7 +58,7 @@ index 5eda056..0a7a2a2 100644
  │   ├── DASH-004-vibe-future-assets-spec.patch
  │   ├── DOCS-001-vibe-user-guide-context-refresh.patch
  │   ├── DOCS-002-vibe-dashboard-tui-usage-docs.patch
-@@ -81,6 +88,7 @@
+@@ -81,6 +89,7 @@
  │   ├── PROF-001-gemini-study-profiles.patch
  │   ├── REV-001-vibe-neon-review-fixes.patch
  │   ├── REV-002-vibe-neon-round2-fixes.patch
@@ -52,7 +66,7 @@ index 5eda056..0a7a2a2 100644
  │   └── SCRAPE-001-gemini-summrize-scraper.patch
  ├── scripts
  │   ├── apc-bundle.sh
-@@ -104,16 +112,26 @@
+@@ -104,16 +113,26 @@
  │       │   └── tiers.py
  │       ├── web
  │       │   ├── assets
@@ -103,6 +117,17 @@ index af1d64e..c3e5bd1 100644
  - **Note for APC:** ID D-12 was not APC-reserved; renumber at merge if needed.
  
  ---
+diff --git a/docs/guide/USER-GUIDE.md b/docs/guide/USER-GUIDE.md
+index 102affb..815830a 100644
+--- a/docs/guide/USER-GUIDE.md
++++ b/docs/guide/USER-GUIDE.md
+@@ -200,5 +200,5 @@ spool-tui --print --screen leeches       # headless frame, for scripts/logs
+ ## 6. Testing
+ 
+ ```bash
+-python3 -m unittest discover -s tests -v    # 91 tests, hermetic (mock servers + fixture DBs)
++python3 -m unittest discover -s tests -v    # 92 tests, hermetic (mock servers + fixture DBs)
+ ```
 diff --git a/docs/prompts/DASH-004-ADD-T-WRENCH.md b/docs/prompts/DASH-004-ADD-T-WRENCH.md
 new file mode 100644
 index 0000000..9cf9e2a
@@ -165,10 +190,10 @@ index 0000000..9cf9e2a
 +is needed. DASH-004 then flips from `needs-review` to `done`.
 diff --git a/docs/reports/DASH-004-vibe-asset-packs.md b/docs/reports/DASH-004-vibe-asset-packs.md
 new file mode 100644
-index 0000000..942ba12
+index 0000000..89114ec
 --- /dev/null
 +++ b/docs/reports/DASH-004-vibe-asset-packs.md
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,141 @@
 +# DASH-004 — Process designer Pack A/B/D asset delivery: installed and complete (27/27 Pack-A ids)
 +
 +- **Task:** DASH-004 (process `artifacts/files.zip` per `docs/prompts/DASH-004-PROCESS-ASSETS.md`)
@@ -189,7 +214,7 @@ index 0000000..942ba12
 +| `empty-drafts` / `empty-leeches` / `offline` / `error` × dark/light (Pack D) | 8508–8859 → 733–1084 ea | OK: `viewBox="0 0 240 160"`, `role="img"` + `aria-label` + `<title>`, transparent bg, palette-only hexes; `error-*` uses `--bad` (`#e06c5b`/`#dc2626`) for the snapped thread |
 +| `icon.svg`, `icon-alert.svg`, `icon-offline.svg` (Pack B) | 8191/8292/8366 → 416/517/591 | OK: 24×24 (`width`/`height` + `viewBox`), `role="img"` + `<title>`, **no `<use>`, no `<g>`, no transforms, no `currentColor`** — flat palette hexes (Qt-safe), dark-only palette (bar is dark-only today); alert = `--bad` dot, offline = dimmed mark + × |
 +
-+Hard rules across all 12 files: no `<script>`/`<text>`/`<image>`/event handlers/external hrefs; **every hex is in the DASH-002 palette table and loom's vermilion `#E2552D` appears nowhere**; C2PA `<metadata><c2pa:manifest>` provenance blocks stripped at minify (mandatory — `test_no_remote_urls_in_assets` rejects non-`w3.org` URLs). Budgets after minify: `tools.svg` 6.6 KB ≤ 8 KB; whole `assets/` tree ≈ 25 KB ≤ 60 KB.
++Hard rules across all 12 files: no `<script>`/`<text>`/`<image>`/event handlers/external hrefs; **every hex is in the DASH-002 palette table and loom's vermilion `#E2552D` appears nowhere**; C2PA `<metadata><c2pa:manifest>` provenance blocks stripped at minify (mandatory — `test_no_remote_urls_in_assets` rejects non-`w3.org` URLs). Budgets after minify: `tools.svg` 6,911 B installed (round 2; round 1 was 6,594 B) ≤ 8 KB; whole `assets/` tree ≈ 25 KB ≤ 60 KB.
 +
 +Round-2 audit of the redelivered `tools.svg`: id set == the full 27-id roadmap Pack A set, first 26 symbols **byte-identical** to round 1, `t-wrench` appended last with the full contract attrs and **no fill/stroke overrides** (no new deviation); currentColor-only (no hexes), no script/`<text>`/hrefs/comments, well-formed XML, root `style="display:none"`, 6,912 B ≤ 8 KB (the outer raw copy in the zip carried a re-attached C2PA block — stripped by the minify step, exactly as designed; `minify(raw)` differs from the designer's clean copy by one trailing byte).
 +
@@ -201,7 +226,23 @@ index 0000000..942ba12
 +- **`tests/test_dashboard.py`** — new `WebAssetTests.test_icon_pack_sprites_and_widget_icons`: XML-parses every SVG under `assets/` (brand + icons); asserts **all 27 roadmap `t-*` ids** exist with `viewBox="0 0 24 24"` + full glyph contract attrs and that no non-roadmap id appears (round 1 asserted the 26 delivered ids with `t-wrench` as documented gap; tightened to all 27 after the round-2 delivery); asserts the 4 Pack D 240×160 dark/light pairs; asserts roadmap budgets (sprite ≤ 8 KB, `assets/` tree ≤ 60 KB); asserts the 3 widget icons exist, parse, are 24×24 and flat (no `<use>`/transform/`currentColor`). The existing remote-URL scan covers the new files automatically (rglobs `web/`).
 +- **`scripts/apc-bundle.sh`** — `PROFILE_DEV` lists the 12 new files (dev bundles stay representative); running it also auto-refreshed `docs/context/repo-tree.txt` (new `assets/icons/`, widget icons, this report/patch, plus pre-existing REV-003 drift).
 +- **Packaging:** no change needed — hatchling `packages = ["src/spool"]` ships all of `web/assets/` in the wheel; `test_packaging.py` green.
-+- **Docs:** `docs/tasks/status.md` DASH-004 → `needs-review`; two **[D-12]** addenda in `docs/decisions/decision-log.md` (blocked audit, then operator-authorized install).
++- **Docs:** `docs/tasks/status.md` DASH-004 → `done`; three **[D-12]** addenda in `docs/decisions/decision-log.md` (blocked audit, operator-authorized install, round-2 `t-wrench` completion).
++
++## Neon round-7 review (gemini neon, web) — verdict APPROVE, cleanup applied
++
++Review bundle: `artifacts/review/dash-004/` (`REVIEW-PROMPT.md` + `spool-dash004-context.txt`).
++Verdicts: assets PASS, serving PASS, process PASS; tests / packaging / docs PASS WITH MINOR GAPS; overall **APPROVE — safe to merge after minor cleanup**. All six findings fixed in this branch:
++
++1. `docs/context/repo-tree.txt` omitted `docs/prompts/DASH-004-ADD-T-WRENCH.md` → `repo-tree.txt` regenerated via `./scripts/apc-bundle.sh dev`.
++2. Hygiene scan now covers `omarchy/local.anki/*.svg` (outside `web/`) and additionally rejects `<text`/`<foreignObject`/`#e2552d` in every scanned SVG (`test_no_remote_urls_in_assets`).
++3. `test_static_assets_served` now GETs `/assets/icons/tools.svg` (asserts `image/svg+xml` + `id="t-wrench"`) and `/assets/icons/empty-drafts-dark.svg` — no longer reliant on a manual smoke.
++4. Stale round-1 lines in this report (sprite size, status/addenda count) corrected.
++5. `docs/context/complete-context.md` + `docs/guide/USER-GUIDE.md`: test count 91 → 92.
++6. `scripts/design-bundle.sh` generated README generalized: frozen `assets/brand/` vs extensible `assets/icons/` packs.
++
++Pass 2 (deeper symbol-by-symbol audit) re-confirmed **APPROVE** and added three low/info findings, also fixed in this branch: duplicate `<symbol>` ids now fail the test (`len(sym_list) == len(symbols) == len(ROADMAP_T)`); the SVG hygiene scan additionally rejects `<style`, `data:`/`javascript:` URIs (alongside the round-7 `<text`/`<foreignObject`/`#e2552d`); Pack B widget-icon checks now also assert no `<g>`; and the `design-bundle.sh` preview page now renders Pack D illustrations on both dark and light panes plus `.ok`/`.bad` sprite rows (`preview: 40 glyphs in 2 sprites, 8 illustrations`).
++
++Also resolved neon's `unverifiable-here` wheel item locally: `uv build --wheel` → `spool-0.1.0-py3-none-any.whl` contains all 9 `spool/web/assets/icons/*.svg` (and all 9 brand files) — `packages = ["src/spool"]` ships the new dir with no packaging change. Neon's two operator questions: (a) wiring Pack B into `BarWidget.qml` / Pack D into `app.js` empty states is **not** done — proposed as a DASH-005 follow-up for the operator to schedule (assets are installed-ready, `BarWidget.qml` still renders a Nerd Font glyph); (b) DASH-004 stays as **D-12 addenda** (the reserved slot for this task chain) — renumber at merge if the APC prefers, per the existing note.
 +
 +## Verification & test evidence
 +
@@ -210,6 +251,7 @@ index 0000000..942ba12
 +- `./scripts/apc-bundle.sh dev` → dev bundle (91 files) contains all 12 new assets; `repo-tree.txt` refreshed.
 +- Live smoke: `PYTHONPATH=src python3 -m spool.dashboard` → `/` 200 `text/html`, `/assets/icons/tools.svg` 200 `image/svg+xml` (round 2: served body contains `id="t-wrench"`), `/assets/icons/empty-drafts-dark.svg` 200 svg, `/app.js` 200 js, `/assets/..%2f..%2fpyproject.toml` 404 (traversal guard intact).
 +- `python3 scripts/validate-report.py docs/reports/DASH-004-vibe-asset-packs.md --require-patch` → PASSED.
++- Wheel packaging (neon `unverifiable-here`, resolved locally): `uv build --wheel` → all 9 `assets/icons/*.svg` present in `spool-0.1.0-py3-none-any.whl`.
 +- No `app.js`/`index.html` changes — nothing references `t-*` yet (expected per prompt).
 +
 +## Round-2 resolution (t-wrench → done)
@@ -360,6 +402,104 @@ index 1e6b116..7642b4e 100755
    docs/specs/phase4-core-architecture.md
    docs/specs/brand-assets-roadmap.md
    config/study-profiles.json
+diff --git a/scripts/design-bundle.sh b/scripts/design-bundle.sh
+index 494f249..73cd0b4 100755
+--- a/scripts/design-bundle.sh
++++ b/scripts/design-bundle.sh
+@@ -91,7 +91,7 @@ fi
+ 
+ # --- README for the designer ------------------------------------------------
+ cat >"$STAGE/README.md" <<'EOF'
+-# spool dashboard — brand graphics brief (DASH-002)
++# spool dashboard — design bundle (frozen brand + extensible icon packs)
+ 
+ Everything needed to design spool's dashboard brand assets.
+ 
+@@ -111,12 +111,14 @@ Everything needed to design spool's dashboard brand assets.
+ 
+ ## What to deliver
+ 
+-Per the task prompt: brand files go in `spool-web/assets/brand/` (frozen contract,
+-replace placeholders), future icon packs in `spool-web/assets/icons/`. The shipped
+-brand art is already real (DASH-002 delivered):
+-`logo-dark.svg`, `logo-light.svg`, `favicon-dark.svg`, `favicon-light.svg`,
+-`icon-dark.svg`, `icon-light.svg`, `glyphs.svg` (optional: `og-image.svg`,
+-`brand-notes.md`). Do not modify `.py` / `.html` / `.css` / `.js`.
++Two asset areas, different rules:
++- `spool-web/assets/brand/` — **frozen contract** (already shipped by DASH-002:
++  `logo|favicon|icon` dark+light pairs, `glyphs.svg` with pinned `i-*` ids,
++  `og-image.svg`, `brand-notes.md`). Do not modify — tests pin it.
++- `spool-web/assets/icons/` — **extensible packs** per `prompt/FUTURE-ASSETS-SPEC.md`
++  (Pack A `tools.svg` with `t-*` symbols, Pack D empty-state illustrations).
++  DASH-004 packs are already delivered there; extend by adding ids/files only.
++Do not modify `.py` / `.html` / `.css` / `.js`.
+ 
+ Return each as complete SVG source. The operator drops them in place and runs
+ `python3 -m unittest tests.test_dashboard -v` plus `spool-dashboard`.
+@@ -150,6 +152,25 @@ def glyph_row() -> str:
+         for f, ids in by_file.items() for g in ids)
+     return f'<div class="row">{cells}</div>'
+ 
++# DASH-004: non-sprite SVGs under assets/icons/ are the Pack D illustrations
++illus = []
++for f in sprites:
++    if f.parent.name != "icons":
++        continue
++    try:
++        r = ET.fromstring(f.read_text(encoding="utf-8"))
++    except ET.ParseError:
++        continue
++    if not any(s.get("id") for s in r.iter(NS + "symbol")):
++        illus.append(f)
++
++def illus_row(variant: str) -> str:
++    cells = "".join(
++        f'<figure><img class="il" src="../spool-web/assets/{f.relative_to(assets)}" alt="{f.stem}">'
++        f"<figcaption>{f.name}</figcaption></figure>"
++        for f in illus if f.name.endswith(f"-{variant}.svg"))
++    return f'<div class="row">{cells}</div>'
++
+ html = f"""<!doctype html><meta charset="utf-8"><title>spool brand preview</title>
+ <style>
+ body{{margin:0;font:13px/1.5 ui-monospace,Menlo,monospace}}
+@@ -162,6 +183,7 @@ figcaption{{font-size:10px;opacity:.6}}
+ img.logo{{height:22px}} img.fav{{width:32px;height:32px}} img.icon{{width:96px;height:96px}}
+ .gi{{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;
+      stroke-linecap:round;stroke-linejoin:round}}
++.il{{width:240px;height:160px}}
+ .accent{{color:#e0a458}} .ok{{color:#7fb069}} .bad{{color:#e06c5b}}
+ </style>
+ <section class="pane dark">
+@@ -171,9 +193,13 @@ img.logo{{height:22px}} img.fav{{width:32px;height:32px}} img.icon{{width:96px;h
+     <figure><img class="fav" src="../spool-web/assets/brand/favicon-dark.svg" alt=""><figcaption>favicon-dark · 32px</figcaption></figure>
+     <figure><img class="icon" src="../spool-web/assets/brand/icon-dark.svg" alt=""><figcaption>icon-dark · 96px</figcaption></figure>
+   </div>
+-  <h2>glyph sprite at 13px (currentColor: default / accent / ok / bad)</h2>
++  <h2>glyph sprites at 13px (currentColor: default / accent / ok / bad)</h2>
+   {glyph_row()}
+   <div class="row accent">{glyph_row()}</div>
++  <div class="row ok">{glyph_row()}</div>
++  <div class="row bad">{glyph_row()}</div>
++  <h2>empty-state illustrations · 240×160 (dark variants)</h2>
++  {illus_row("dark")}
+ </section>
+ <section class="pane light">
+   <h2>light canvas #f3eee4</h2>
+@@ -182,10 +208,13 @@ img.logo{{height:22px}} img.fav{{width:32px;height:32px}} img.icon{{width:96px;h
+     <figure><img class="fav" src="../spool-web/assets/brand/favicon-light.svg" alt=""><figcaption>favicon-light · 32px</figcaption></figure>
+     <figure><img class="icon" src="../spool-web/assets/brand/icon-light.svg" alt=""><figcaption>icon-light · 96px</figcaption></figure>
+   </div>
++  <h2>glyph sprites at 13px + illustrations (light variants)</h2>
++  {glyph_row()}
++  {illus_row("light")}
+ </section>
+ """
+ out.write_text(html, encoding="utf-8")
+-print(f"preview: {sum(len(v) for v in by_file.values())} glyphs in {len(by_file)} sprites")
++print(f"preview: {sum(len(v) for v in by_file.values())} glyphs in {len(by_file)} sprites, {len(illus)} illustrations")
+ PY
+ 
+ # --- manifest ---------------------------------------------------------------
 diff --git a/src/spool/web/assets/icons/empty-drafts-dark.svg b/src/spool/web/assets/icons/empty-drafts-dark.svg
 new file mode 100644
 index 0000000..433c57d
@@ -433,10 +573,78 @@ index 0000000..682bea9
 +<svg xmlns="http://www.w3.org/2000/svg" style="display:none"><symbol id="t-capture" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5a2 2 0 0 1 2-2h2.5l1.5-2.5h6l1.5 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="3.6"/></symbol><symbol id="t-triage" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 5.9l1.6 1.6 3-3.2M3.5 12.1l1.6 1.6 3-3.2M3.5 18.3l1.6 1.6 3-3.2M12.5 6h8M12.5 12h8M12.5 18h8"/></symbol><symbol id="t-sync" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16M16 4l4 4-4 4M20 16H4M8 12l-4 4 4 4"/></symbol><symbol id="t-conflict" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12H10M10 12 19.5 5M10 12l9.5 7M14.5 5h5v5M14.5 19h5v-5"/></symbol><symbol id="t-merge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4l7 8M19 4l-7 8M12 12v8M8.5 16.5 12 20l3.5-3.5"/></symbol><symbol id="t-loom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.8 5.5 3.5 8.2 9 9-5.5.8-8.2 3.5-9 9-.8-5.5-3.5-8.2-9-9 5.5-.8 8.2-3.5 9-9Z"/></symbol><symbol id="t-yomitan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18M12 12v5M9.5 14.5h5"/></symbol><symbol id="t-shadow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="10" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v3.5M3 9.5v3M21 9.5v3"/></symbol><symbol id="t-bridge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.8" cy="5.8" r="2.8"/><circle cx="18.2" cy="18.2" r="2.8"/><path d="M8 8l8 8"/></symbol><symbol id="t-occlusion" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><rect x="8" y="9" width="8" height="6" rx="1" fill="currentColor"/></symbol><symbol id="t-mcp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4M15 3v4M6.5 7h11v4a5.5 5.5 0 0 1-11 0ZM12 16.5V21"/></symbol><symbol id="t-review" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.8 12.2l2.3 2.3 4.2-5"/></symbol><symbol id="t-audio" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12.5 5v14l-5-4.5H4ZM16 9a4.5 4.5 0 0 1 0 6M18.8 6.5a8 8 0 0 1 0 11"/></symbol><symbol id="t-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5a3.6 8.5 0 0 0 0 17 3.6 8.5 0 0 0 0-17Z"/></symbol><symbol id="t-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 6.5 4.5 3.5 5.5v13c3-1 6.5-.5 8.5 1 2-1.5 5.5-2 8.5-1v-13c-3-1-6.5-.5-8.5 1ZM12 6.5v13"/></symbol><symbol id="t-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 7.5 4 12l4.5 4.5M15.5 7.5 20 12l-4.5 4.5M13.5 5.5l-3 13"/></symbol><symbol id="t-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5a6 6 0 0 0-6 6v5l-1.7 2.5h15.4L18 14.5v-5a6 6 0 0 0-6-6ZM10 20.5a2 2 0 0 0 4 0"/></symbol><symbol id="t-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol><symbol id="t-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/></symbol><symbol id="t-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3l2.2 2.1M19.5 4v4.8h-4.8"/></symbol><symbol id="t-external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 4H20v6.5M20 4l-9 9M18 14v3.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 4 17.5v-9A2.5 2.5 0 0 1 6.5 6H10"/></symbol><symbol id="t-hub" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 5.5h.01M12 5.5h.01M18.5 5.5h.01M5.5 12h.01M12 12h.01M18.5 12h.01M5.5 18.5h.01M12 18.5h.01M18.5 18.5h.01" stroke-width="3.4"/></symbol><symbol id="t-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.52 5.57L10.58 2.51L13.42 2.51L13.48 5.57A6.6 6.6 0 0 1 16.83 7.5L19.51 6.02L20.93 8.48L18.31 10.07A6.6 6.6 0 0 1 18.31 13.93L20.93 15.52L19.51 17.98L16.83 16.5A6.6 6.6 0 0 1 13.48 18.43L13.42 21.49L10.58 21.49L10.52 18.43A6.6 6.6 0 0 1 7.17 16.5L4.49 17.98L3.07 15.52L5.69 13.93A6.6 6.6 0 0 1 5.69 10.07L3.07 8.48L4.49 6.02L7.17 7.5A6.6 6.6 0 0 1 10.52 5.57Z"/><circle cx="12" cy="12" r="2.9"/></symbol><symbol id="t-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol><symbol id="t-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol><symbol id="t-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.8a2.1 2.1 0 0 1 3 3L8 18.3l-4.2 1 1-4.2ZM14.5 5.8l3.7 3.7"/></symbol><symbol id="t-wrench" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11.904 9.423A5.04 5.04 0 0 1 18.237 2.709L15.971 4.974L19.026 8.029L21.291 5.763A5.04 5.04 0 0 1 14.577 12.096L6.425 20.248A1.89 1.89 0 0 1 3.752 17.575Z"/></symbol></svg>
 \ No newline at end of file
 diff --git a/tests/test_dashboard.py b/tests/test_dashboard.py
-index 161bf66..0f46687 100644
+index 161bf66..d3bdd3f 100644
 --- a/tests/test_dashboard.py
 +++ b/tests/test_dashboard.py
-@@ -332,6 +332,65 @@ class WebAssetTests(unittest.TestCase):
+@@ -229,6 +229,13 @@ class WebAssetTests(unittest.TestCase):
+             self.assertIn("image/svg+xml", r.headers["Content-Type"])
+         with self._get("/assets/brand/glyphs.svg") as r:
+             self.assertIn("i-overview", r.read().decode())
++        # DASH-004 (neon round 7): Pack A sprite + Pack D illustrations are served too
++        with self._get("/assets/icons/tools.svg") as r:
++            body = r.read().decode()
++            self.assertIn("image/svg+xml", r.headers["Content-Type"])
++            self.assertIn('id="t-wrench"', body)
++        with self._get("/assets/icons/empty-drafts-dark.svg") as r:
++            self.assertIn("image/svg+xml", r.headers["Content-Type"])
+         with self._get("/assets/brand/icon-light.svg") as r:
+             self.assertIn("image/svg+xml", r.headers["Content-Type"])
+ 
+@@ -250,25 +257,35 @@ class WebAssetTests(unittest.TestCase):
+     def test_no_remote_urls_in_assets(self) -> None:
+         web = dashboard.WEB_DIR
+         self.assertTrue(web.is_dir(), "web/ assets must ship next to dashboard.py")
+-        for f in web.rglob("*"):
+-            if not f.is_file():
+-                continue
+-            if f.suffix == ".md":
+-                continue  # prose docs (brand-notes.md) may mention http://; not loaded by the page
++        repo = Path(__file__).resolve().parent.parent
++        # DASH-004 (neon round 7): scan SVGs outside web/ too — the Pack B widget
++        # icons in omarchy/local.anki/ are loaded by the bar widget, not the page
++        svg_files = [f for f in web.rglob("*.svg") if f.is_file()]
++        svg_files += sorted((repo / "omarchy" / "local.anki").glob("*.svg"))
++        self.assertTrue(svg_files)
++        for f in svg_files:
+             text = f.read_text(encoding="utf-8", errors="replace")
+-            if f.suffix == ".svg":
+-                # xmlns namespace is required and local; strip it, then forbid ANY remote ref
+-                scan = text.replace('xmlns="http://www.w3.org/2000/svg"', "").replace("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", "")
+-                self.assertNotRegex(scan, r'(?i)https?://', str(f))
+-                self.assertNotRegex(scan, r'(?i)(?:xlink:)?href\s*=\s*["\']?//', str(f))  # protocol-relative
+-                self.assertNotRegex(scan, r'(?i)<script', str(f))
+-                self.assertNotRegex(scan, r'(?i)\son\w+\s*=', str(f))       # inline event handlers
+-                self.assertNotRegex(scan, r'(?i)<image\b', str(f))
+-                self.assertNotRegex(scan, r'(?i)url\(\s*["\']?https?', str(f))
+-            else:
+-                self.assertNotRegex(text, r'(?i)https?://', str(f))
+-                self.assertNotRegex(text, r'["\']//', str(f))
+-                self.assertNotRegex(text, r'(?i)<script[^>]+src\s*=\s*["\']?https?', str(f))
++            # xmlns namespace is required and local; strip it, then forbid ANY remote ref
++            scan = text.replace('xmlns="http://www.w3.org/2000/svg"', "").replace("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", "")
++            self.assertNotRegex(scan, r'(?i)https?://', str(f))
++            self.assertNotRegex(scan, r'(?i)(?:xlink:)?href\s*=\s*["\']?//', str(f))  # protocol-relative
++            self.assertNotRegex(scan, r'(?i)<script', str(f))
++            self.assertNotRegex(scan, r'(?i)\son\w+\s*=', str(f))       # inline event handlers
++            self.assertNotRegex(scan, r'(?i)<image\b', str(f))
++            self.assertNotRegex(scan, r'(?i)url\(\s*["\']?https?', str(f))
++            # roadmap rule 1: no text/foreignObject/style in icons; rule 2: never loom's vermilion
++            self.assertNotRegex(scan, r'(?i)<text\b', str(f))
++            self.assertNotRegex(scan, r'(?i)<foreignobject\b', str(f))
++            self.assertNotRegex(scan, r'(?i)<style\b', str(f))
++            self.assertNotRegex(scan, r'(?i)(?:data|javascript)\s*:', str(f))
++            self.assertNotRegex(scan, r'(?i)#e2552d', str(f))
++        for f in web.rglob("*"):
++            if not f.is_file() or f.suffix in (".md", ".svg"):
++                continue  # prose docs (brand-notes.md) may mention http://; SVGs scanned above
++            text = f.read_text(encoding="utf-8", errors="replace")
++            self.assertNotRegex(text, r'(?i)https?://', str(f))
++            self.assertNotRegex(text, r'["\']//', str(f))
++            self.assertNotRegex(text, r'(?i)<script[^>]+src\s*=\s*["\']?https?', str(f))
+ 
+     def test_glyph_contract_and_payload_keys(self) -> None:
+         web = dashboard.WEB_DIR
+@@ -332,6 +349,70 @@ class WebAssetTests(unittest.TestCase):
          total = sum(f.stat().st_size for f in brand.rglob("*") if f.is_file())
          self.assertLessEqual(total, 40 * 1024, f"brand dir is {total} bytes")
  
@@ -465,7 +673,10 @@ index 161bf66..0f46687 100644
 +        self.assertLessEqual(tools.stat().st_size, 8 * 1024, "roadmap rule 6: sprite <= 8 KB")
 +        root = ET.fromstring(tools.read_text(encoding="utf-8"))
 +        self.assertEqual(root.get("style"), "display:none", "sprite root hidden")
-+        symbols = {s.get("id"): s for s in root.iter(NS + "symbol")}
++        sym_list = list(root.iter(NS + "symbol"))
++        symbols = {s.get("id"): s for s in sym_list}
++        self.assertEqual(len(sym_list), len(symbols), "duplicate <symbol> ids in tools.svg")
++        self.assertEqual(len(symbols), len(ROADMAP_T), "sprite must define exactly the roadmap ids")
 +        for tid in ROADMAP_T:
 +            self.assertIn(tid, symbols, tid)
 +            s = symbols[tid]
@@ -495,7 +706,9 @@ index 161bf66..0f46687 100644
 +            text = f.read_text(encoding="utf-8")
 +            r = ET.fromstring(text)
 +            self.assertEqual(r.get("viewBox"), "0 0 24 24", name)
-+            self.assertNotIn(NS + "use", [e.tag for e in r.iter()], name)
++            tags = [e.tag for e in r.iter()]
++            self.assertNotIn(NS + "use", tags, name)
++            self.assertNotIn(NS + "g", tags, name)  # flat: no groups either (Qt SVG)
 +            self.assertFalse(any(e.get("transform") for e in r.iter()), name)
 +            self.assertNotIn("currentColor", text, name)
 +
