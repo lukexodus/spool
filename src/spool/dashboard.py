@@ -35,6 +35,24 @@ from typing import Any, Callable, Dict, Optional
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from spool.core.paths import Paths, default_paths
+
+
+class ThreadingHTTPServer(ThreadingHTTPServer):  # type: ignore[misc, valid-type]
+    """ThreadingHTTPServer that treats client disconnects as normal, not errors.
+
+    Browsers abort /api/data polls on reload/tab-close; the default
+    socketserver handle_error spams the console with BrokenPipeError
+    tracebacks for every one of those. Real (unexpected) errors still print.
+    daemon_threads on the class so every construction is Ctrl-C-safe (REV-002).
+    """
+
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+            return  # client went away mid-response — not a server error
+        super().handle_error(request, client_address)
 from spool.dash_data import build_gateway, collect_dashboard
 
 DEFAULT_PORT = 8090

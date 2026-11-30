@@ -414,6 +414,34 @@ class WebAssetTests(unittest.TestCase):
             self.assertNotIn("currentColor", text, name)
 
 
+class ServerErrorHandlingTests(unittest.TestCase):
+    """Hotfix: client disconnects (BrokenPipeError/ConnectionResetError) must not
+    spam the console with tracebacks; real errors must still be reported."""
+
+    def test_handle_error_swallows_client_disconnects(self) -> None:
+        import contextlib
+        import io
+        srv = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(30))
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stderr(buf):
+                for exc in (BrokenPipeError("client gone"), ConnectionResetError("reset")):
+                    try:
+                        raise exc
+                    except Exception:
+                        srv.handle_error(None, ("127.0.0.1", 1))
+            self.assertEqual(buf.getvalue(), "")  # disconnects are silent
+            with contextlib.redirect_stderr(buf):
+                try:
+                    raise RuntimeError("real bug")
+                except Exception:
+                    srv.handle_error(None, ("127.0.0.1", 1))
+            self.assertIn("RuntimeError", buf.getvalue())  # real errors still print
+            self.assertTrue(srv.daemon_threads)  # class-level Ctrl-C safety kept
+        finally:
+            srv.server_close()
+
+
 class HardeningTests(unittest.TestCase):
     """REV-002: PayloadCache behavior + whole-brand XML validity."""
 
