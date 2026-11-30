@@ -522,18 +522,34 @@ def extract_fields(
             f"Card #{card.index + 1} is not Cloze and is missing 'Q:' / 'A:' markers."
         )
 
+    extra_match = re.search(r"(?m)^Extra:\s*", back_raw)
+    if extra_match:
+        back_main = back_raw[: extra_match.start()].strip()
+        back_extra = back_raw[extra_match.end() :].strip()
+        back_html = md_to_anki_html(back_main, md_dir, client, dry_run)
+        if back_extra:
+            back_html += (
+                '<hr><div class="anki-extra">'
+                + md_to_anki_html(back_extra, md_dir, client, dry_run)
+                + "</div>"
+            )
+    else:
+        back_html = md_to_anki_html(back_raw, md_dir, client, dry_run)
     return "Basic", {
         "Front": md_to_anki_html(front_raw, md_dir, client, dry_run),
-        "Back": md_to_anki_html(back_raw, md_dir, client, dry_run),
+        "Back": back_html,
     }
 
 
 def html_to_plain_speech(raw_html: str) -> str:
-    """Strip HTML, cloze markers, and tags to get clean text for TTS."""
+    """Strip HTML, cloze markers, tags, and leading [context anchors] for TTS."""
     text = re.sub(r"\{\{c\d+::(.*?)(?:::[^}]*)?\}\}", r"\1", raw_html, flags=re.DOTALL)
     text = re.sub(r"\[sound:[^\]]+\]", "", text)
     text = re.sub(r"<[^>]+>", " ", text)
     text = html.unescape(text)
+    # Drop a leading "[domain / anchor]" context tag so TTS never speaks the
+    # English anchor (e.g. "[zh-TW / Greetings] 你好" -> "你好").
+    text = re.sub(r"^\s*\[[^\]]*\]\s*", "", text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -578,6 +594,15 @@ def maybe_generate_kokoro_audio(
 
     if dry_run:
         fields[target_field] = f"{fields[target_field]}<br>[sound:{filename}]".strip()
+        return
+
+    if lang_key not in KOKORO_LANG_DEFAULTS:
+        # Kokoro has no voice for this language (e.g. Hebrew): fall back to Anki's
+        # native {{tts ...}} field tag so the card still gets audio on Anki desktop
+        # (and HyperTTS offline on AnkiDroid) instead of silently skipping.
+        fields[target_field] = (
+            f"{fields[target_field]}<br>{{{{tts {lang_key}:{target_field}}}}}".strip()
+        )
         return
 
     exe = str(kokoro_bin) if kokoro_bin else (shutil.which("kokoro-tts") or str(KOKORO_BIN))

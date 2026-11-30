@@ -84,7 +84,9 @@ class LintReport:
 
 
 def _norm_front(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+    # Preserve Unicode word characters (Hebrew/Hanzi/Kana/Kanji) so non-Latin
+    # language cards are not all collapsed into the same ASCII anchor string.
+    return re.sub(r"[^\w]+", " ", text.lower(), flags=re.UNICODE).strip()
 
 
 def lint_block(card: sync_md.CardBlock, file_path: Path, seen_fronts: Dict[str, int]) -> List[LintIssue]:
