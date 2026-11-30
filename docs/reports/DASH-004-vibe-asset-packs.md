@@ -18,7 +18,7 @@ Method: each file XML-parsed (raw and minified) with ElementTree; symbol ids/att
 | `empty-drafts` / `empty-leeches` / `offline` / `error` × dark/light (Pack D) | 8508–8859 → 733–1084 ea | OK: `viewBox="0 0 240 160"`, `role="img"` + `aria-label` + `<title>`, transparent bg, palette-only hexes; `error-*` uses `--bad` (`#e06c5b`/`#dc2626`) for the snapped thread |
 | `icon.svg`, `icon-alert.svg`, `icon-offline.svg` (Pack B) | 8191/8292/8366 → 416/517/591 | OK: 24×24 (`width`/`height` + `viewBox`), `role="img"` + `<title>`, **no `<use>`, no `<g>`, no transforms, no `currentColor`** — flat palette hexes (Qt-safe), dark-only palette (bar is dark-only today); alert = `--bad` dot, offline = dimmed mark + × |
 
-Hard rules across all 12 files: no `<script>`/`<text>`/`<image>`/event handlers/external hrefs; **every hex is in the DASH-002 palette table and loom's vermilion `#E2552D` appears nowhere**; C2PA `<metadata><c2pa:manifest>` provenance blocks stripped at minify (mandatory — `test_no_remote_urls_in_assets` rejects non-`w3.org` URLs). Budgets after minify: `tools.svg` 6.6 KB ≤ 8 KB; whole `assets/` tree ≈ 25 KB ≤ 60 KB.
+Hard rules across all 12 files: no `<script>`/`<text>`/`<image>`/event handlers/external hrefs; **every hex is in the DASH-002 palette table and loom's vermilion `#E2552D` appears nowhere**; C2PA `<metadata><c2pa:manifest>` provenance blocks stripped at minify (mandatory — `test_no_remote_urls_in_assets` rejects non-`w3.org` URLs). Budgets after minify: `tools.svg` 6,911 B installed (round 2; round 1 was 6,594 B) ≤ 8 KB; whole `assets/` tree ≈ 25 KB ≤ 60 KB.
 
 Round-2 audit of the redelivered `tools.svg`: id set == the full 27-id roadmap Pack A set, first 26 symbols **byte-identical** to round 1, `t-wrench` appended last with the full contract attrs and **no fill/stroke overrides** (no new deviation); currentColor-only (no hexes), no script/`<text>`/hrefs/comments, well-formed XML, root `style="display:none"`, 6,912 B ≤ 8 KB (the outer raw copy in the zip carried a re-attached C2PA block — stripped by the minify step, exactly as designed; `minify(raw)` differs from the designer's clean copy by one trailing byte).
 
@@ -30,7 +30,23 @@ Non-blocking inner-element deviations in `tools.svg` (symbol-level contract inta
 - **`tests/test_dashboard.py`** — new `WebAssetTests.test_icon_pack_sprites_and_widget_icons`: XML-parses every SVG under `assets/` (brand + icons); asserts **all 27 roadmap `t-*` ids** exist with `viewBox="0 0 24 24"` + full glyph contract attrs and that no non-roadmap id appears (round 1 asserted the 26 delivered ids with `t-wrench` as documented gap; tightened to all 27 after the round-2 delivery); asserts the 4 Pack D 240×160 dark/light pairs; asserts roadmap budgets (sprite ≤ 8 KB, `assets/` tree ≤ 60 KB); asserts the 3 widget icons exist, parse, are 24×24 and flat (no `<use>`/transform/`currentColor`). The existing remote-URL scan covers the new files automatically (rglobs `web/`).
 - **`scripts/apc-bundle.sh`** — `PROFILE_DEV` lists the 12 new files (dev bundles stay representative); running it also auto-refreshed `docs/context/repo-tree.txt` (new `assets/icons/`, widget icons, this report/patch, plus pre-existing REV-003 drift).
 - **Packaging:** no change needed — hatchling `packages = ["src/spool"]` ships all of `web/assets/` in the wheel; `test_packaging.py` green.
-- **Docs:** `docs/tasks/status.md` DASH-004 → `needs-review`; two **[D-12]** addenda in `docs/decisions/decision-log.md` (blocked audit, then operator-authorized install).
+- **Docs:** `docs/tasks/status.md` DASH-004 → `done`; three **[D-12]** addenda in `docs/decisions/decision-log.md` (blocked audit, operator-authorized install, round-2 `t-wrench` completion).
+
+## Neon round-7 review (gemini neon, web) — verdict APPROVE, cleanup applied
+
+Review bundle: `artifacts/review/dash-004/` (`REVIEW-PROMPT.md` + `spool-dash004-context.txt`).
+Verdicts: assets PASS, serving PASS, process PASS; tests / packaging / docs PASS WITH MINOR GAPS; overall **APPROVE — safe to merge after minor cleanup**. All six findings fixed in this branch:
+
+1. `docs/context/repo-tree.txt` omitted `docs/prompts/DASH-004-ADD-T-WRENCH.md` → `repo-tree.txt` regenerated via `./scripts/apc-bundle.sh dev`.
+2. Hygiene scan now covers `omarchy/local.anki/*.svg` (outside `web/`) and additionally rejects `<text`/`<foreignObject`/`#e2552d` in every scanned SVG (`test_no_remote_urls_in_assets`).
+3. `test_static_assets_served` now GETs `/assets/icons/tools.svg` (asserts `image/svg+xml` + `id="t-wrench"`) and `/assets/icons/empty-drafts-dark.svg` — no longer reliant on a manual smoke.
+4. Stale round-1 lines in this report (sprite size, status/addenda count) corrected.
+5. `docs/context/complete-context.md` + `docs/guide/USER-GUIDE.md`: test count 91 → 92.
+6. `scripts/design-bundle.sh` generated README generalized: frozen `assets/brand/` vs extensible `assets/icons/` packs.
+
+Pass 2 (deeper symbol-by-symbol audit) re-confirmed **APPROVE** and added three low/info findings, also fixed in this branch: duplicate `<symbol>` ids now fail the test (`len(sym_list) == len(symbols) == len(ROADMAP_T)`); the SVG hygiene scan additionally rejects `<style`, `data:`/`javascript:` URIs (alongside the round-7 `<text`/`<foreignObject`/`#e2552d`); Pack B widget-icon checks now also assert no `<g>`; and the `design-bundle.sh` preview page now renders Pack D illustrations on both dark and light panes plus `.ok`/`.bad` sprite rows (`preview: 40 glyphs in 2 sprites, 8 illustrations`).
+
+Also resolved neon's `unverifiable-here` wheel item locally: `uv build --wheel` → `spool-0.1.0-py3-none-any.whl` contains all 9 `spool/web/assets/icons/*.svg` (and all 9 brand files) — `packages = ["src/spool"]` ships the new dir with no packaging change. Neon's two operator questions: (a) wiring Pack B into `BarWidget.qml` / Pack D into `app.js` empty states is **not** done — proposed as a DASH-005 follow-up for the operator to schedule (assets are installed-ready, `BarWidget.qml` still renders a Nerd Font glyph); (b) DASH-004 stays as **D-12 addenda** (the reserved slot for this task chain) — renumber at merge if the APC prefers, per the existing note.
 
 ## Verification & test evidence
 
@@ -39,6 +55,7 @@ Non-blocking inner-element deviations in `tools.svg` (symbol-level contract inta
 - `./scripts/apc-bundle.sh dev` → dev bundle (91 files) contains all 12 new assets; `repo-tree.txt` refreshed.
 - Live smoke: `PYTHONPATH=src python3 -m spool.dashboard` → `/` 200 `text/html`, `/assets/icons/tools.svg` 200 `image/svg+xml` (round 2: served body contains `id="t-wrench"`), `/assets/icons/empty-drafts-dark.svg` 200 svg, `/app.js` 200 js, `/assets/..%2f..%2fpyproject.toml` 404 (traversal guard intact).
 - `python3 scripts/validate-report.py docs/reports/DASH-004-vibe-asset-packs.md --require-patch` → PASSED.
+- Wheel packaging (neon `unverifiable-here`, resolved locally): `uv build --wheel` → all 9 `assets/icons/*.svg` present in `spool-0.1.0-py3-none-any.whl`.
 - No `app.js`/`index.html` changes — nothing references `t-*` yet (expected per prompt).
 
 ## Round-2 resolution (t-wrench → done)

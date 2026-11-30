@@ -229,6 +229,13 @@ class WebAssetTests(unittest.TestCase):
             self.assertIn("image/svg+xml", r.headers["Content-Type"])
         with self._get("/assets/brand/glyphs.svg") as r:
             self.assertIn("i-overview", r.read().decode())
+        # DASH-004 (neon round 7): Pack A sprite + Pack D illustrations are served too
+        with self._get("/assets/icons/tools.svg") as r:
+            body = r.read().decode()
+            self.assertIn("image/svg+xml", r.headers["Content-Type"])
+            self.assertIn('id="t-wrench"', body)
+        with self._get("/assets/icons/empty-drafts-dark.svg") as r:
+            self.assertIn("image/svg+xml", r.headers["Content-Type"])
         with self._get("/assets/brand/icon-light.svg") as r:
             self.assertIn("image/svg+xml", r.headers["Content-Type"])
 
@@ -250,25 +257,35 @@ class WebAssetTests(unittest.TestCase):
     def test_no_remote_urls_in_assets(self) -> None:
         web = dashboard.WEB_DIR
         self.assertTrue(web.is_dir(), "web/ assets must ship next to dashboard.py")
-        for f in web.rglob("*"):
-            if not f.is_file():
-                continue
-            if f.suffix == ".md":
-                continue  # prose docs (brand-notes.md) may mention http://; not loaded by the page
+        repo = Path(__file__).resolve().parent.parent
+        # DASH-004 (neon round 7): scan SVGs outside web/ too — the Pack B widget
+        # icons in omarchy/local.anki/ are loaded by the bar widget, not the page
+        svg_files = [f for f in web.rglob("*.svg") if f.is_file()]
+        svg_files += sorted((repo / "omarchy" / "local.anki").glob("*.svg"))
+        self.assertTrue(svg_files)
+        for f in svg_files:
             text = f.read_text(encoding="utf-8", errors="replace")
-            if f.suffix == ".svg":
-                # xmlns namespace is required and local; strip it, then forbid ANY remote ref
-                scan = text.replace('xmlns="http://www.w3.org/2000/svg"', "").replace("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", "")
-                self.assertNotRegex(scan, r'(?i)https?://', str(f))
-                self.assertNotRegex(scan, r'(?i)(?:xlink:)?href\s*=\s*["\']?//', str(f))  # protocol-relative
-                self.assertNotRegex(scan, r'(?i)<script', str(f))
-                self.assertNotRegex(scan, r'(?i)\son\w+\s*=', str(f))       # inline event handlers
-                self.assertNotRegex(scan, r'(?i)<image\b', str(f))
-                self.assertNotRegex(scan, r'(?i)url\(\s*["\']?https?', str(f))
-            else:
-                self.assertNotRegex(text, r'(?i)https?://', str(f))
-                self.assertNotRegex(text, r'["\']//', str(f))
-                self.assertNotRegex(text, r'(?i)<script[^>]+src\s*=\s*["\']?https?', str(f))
+            # xmlns namespace is required and local; strip it, then forbid ANY remote ref
+            scan = text.replace('xmlns="http://www.w3.org/2000/svg"', "").replace("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", "")
+            self.assertNotRegex(scan, r'(?i)https?://', str(f))
+            self.assertNotRegex(scan, r'(?i)(?:xlink:)?href\s*=\s*["\']?//', str(f))  # protocol-relative
+            self.assertNotRegex(scan, r'(?i)<script', str(f))
+            self.assertNotRegex(scan, r'(?i)\son\w+\s*=', str(f))       # inline event handlers
+            self.assertNotRegex(scan, r'(?i)<image\b', str(f))
+            self.assertNotRegex(scan, r'(?i)url\(\s*["\']?https?', str(f))
+            # roadmap rule 1: no text/foreignObject/style in icons; rule 2: never loom's vermilion
+            self.assertNotRegex(scan, r'(?i)<text\b', str(f))
+            self.assertNotRegex(scan, r'(?i)<foreignobject\b', str(f))
+            self.assertNotRegex(scan, r'(?i)<style\b', str(f))
+            self.assertNotRegex(scan, r'(?i)(?:data|javascript)\s*:', str(f))
+            self.assertNotRegex(scan, r'(?i)#e2552d', str(f))
+        for f in web.rglob("*"):
+            if not f.is_file() or f.suffix in (".md", ".svg"):
+                continue  # prose docs (brand-notes.md) may mention http://; SVGs scanned above
+            text = f.read_text(encoding="utf-8", errors="replace")
+            self.assertNotRegex(text, r'(?i)https?://', str(f))
+            self.assertNotRegex(text, r'["\']//', str(f))
+            self.assertNotRegex(text, r'(?i)<script[^>]+src\s*=\s*["\']?https?', str(f))
 
     def test_glyph_contract_and_payload_keys(self) -> None:
         web = dashboard.WEB_DIR
@@ -357,7 +374,10 @@ class WebAssetTests(unittest.TestCase):
         self.assertLessEqual(tools.stat().st_size, 8 * 1024, "roadmap rule 6: sprite <= 8 KB")
         root = ET.fromstring(tools.read_text(encoding="utf-8"))
         self.assertEqual(root.get("style"), "display:none", "sprite root hidden")
-        symbols = {s.get("id"): s for s in root.iter(NS + "symbol")}
+        sym_list = list(root.iter(NS + "symbol"))
+        symbols = {s.get("id"): s for s in sym_list}
+        self.assertEqual(len(sym_list), len(symbols), "duplicate <symbol> ids in tools.svg")
+        self.assertEqual(len(symbols), len(ROADMAP_T), "sprite must define exactly the roadmap ids")
         for tid in ROADMAP_T:
             self.assertIn(tid, symbols, tid)
             s = symbols[tid]
@@ -387,7 +407,9 @@ class WebAssetTests(unittest.TestCase):
             text = f.read_text(encoding="utf-8")
             r = ET.fromstring(text)
             self.assertEqual(r.get("viewBox"), "0 0 24 24", name)
-            self.assertNotIn(NS + "use", [e.tag for e in r.iter()], name)
+            tags = [e.tag for e in r.iter()]
+            self.assertNotIn(NS + "use", tags, name)
+            self.assertNotIn(NS + "g", tags, name)  # flat: no groups either (Qt SVG)
             self.assertFalse(any(e.get("transform") for e in r.iter()), name)
             self.assertNotIn("currentColor", text, name)
 

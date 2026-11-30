@@ -23,6 +23,7 @@
 │   │   └── USER-GUIDE.md
 │   ├── prompts
 │   │   ├── DASH-002-WEB-ASSETS-PROMPT.md
+│   │   ├── DASH-004-ADD-T-WRENCH.md
 │   │   ├── DASH-004-PROCESS-ASSETS.md
 │   │   ├── STANDALONE-ADOPTION-PROMPT.md
 │   │   └── STANDALONE-PROMPT-TEMPLATE.md
