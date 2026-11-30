@@ -65,7 +65,7 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
 | `mcp_server.py` | `spool-mcp` | `anki-memory` MCP stdio server (query + draft to inbox) |
 | `hub.py` | `spool-hub` | fzf command palette over all tools |
 
-- **`tests/`**: hermetic unittest suite (101 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
+- **`tests/`**: hermetic unittest suite (115 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
 - **`docs/`**: context, tasks, decisions, reports, guides, specs.
 - **`scripts/`**: `apc-bundle.sh`, `task-worktree.sh`, `validate-report.py`, `install-bin.sh` (symlink entrypoints into `~/.local/bin`).
 
@@ -148,7 +148,7 @@ This project is coordinated by Luke relaying work between two distinct entities:
   (FUT-011), loom hook (FUT-001), image occlusion (FUT-002), plus the
   dashboard pair: `spool-dashboard` (web, :8090) + `spool-tui` (curses) with
   designer brand art (DASH-001…004). Open: FUT-004 polyglot audio models,
-  DASH-004 future asset packs.
+  DASH-004 Packs A/B/D done; future packs C/E/F.
 - **Deployment:** `~/.local/bin/*` symlinks track the master checkout via
   `scripts/install-bin.sh` (all task branches are merged; 25 `spool-*` commands
   + `anki-*` aliases on PATH). `pip install -e .` is PEP 668-blocked on this

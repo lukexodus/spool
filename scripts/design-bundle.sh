@@ -91,7 +91,7 @@ fi
 
 # --- README for the designer ------------------------------------------------
 cat >"$STAGE/README.md" <<'EOF'
-# spool dashboard — brand graphics brief (DASH-002)
+# spool dashboard — design bundle (frozen brand + extensible icon packs)
 
 Everything needed to design spool's dashboard brand assets.
 
@@ -111,12 +111,14 @@ Everything needed to design spool's dashboard brand assets.
 
 ## What to deliver
 
-Per the task prompt: brand files go in `spool-web/assets/brand/` (frozen contract,
-replace placeholders), future icon packs in `spool-web/assets/icons/`. The shipped
-brand art is already real (DASH-002 delivered):
-`logo-dark.svg`, `logo-light.svg`, `favicon-dark.svg`, `favicon-light.svg`,
-`icon-dark.svg`, `icon-light.svg`, `glyphs.svg` (optional: `og-image.svg`,
-`brand-notes.md`). Do not modify `.py` / `.html` / `.css` / `.js`.
+Two asset areas, different rules:
+- `spool-web/assets/brand/` — **frozen contract** (already shipped by DASH-002:
+  `logo|favicon|icon` dark+light pairs, `glyphs.svg` with pinned `i-*` ids,
+  `og-image.svg`, `brand-notes.md`). Do not modify — tests pin it.
+- `spool-web/assets/icons/` — **extensible packs** per `prompt/FUTURE-ASSETS-SPEC.md`
+  (Pack A `tools.svg` with `t-*` symbols, Pack D empty-state illustrations).
+  DASH-004 packs are already delivered there; extend by adding ids/files only.
+Do not modify `.py` / `.html` / `.css` / `.js`.
 
 Return each as complete SVG source. The operator drops them in place and runs
 `python3 -m unittest tests.test_dashboard -v` plus `spool-dashboard`.
@@ -150,6 +152,25 @@ def glyph_row() -> str:
         for f, ids in by_file.items() for g in ids)
     return f'<div class="row">{cells}</div>'
 
+# DASH-004: non-sprite SVGs under assets/icons/ are the Pack D illustrations
+illus = []
+for f in sprites:
+    if f.parent.name != "icons":
+        continue
+    try:
+        r = ET.fromstring(f.read_text(encoding="utf-8"))
+    except ET.ParseError:
+        continue
+    if not any(s.get("id") for s in r.iter(NS + "symbol")):
+        illus.append(f)
+
+def illus_row(variant: str) -> str:
+    cells = "".join(
+        f'<figure><img class="il" src="../spool-web/assets/{f.relative_to(assets)}" alt="{f.stem}">'
+        f"<figcaption>{f.name}</figcaption></figure>"
+        for f in illus if f.name.endswith(f"-{variant}.svg"))
+    return f'<div class="row">{cells}</div>'
+
 html = f"""<!doctype html><meta charset="utf-8"><title>spool brand preview</title>
 <style>
 body{{margin:0;font:13px/1.5 ui-monospace,Menlo,monospace}}
@@ -162,6 +183,7 @@ figcaption{{font-size:10px;opacity:.6}}
 img.logo{{height:22px}} img.fav{{width:32px;height:32px}} img.icon{{width:96px;height:96px}}
 .gi{{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;
      stroke-linecap:round;stroke-linejoin:round}}
+.il{{width:240px;height:160px}}
 .accent{{color:#e0a458}} .ok{{color:#7fb069}} .bad{{color:#e06c5b}}
 </style>
 <section class="pane dark">
@@ -171,9 +193,13 @@ img.logo{{height:22px}} img.fav{{width:32px;height:32px}} img.icon{{width:96px;h
     <figure><img class="fav" src="../spool-web/assets/brand/favicon-dark.svg" alt=""><figcaption>favicon-dark · 32px</figcaption></figure>
     <figure><img class="icon" src="../spool-web/assets/brand/icon-dark.svg" alt=""><figcaption>icon-dark · 96px</figcaption></figure>
   </div>
-  <h2>glyph sprite at 13px (currentColor: default / accent / ok / bad)</h2>
+  <h2>glyph sprites at 13px (currentColor: default / accent / ok / bad)</h2>
   {glyph_row()}
   <div class="row accent">{glyph_row()}</div>
+  <div class="row ok">{glyph_row()}</div>
+  <div class="row bad">{glyph_row()}</div>
+  <h2>empty-state illustrations · 240×160 (dark variants)</h2>
+  {illus_row("dark")}
 </section>
 <section class="pane light">
   <h2>light canvas #f3eee4</h2>
@@ -182,10 +208,13 @@ img.logo{{height:22px}} img.fav{{width:32px;height:32px}} img.icon{{width:96px;h
     <figure><img class="fav" src="../spool-web/assets/brand/favicon-light.svg" alt=""><figcaption>favicon-light · 32px</figcaption></figure>
     <figure><img class="icon" src="../spool-web/assets/brand/icon-light.svg" alt=""><figcaption>icon-light · 96px</figcaption></figure>
   </div>
+  <h2>glyph sprites at 13px + illustrations (light variants)</h2>
+  {glyph_row()}
+  {illus_row("light")}
 </section>
 """
 out.write_text(html, encoding="utf-8")
-print(f"preview: {sum(len(v) for v in by_file.values())} glyphs in {len(by_file)} sprites")
+print(f"preview: {sum(len(v) for v in by_file.values())} glyphs in {len(by_file)} sprites, {len(illus)} illustrations")
 PY
 
 # --- manifest ---------------------------------------------------------------

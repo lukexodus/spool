@@ -229,6 +229,13 @@ class WebAssetTests(unittest.TestCase):
             self.assertIn("image/svg+xml", r.headers["Content-Type"])
         with self._get("/assets/brand/glyphs.svg") as r:
             self.assertIn("i-overview", r.read().decode())
+        # DASH-004 (neon round 7): Pack A sprite + Pack D illustrations are served too
+        with self._get("/assets/icons/tools.svg") as r:
+            body = r.read().decode()
+            self.assertIn("image/svg+xml", r.headers["Content-Type"])
+            self.assertIn('id="t-wrench"', body)
+        with self._get("/assets/icons/empty-drafts-dark.svg") as r:
+            self.assertIn("image/svg+xml", r.headers["Content-Type"])
         with self._get("/assets/brand/icon-light.svg") as r:
             self.assertIn("image/svg+xml", r.headers["Content-Type"])
 
@@ -250,25 +257,35 @@ class WebAssetTests(unittest.TestCase):
     def test_no_remote_urls_in_assets(self) -> None:
         web = dashboard.WEB_DIR
         self.assertTrue(web.is_dir(), "web/ assets must ship next to dashboard.py")
-        for f in web.rglob("*"):
-            if not f.is_file():
-                continue
-            if f.suffix == ".md":
-                continue  # prose docs (brand-notes.md) may mention http://; not loaded by the page
+        repo = Path(__file__).resolve().parent.parent
+        # DASH-004 (neon round 7): scan SVGs outside web/ too — the Pack B widget
+        # icons in omarchy/local.anki/ are loaded by the bar widget, not the page
+        svg_files = [f for f in web.rglob("*.svg") if f.is_file()]
+        svg_files += sorted((repo / "omarchy" / "local.anki").glob("*.svg"))
+        self.assertTrue(svg_files)
+        for f in svg_files:
             text = f.read_text(encoding="utf-8", errors="replace")
-            if f.suffix == ".svg":
-                # xmlns namespace is required and local; strip it, then forbid ANY remote ref
-                scan = text.replace('xmlns="http://www.w3.org/2000/svg"', "").replace("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", "")
-                self.assertNotRegex(scan, r'(?i)https?://', str(f))
-                self.assertNotRegex(scan, r'(?i)(?:xlink:)?href\s*=\s*["\']?//', str(f))  # protocol-relative
-                self.assertNotRegex(scan, r'(?i)<script', str(f))
-                self.assertNotRegex(scan, r'(?i)\son\w+\s*=', str(f))       # inline event handlers
-                self.assertNotRegex(scan, r'(?i)<image\b', str(f))
-                self.assertNotRegex(scan, r'(?i)url\(\s*["\']?https?', str(f))
-            else:
-                self.assertNotRegex(text, r'(?i)https?://', str(f))
-                self.assertNotRegex(text, r'["\']//', str(f))
-                self.assertNotRegex(text, r'(?i)<script[^>]+src\s*=\s*["\']?https?', str(f))
+            # xmlns namespace is required and local; strip it, then forbid ANY remote ref
+            scan = text.replace('xmlns="http://www.w3.org/2000/svg"', "").replace("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", "")
+            self.assertNotRegex(scan, r'(?i)https?://', str(f))
+            self.assertNotRegex(scan, r'(?i)(?:xlink:)?href\s*=\s*["\']?//', str(f))  # protocol-relative
+            self.assertNotRegex(scan, r'(?i)<script', str(f))
+            self.assertNotRegex(scan, r'(?i)\son\w+\s*=', str(f))       # inline event handlers
+            self.assertNotRegex(scan, r'(?i)<image\b', str(f))
+            self.assertNotRegex(scan, r'(?i)url\(\s*["\']?https?', str(f))
+            # roadmap rule 1: no text/foreignObject/style in icons; rule 2: never loom's vermilion
+            self.assertNotRegex(scan, r'(?i)<text\b', str(f))
+            self.assertNotRegex(scan, r'(?i)<foreignobject\b', str(f))
+            self.assertNotRegex(scan, r'(?i)<style\b', str(f))
+            self.assertNotRegex(scan, r'(?i)(?:data|javascript)\s*:', str(f))
+            self.assertNotRegex(scan, r'(?i)#e2552d', str(f))
+        for f in web.rglob("*"):
+            if not f.is_file() or f.suffix in (".md", ".svg"):
+                continue  # prose docs (brand-notes.md) may mention http://; SVGs scanned above
+            text = f.read_text(encoding="utf-8", errors="replace")
+            self.assertNotRegex(text, r'(?i)https?://', str(f))
+            self.assertNotRegex(text, r'["\']//', str(f))
+            self.assertNotRegex(text, r'(?i)<script[^>]+src\s*=\s*["\']?https?', str(f))
 
     def test_glyph_contract_and_payload_keys(self) -> None:
         web = dashboard.WEB_DIR
@@ -331,6 +348,70 @@ class WebAssetTests(unittest.TestCase):
         # size budget from the DASH-002 brief: brand dir must stay <= 40 KB
         total = sum(f.stat().st_size for f in brand.rglob("*") if f.is_file())
         self.assertLessEqual(total, 40 * 1024, f"brand dir is {total} bytes")
+
+    def test_icon_pack_sprites_and_widget_icons(self) -> None:
+        """DASH-004: Pack A tools sprite + Pack D illustrations under assets/icons/,
+        Pack B widget icons in omarchy/local.anki/. Remote-URL scan above already
+        covers the new files (it rglobs all of web/)."""
+        import xml.etree.ElementTree as ET
+        NS = "{http://www.w3.org/2000/svg}"
+        assets = dashboard.WEB_DIR / "assets"
+        # every SVG under assets/ (brand + icons) must be valid XML
+        svgs = sorted(assets.rglob("*.svg"))
+        self.assertTrue(svgs)
+        for f in svgs:
+            root = ET.fromstring(f.read_text(encoding="utf-8"))
+            self.assertEqual(root.tag, NS + "svg", f.name)
+        # Pack A sprite — all 27 ids from docs/specs/brand-assets-roadmap.md must exist
+        # (DASH-004: t-wrench was delivered in the round-2 zip; the sprite may only
+        # grow by adding roadmap ids, never rename/remove).
+        ROADMAP_T = ["t-capture", "t-triage", "t-sync", "t-conflict", "t-merge",
+                     "t-loom", "t-yomitan", "t-shadow", "t-bridge", "t-occlusion",
+                     "t-mcp", "t-review", "t-audio", "t-globe", "t-book", "t-wrench",
+                     "t-code", "t-bell", "t-calendar", "t-search", "t-refresh",
+                     "t-external", "t-hub", "t-gear", "t-plus", "t-trash", "t-edit"]
+        tools = assets / "icons" / "tools.svg"
+        self.assertLessEqual(tools.stat().st_size, 8 * 1024, "roadmap rule 6: sprite <= 8 KB")
+        root = ET.fromstring(tools.read_text(encoding="utf-8"))
+        self.assertEqual(root.get("style"), "display:none", "sprite root hidden")
+        sym_list = list(root.iter(NS + "symbol"))
+        symbols = {s.get("id"): s for s in sym_list}
+        self.assertEqual(len(sym_list), len(symbols), "duplicate <symbol> ids in tools.svg")
+        self.assertEqual(len(symbols), len(ROADMAP_T), "sprite must define exactly the roadmap ids")
+        for tid in ROADMAP_T:
+            self.assertIn(tid, symbols, tid)
+            s = symbols[tid]
+            self.assertEqual(s.get("viewBox"), "0 0 24 24", tid)
+            self.assertEqual(s.get("fill"), "none", tid)
+            self.assertEqual(s.get("stroke"), "currentColor", tid)
+            self.assertEqual(s.get("stroke-width"), "1.8", tid)
+            self.assertEqual(s.get("stroke-linecap"), "round", tid)
+            self.assertEqual(s.get("stroke-linejoin"), "round", tid)
+        for tid in symbols:  # never rename/remove; only roadmap ids allowed
+            self.assertIn(tid, ROADMAP_T, tid)
+        # Pack D illustrations: 240x160 dark+light pairs
+        for stem in ("empty-drafts", "empty-leeches", "offline", "error"):
+            for variant in ("dark", "light"):
+                f = assets / "icons" / f"{stem}-{variant}.svg"
+                self.assertTrue(f.is_file(), f.name)
+                r = ET.fromstring(f.read_text(encoding="utf-8"))
+                self.assertEqual(r.get("viewBox"), "0 0 240 160", f.name)
+        # roadmap rule 6: whole assets/ tree <= 60 KB
+        total = sum(f.stat().st_size for f in assets.rglob("*") if f.is_file())
+        self.assertLessEqual(total, 60 * 1024, f"assets tree is {total} bytes")
+        # Pack B widget icons: exist, 24x24, flat (no <use>/transform/currentColor) for Qt SVG
+        widget = Path(__file__).resolve().parent.parent / "omarchy" / "local.anki"
+        for name in ("icon.svg", "icon-alert.svg", "icon-offline.svg"):
+            f = widget / name
+            self.assertTrue(f.is_file(), name)
+            text = f.read_text(encoding="utf-8")
+            r = ET.fromstring(text)
+            self.assertEqual(r.get("viewBox"), "0 0 24 24", name)
+            tags = [e.tag for e in r.iter()]
+            self.assertNotIn(NS + "use", tags, name)
+            self.assertNotIn(NS + "g", tags, name)  # flat: no groups either (Qt SVG)
+            self.assertFalse(any(e.get("transform") for e in r.iter()), name)
+            self.assertNotIn("currentColor", text, name)
 
 
 class HardeningTests(unittest.TestCase):

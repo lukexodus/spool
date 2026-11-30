@@ -23,6 +23,7 @@
 │   │   └── USER-GUIDE.md
 │   ├── prompts
 │   │   ├── DASH-002-WEB-ASSETS-PROMPT.md
+│   │   ├── DASH-004-ADD-T-WRENCH.md
 │   │   ├── DASH-004-PROCESS-ASSETS.md
 │   │   ├── STANDALONE-ADOPTION-PROMPT.md
 │   │   └── STANDALONE-PROMPT-TEMPLATE.md
@@ -31,6 +32,7 @@
 │   │   ├── DASH-002-claude-brand-graphics.md
 │   │   ├── DASH-002-vibe-asset-prompt.md
 │   │   ├── DASH-003-vibe-web-asset-pipeline.md
+│   │   ├── DASH-004-vibe-asset-packs.md
 │   │   ├── DASH-004-vibe-future-assets-spec.md
 │   │   ├── DOCS-001-vibe-user-guide-context-refresh.md
 │   │   ├── DOCS-002-vibe-dashboard-tui-usage-docs.md
@@ -47,6 +49,7 @@
 │   │   ├── REV-002-vibe-neon-round2-fixes.md
 │   │   ├── REV-003-vibe-neon-round3-fixes.md
 │   │   ├── REV-004-vibe-neon-round4-fixes.md
+│   │   ├── REV-005-vibe-neon-round5-fixes.md
 │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
 │   │   └── TASK-TEMPLATE.md
 │   ├── specs
@@ -64,12 +67,16 @@
 │   └── anki-binds.lua
 ├── omarchy
 │   └── local.anki
-│       └── BarWidget.qml
+│       ├── BarWidget.qml
+│       ├── icon-alert.svg
+│       ├── icon-offline.svg
+│       └── icon.svg
 ├── patch
 │   ├── DASH-001-vibe-dashboard-tui.patch
 │   ├── DASH-002-claude-brand-graphics.patch
 │   ├── DASH-002-vibe-asset-prompt.patch
 │   ├── DASH-003-vibe-web-asset-pipeline.patch
+│   ├── DASH-004-vibe-asset-packs.patch
 │   ├── DASH-004-vibe-future-assets-spec.patch
 │   ├── DOCS-001-vibe-user-guide-context-refresh.patch
 │   ├── DOCS-002-vibe-dashboard-tui-usage-docs.patch
@@ -86,6 +93,7 @@
 │   ├── REV-002-vibe-neon-round2-fixes.patch
 │   ├── REV-003-vibe-neon-round3-fixes.patch
 │   ├── REV-004-vibe-neon-round4-fixes.patch
+│   ├── REV-005-vibe-neon-round5-fixes.patch
 │   └── SCRAPE-001-gemini-summrize-scraper.patch
 ├── scripts
 │   ├── apc-bundle.sh
@@ -109,16 +117,26 @@
 │       │   └── tiers.py
 │       ├── web
 │       │   ├── assets
-│       │   │   └── brand
-│       │   │       ├── brand-notes.md
-│       │   │       ├── favicon-dark.svg
-│       │   │       ├── favicon-light.svg
-│       │   │       ├── glyphs.svg
-│       │   │       ├── icon-dark.svg
-│       │   │       ├── icon-light.svg
-│       │   │       ├── logo-dark.svg
-│       │   │       ├── logo-light.svg
-│       │   │       └── og-image.svg
+│       │   │   ├── brand
+│       │   │   │   ├── brand-notes.md
+│       │   │   │   ├── favicon-dark.svg
+│       │   │   │   ├── favicon-light.svg
+│       │   │   │   ├── glyphs.svg
+│       │   │   │   ├── icon-dark.svg
+│       │   │   │   ├── icon-light.svg
+│       │   │   │   ├── logo-dark.svg
+│       │   │   │   ├── logo-light.svg
+│       │   │   │   └── og-image.svg
+│       │   │   └── icons
+│       │   │       ├── empty-drafts-dark.svg
+│       │   │       ├── empty-drafts-light.svg
+│       │   │       ├── empty-leeches-dark.svg
+│       │   │       ├── empty-leeches-light.svg
+│       │   │       ├── error-dark.svg
+│       │   │       ├── error-light.svg
+│       │   │       ├── offline-dark.svg
+│       │   │       ├── offline-light.svg
+│       │   │       └── tools.svg
 │       │   ├── app.js
 │       │   ├── index.html
 │       │   └── styles.css
@@ -169,4 +187,5 @@
 │   └── test_summrize.py
 ├── AGENTS.md
 ├── pyproject.toml
-└── README.md
+├── README.md
+└── uv.lock
