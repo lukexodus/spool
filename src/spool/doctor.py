@@ -156,7 +156,7 @@ class DeckTierCheck:
                 drifted.append({"deck": deck.name, "tier": tier, "actual": None})
                 continue
             target = tiers.tier_targets()[tier]
-            if abs(float(dr) - target) > tiers.TIER_TOLERANCE:
+            if not tiers.within_tolerance(float(dr), target):  # REV-004: epsilon-aware
                 drifted.append({"deck": deck.name, "tier": tier,
                                 "actual": float(dr), "target": target})
         if drifted:

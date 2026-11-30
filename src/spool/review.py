@@ -123,9 +123,14 @@ def grade_live(gateway: AnkiGateway, card_id: int, ease: int) -> bool:
             return True
     except Exception:
         pass
+    # REV-004: no blind guiAnswerCard fallback — it grades whatever card the GUI
+    # currently shows, possibly the WRONG card. Verify guiCurrentCard first.
     try:
-        res = gateway.invoke("guiAnswerCard", ease=ease)
-        return bool(res)
+        cur = gateway.invoke("guiCurrentCard") or {}
+        if int(cur.get("cardId") or 0) == card_id:
+            return bool(gateway.invoke("guiAnswerCard", ease=ease))
+        print(f"  [grade skipped: GUI shows card {cur.get('cardId')}, wanted {card_id}]", file=sys.stderr)
+        return False
     except Exception as exc:
         print(f"  [grade failed: {exc}] — grade this card in the Anki GUI", file=sys.stderr)
         return False
@@ -145,14 +150,22 @@ def run_session(cards: List[ReviewCard], gateway: AnkiGateway, shuffle: bool,
     for i, card in enumerate(queue, 1):
         print_fn(f"── {i}/{len(queue)} [{card.deck}] (lapses={card.lapses}) card={card.card_id}")
         print_fn(f"FRONT: {card.front}\n")
-        ans = input_fn("[Enter] show answer · q quit · s skip: ").strip().lower()
+        try:
+            ans = input_fn("[Enter] show answer · q quit · s skip: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print_fn("\nsession ended")
+            return stats
         if ans == "q":
             break
         if ans == "s":
             stats["skipped"] += 1
             continue
         print_fn(f"BACK: {card.back}\n")
-        g = input_fn("grade 1=Again 2=Hard 3=Good 4=Easy (s=skip, q=quit): ").strip().lower()
+        try:
+            g = input_fn("grade 1=Again 2=Hard 3=Good 4=Easy (s=skip, q=quit): ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print_fn("\nsession ended")
+            return stats
         if g == "q":
             break
         if g == "s":

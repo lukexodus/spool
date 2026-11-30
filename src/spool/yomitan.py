@@ -66,6 +66,9 @@ def note_to_draft_block(note: Dict[str, Any]) -> str:
         "<!-- status: draft -->",
         "<!-- source: yomitan -->",
     ]
+    # REV-004: custom note types must carry an explicit model directive
+    if model.lower() not in ("basic", "cloze"):
+        lines.append(f"<!-- model: {_sanitize_directive_value(model)} -->")
     if tags:
         lines.append(f"<!-- tags: [{', '.join(tags)}] -->")
     return "\n".join(lines) + "\n\n" + body
@@ -127,10 +130,14 @@ def make_handler(state: ShimState):
                 if len(state.requests) > 1000:  # bounded ring buffer
                     del state.requests[: len(state.requests) - 1000]
             action = body.get("action")
-            params = body.get("params") or {}
+            params = body.get("params")
+            if not isinstance(params, dict):  # REV-004: malformed payloads must not 500
+                params = {}
 
             if action == "addNote":
-                note = params.get("note") or {}
+                note = params.get("note")
+                if not isinstance(note, dict):
+                    note = {}
                 block = note_to_draft_block(note)
                 with state.lock:
                     append_draft(state.inbox, block)
@@ -140,9 +147,16 @@ def make_handler(state: ShimState):
                 self._reply(fake_id)
             elif action == "multi":
                 results = []
-                for sub in params.get("actions") or []:
+                subs = params.get("actions")
+                for sub in subs if isinstance(subs, list) else []:
+                    if not isinstance(sub, dict):
+                        results.append(None)
+                        continue
                     if sub.get("action") == "addNote":
-                        note = (sub.get("params") or {}).get("note") or {}
+                        sub_params = sub.get("params")
+                        note = (sub_params or {}).get("note") if isinstance(sub_params, dict) else None
+                        if not isinstance(note, dict):
+                            note = {}
                         with state.lock:
                             append_draft(state.inbox, note_to_draft_block(note))
                             state.drafted += 1
@@ -175,6 +189,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     inbox = Path(args.inbox).expanduser() if args.inbox else default_paths().inbox_md
     state = ShimState(inbox)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(state))
+    server.daemon_threads = True  # REV-004: a stalled socket must not block Ctrl-C
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"WARNING: binding to non-loopback {args.host} — the shim writes drafts to "
+              f"{inbox}; do not expose it to untrusted networks.", flush=True)
     print(f"spool-yomitan shim on http://{args.host}:{args.port} -> drafts to {inbox} "
           f"(point Yomitan's AnkiConnect URL here)", flush=True)
     try:

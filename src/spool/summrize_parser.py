@@ -454,6 +454,9 @@ def sanitize_card_body_for_sync_md(text: str) -> str:
     safe_lines: List[str] = []
     for line in text.splitlines():
         stripped = line.strip()
+        if "<!--" in line or "-->" in line:
+            line = line.replace("<!--", "&lt;!--")  # REV-004: no directive injection from scraped text
+        stripped = line.strip()
         if stripped == "---":
             safe_lines.append("— — —")
         elif re.match(r"^Q:\s*", line):

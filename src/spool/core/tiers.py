@@ -57,11 +57,17 @@ def target_retention(deck_name: str) -> Optional[float]:
     return tier_targets().get(tier) if tier else None
 
 
+def within_tolerance(actual: float, target: float) -> bool:
+    """REV-004: tolerance comparison with float epsilon — 0.88 vs 0.90 is exactly
+    0.02 by intent but 0.020000000000000018 in IEEE-754."""
+    return abs(float(actual) - float(target)) <= TIER_TOLERANCE + _EPS
+
+
 def tier_of_preset_target(target: Optional[float]) -> Optional[Tuple[str, float]]:
     """Reverse lookup: which tier (if any) does this desiredRetention belong to."""
     if target is None:
         return None
     for prefix, t in tier_targets().items():
-        if abs(target - t) <= TIER_TOLERANCE + _EPS:
+        if within_tolerance(target, t):
             return (prefix, t)
     return None

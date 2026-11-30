@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -27,12 +29,23 @@ DEFAULT_SCAN_ROOTS = [
 ]
 
 
+def _read_text_safe(fpath: Path) -> Optional[str]:
+    """REV-004: a bad-encoding file must not crash triage — skip it."""
+    try:
+        return fpath.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"[skip] {fpath}: {exc}", file=sys.stderr)
+        return None
+
+
 def collect_drafts(paths: List[str]) -> List[Tuple[Path, int, str, str, str]]:
     """Return list of (file_path, card_index, deck, preview_line, raw_block) for draft cards."""
     files = anki_sync_md.collect_target_files(paths)
     drafts: List[Tuple[Path, int, str, str, str]] = []
     for fpath in files:
-        raw_content = fpath.read_text(encoding="utf-8")
+        raw_content = _read_text_safe(fpath)
+        if raw_content is None:
+            continue
         meta, body = anki_sync_md.parse_frontmatter(raw_content)
         blocks = anki_sync_md.split_card_blocks(body)
         for idx, blk in enumerate(blocks):
@@ -52,7 +65,9 @@ def rewrite_card_in_file(
     action: str,
 ) -> None:
     """Approve or delete a specific card index inside a `.cards.md` file."""
-    raw_content = file_path.read_text(encoding="utf-8")
+    raw_content = _read_text_safe(file_path)
+    if raw_content is None:
+        return
     meta, body = anki_sync_md.parse_frontmatter(raw_content)
 
     fm_prefix = ""
@@ -72,7 +87,13 @@ def rewrite_card_in_file(
             blocks[card_index], "status", "approved"
         )
     elif action == "delete":
-        blocks.pop(card_index)
+        blk = blocks[card_index]
+        if re.search(r"<!--\s*anki-id\s*:", blk, re.IGNORECASE):
+            # REV-004: tombstone synced cards (status: delete) so the next
+            # sync_md run deletes the Anki note instead of orphaning it
+            blocks[card_index] = anki_sync_md.upsert_directive(blk, "status", "delete")
+        else:
+            blocks.pop(card_index)
 
     if blocks:
         joined = "\n---\n".join(b.strip("\n") for b in blocks)
@@ -180,7 +201,8 @@ def run_interactive(paths: List[str]) -> int:
                 print(f"[DELETED DRAFT] {target_file.name} #{card_idx + 1}")
             elif key == "ctrl-e":
                 editor = os.environ.get("EDITOR") or "nvim"
-                subprocess.run([editor, str(target_file)], check=False)
+                # REV-004: $EDITOR may carry flags ("code --wait") — split it
+                subprocess.run(shlex.split(editor) + [str(target_file)], check=False)
                 touched_files.add(target_file)
 
     if touched_files:

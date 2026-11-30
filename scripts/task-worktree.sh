@@ -125,7 +125,11 @@ handoff)
       if ! command -v python3 >/dev/null 2>&1 && command -v python >/dev/null 2>&1; then
         PYTHON_BIN="python"
       fi
-      "$PYTHON_BIN" "$TARGET_DIR/scripts/validate-report.py" "$report_file" --repo-root "$TARGET_DIR" || echo "  [WARNING] Report validation returned issues."
+      # REV-004: a failed validation must fail the handoff (and thus block merge)
+      if ! "$PYTHON_BIN" "$TARGET_DIR/scripts/validate-report.py" "$report_file" --repo-root "$TARGET_DIR"; then
+        echo "  [ERROR] Report validation FAILED for $report_file" >&2
+        exit 1
+      fi
     fi
   else
     echo "  [WARNING] No report file found in docs/reports/ matching $task_id"
@@ -174,7 +178,11 @@ merge)
 
   # 5. Run handoff audit check
   echo "Running pre-merge audit..."
-  "$0" handoff "$task_id"
+  # REV-004: abort the merge if the handoff audit fails (e.g. report validation)
+  if ! "$0" handoff "$task_id"; then
+    echo "ERROR: Pre-merge audit failed for $task_id; merge aborted." >&2
+    exit 1
+  fi
 
   echo ""
   echo "Merging '$BRANCH_NAME' into '$CURRENT_BRANCH'..."

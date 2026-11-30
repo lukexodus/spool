@@ -205,8 +205,10 @@ class McpToolTests(unittest.TestCase):
         self.assertIn("outside default scan roots", str(resp))
 
     def _result(self, resp) -> dict:
-        self.assertNotIn("error", resp.get("result", {}).get("content", [{}])[0].get("text", "")[:0] or "x")
+        # REV-004: the old `[:0] or "x"` made this assertion vacuous — check the real text
         text = resp["result"]["content"][0]["text"]
+        self.assertNotIn('"error"', text[:200])
+        self.assertNotIn("error:", text[:200])
         self.assertFalse(resp["result"].get("isError", False), text)
         return json.loads(text)
 

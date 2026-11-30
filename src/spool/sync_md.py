@@ -718,8 +718,13 @@ def upsert_directive(raw_block: str, name: str, value: str) -> str:
     """Insert or update a single HTML comment directive at the top of a card block."""
     directive = f"<!-- {name}: {value} -->"
     pattern = re.compile(rf"<!--\s*{re.escape(name)}\s*:.*?-->", re.IGNORECASE)
-    if pattern.search(raw_block):
-        return pattern.sub(directive, raw_block, count=1)
+    matches = list(pattern.finditer(raw_block))
+    if matches:
+        # REV-004: replace the first occurrence and drop any later duplicates
+        # (previously duplicates trailed the block forever)
+        first = matches[0]
+        tail = pattern.sub("", raw_block[first.end():])
+        return raw_block[: first.start()] + directive + tail
     leading_ws = raw_block[: len(raw_block) - len(raw_block.lstrip("\n"))]
     rest = raw_block.lstrip("\n")
     return f"{leading_ws}{directive}\n{rest}"
@@ -915,16 +920,23 @@ def sync_file(
             else:
                 assert client is not None
                 client.ensure_deck(card.deck, dry_run=False)
-                note_id = client.invoke(
-                    "addNote",
-                    note={
-                        "deckName": card.deck,
-                        "modelName": model_name,
-                        "fields": fields,
-                        "options": {"allowDuplicate": False},
-                        "tags": effective_tags,
-                    },
-                )
+                try:
+                    note_id = client.invoke(
+                        "addNote",
+                        note={
+                            "deckName": card.deck,
+                            "modelName": model_name,
+                            "fields": fields,
+                            "options": {"allowDuplicate": False},
+                            "tags": effective_tags,
+                        },
+                    )
+                except AnkiConnectError as exc:
+                    # REV-004: keep going; the file is still flushed below with prior anki-ids intact
+                    print(f"[ERROR] {file_path.name} #{idx + 1} addNote: {exc}", file=sys.stderr)
+                    stats["errors"] += 1
+                    updated_blocks.append(raw_block)
+                    continue
                 if should_suspend:
                     suspend_note_cards(client, int(note_id))
                 new_block = upsert_directive(raw_block, "anki-hash", card_hash)
@@ -958,10 +970,21 @@ def sync_file(
                         note={"id": card.anki_id, "fields": fields},
                     )
                     sync_note_tags(client, card.anki_id, effective_tags)
+                    # REV-004: honor <!-- deck: ... --> changes on existing notes
+                    _cids = client.invoke("findCards", query=f"nid:{card.anki_id}") or []
+                    if _cids:
+                        _cinfo = client.invoke("cardsInfo", cards=_cids) or []
+                        _cur_deck = _cinfo[0].get("deckName") if _cinfo else None
+                        if _cur_deck and _cur_deck != card.deck:
+                            client.ensure_deck(card.deck, dry_run=False)
+                            client.invoke("changeDeck", cards=_cids, deck=card.deck)
+                            print(f"[MOVED] {file_path.name} #{idx + 1}: {_cur_deck} -> {card.deck}")
                     if should_suspend:
                         suspend_note_cards(client, card.anki_id)
                     new_block = upsert_directive(raw_block, "anki-hash", card_hash)
-                    mod_val = info[0].get("mod") if info and info[0] else None
+                    # REV-004: Anki bumps note.mod on update — stamp the POST-update value,
+                    # else the next spool-pull falsely flags anki_changed/conflict
+                    mod_val = _note_mod(client, card.anki_id)
                     if mod_val is not None:
                         new_block = upsert_directive(new_block, "anki-mod", str(int(mod_val)))
                     if new_block != raw_block:
@@ -1010,13 +1033,18 @@ def sync_file(
         atomic_write_text(file_path, new_content)
 
     if delete_superseded and superseded_nids:
-        sorted_nids = sorted(superseded_nids)
-        if dry_run:
-            print(f"[DRY-RUN DELETE SUPERSEDED] {len(sorted_nids)} old note(s): {sorted_nids}")
-        elif client is not None:
-            client.invoke("deleteNotes", notes=sorted_nids)
-            stats["deleted"] += len(sorted_nids)
-            print(f"[DELETED SUPERSEDED] {len(sorted_nids)} old note(s): {sorted_nids}")
+        if stats.get("errors", 0) > 0:
+            # REV-004: never delete a superseded note when any replacement in this file failed
+            print(f"[SKIP DELETE SUPERSEDED] {len(superseded_nids)} old note(s) kept — this file had sync errors",
+                  file=sys.stderr)
+        else:
+            sorted_nids = sorted(superseded_nids)
+            if dry_run:
+                print(f"[DRY-RUN DELETE SUPERSEDED] {len(sorted_nids)} old note(s): {sorted_nids}")
+            elif client is not None:
+                client.invoke("deleteNotes", notes=sorted_nids)
+                stats["deleted"] += len(sorted_nids)
+                print(f"[DELETED SUPERSEDED] {len(sorted_nids)} old note(s): {sorted_nids}")
 
     return stats
 

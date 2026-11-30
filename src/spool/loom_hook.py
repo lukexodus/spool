@@ -60,12 +60,15 @@ def watch(root: Path, interval: float, backend: str, seen: Optional[set] = None)
             if root.is_dir():
                 for sub in sorted(root.iterdir()):
                     if sub.is_dir() and (sub / "syllabus.md").is_file() and str(sub) not in seen:
-                        # REV-003: wait for the weave to settle (mtime quiet 2s) before hooking
+                        # REV-003/004: wait for the weave to settle before hooking —
+                        # quiet = newest mtime across ALL *.md in the topic is 2s old
+                        # (syllabus.md alone can appear while chapters/*.md still stream)
                         try:
-                            age = time.time() - (sub / "syllabus.md").stat().st_mtime
+                            newest = max((f.stat().st_mtime for f in sub.rglob("*.md")),
+                                         default=0.0)
                         except OSError:
                             continue
-                        if age < 2.0:
+                        if time.time() - newest < 2.0:
                             continue
                         seen.add(str(sub))
                         print(f"[hook] new topic: {sub.name}", flush=True)

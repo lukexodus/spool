@@ -185,6 +185,7 @@ def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header
         f"<!-- model: {IO_MODEL} -->",
         "<!-- status: draft -->",
         f"<!-- deck: {deck} -->",
+        "<!-- tags: image-occlusion -->",  # REV-004: keep sync_md's effective_tags == pushed tags
         f"<!-- occlusions: {occlusions_json} -->",
         f"<!-- source: image-occlusion -->",
         "",
@@ -328,8 +329,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 2
 
     if not args.dry_run:
-        append_block(out_path, block)
-        result["written"] = str(out_path)
+        stamped = block
         if args.to_anki:
             paths = default_paths()
             gateway = AnkiGateway(paths=paths, base_url=args.url or "http://127.0.0.1:8765")
@@ -337,17 +337,19 @@ def main(argv: Optional[List[str]] = None) -> int:
                                        args.extra or "Identify the occluded labels.")
             pushed = push_to_anki(gateway, args.deck, fields, image, tags=["image-occlusion"])
             result["anki"] = pushed
-            # stamp anki-id/anki-mod/anki-hash into the block we just wrote
+            # REV-004: stamp anki-id/anki-mod/anki-hash BEFORE appending, so a
+            # duplicate earlier block can never be stamped instead of the new one.
+            # Hash uses the same tags sync_md will compute (block tags + ai-draft).
             card = sync_md.parse_card_block(block, 0, {"deck": args.deck})
             model, flds = sync_md.extract_fields(card, out_path.parent, None, dry_run=True)
-            h = sync_md.compute_card_hash(args.deck, model, flds, card.tags, None)
-            stamped = sync_md.upsert_directive(block, "anki-id", str(pushed["note_id"]))
+            hash_tags = sorted(set(card.tags) | {"ai-draft"})
+            h = sync_md.compute_card_hash(args.deck, model, flds, hash_tags, None)
+            stamped = sync_md.upsert_directive(stamped, "anki-id", str(pushed["note_id"]))
             stamped = sync_md.upsert_directive(stamped, "anki-hash", h)
             if pushed.get("mod") is not None:
                 stamped = sync_md.upsert_directive(stamped, "anki-mod", str(pushed["mod"]))
-            text = out_path.read_text(encoding="utf-8")
-            # REV-003: replace only the first occurrence (duplicate blocks exist)
-            sync_md.atomic_write_text(out_path, text.replace(block, stamped, 1))
+        append_block(out_path, stamped)
+        result["written"] = str(out_path)
 
     if args.json:
         output.print_json(result)

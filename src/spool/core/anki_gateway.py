@@ -140,6 +140,16 @@ class AnkiGateway:
         finally:
             con.close()
 
+    def model_field_names(self) -> Dict[int, List[str]]:
+        """mid -> real field names decoded from notetypes.config (offline schema)."""
+        if not self.db_path.is_file():
+            return {}
+        con = self.connect()
+        try:
+            return sqlite_ro.fetch_model_field_names(con)
+        finally:
+            con.close()
+
     def models(self) -> Dict[int, str]:
         con = self.connect()
         try:
@@ -194,13 +204,17 @@ class AnkiGateway:
         con = self.connect()
         try:
             info = sqlite_ro.fetch_col_info(con)
-            did = None
             if deck_name:
-                for d in sqlite_ro.fetch_decks(con):
-                    if deck_name.lower() in d.name.lower():
-                        did = d.id
-                        break
-            return sqlite_ro.fetch_due_card_ids(con, info.days_since_crt, did=did)
+                # REV-004: collect ALL matching (sub)decks; [] when none match (never all decks)
+                dids = [d.id for d in sqlite_ro.fetch_decks(con)
+                        if deck_name.lower() in d.name.replace("\x1f", "::").lower()]
+                if not dids:
+                    return []
+                out = []
+                for d in dids:
+                    out += sqlite_ro.fetch_due_card_ids(con, info.days_since_crt, did=d)
+                return out
+            return sqlite_ro.fetch_due_card_ids(con, info.days_since_crt)
         finally:
             con.close()
 

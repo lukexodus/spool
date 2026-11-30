@@ -61,7 +61,7 @@ def sample_two_domains_sqlite(db_path: Path) -> Tuple[Optional[Dict[str, str]], 
     try:
         rows = con.execute(
             """
-            SELECT d.name, n.flds
+            SELECT replace(d.name, char(31), '::') AS name, n.flds
             FROM cards c
             JOIN notes n ON c.nid = n.id
             JOIN decks d ON c.did = d.id
@@ -73,7 +73,7 @@ def sample_two_domains_sqlite(db_path: Path) -> Tuple[Optional[Dict[str, str]], 
         if len(rows) < 2:
             rows = con.execute(
                 """
-                SELECT d.name, n.flds
+                SELECT replace(d.name, char(31), '::') AS name, n.flds
                 FROM cards c
                 JOIN notes n ON c.nid = n.id
                 JOIN decks d ON c.did = d.id

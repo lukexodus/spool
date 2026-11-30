@@ -55,7 +55,7 @@ Install via **Tools -> Add-ons -> Get Add-ons...** using the numeric codes below
 | **AnkiConnect** | `2055492159` | Exposes `http://localhost:8765` JSON-RPC API for `anki-sync-md`, `anki-due`, `anki-add-card`, and Yomitan. | **Required** |
 | **FSRS Helper** | `759844606` | Not for scheduling (native now), but adds *Advance/Postpone*, *Load Balance*, and *Easy Days* for travel/busy weeks. | **Recommended** |
 | **Review Heatmap** | `1771074083` | Pins your daily streak & review heatmap directly onto the main Deck Browser screen. | **Optional** |
-| **HyperTTS** | `1116234322` | Batch-generates high-quality neural audio (`zh-TW`, `ja-JP`, `he-IL`) into media files so audio works offline on AnkiDroid. | **Recommended (Polyglot)** |
+| **HyperTTS** | `111623432` | Batch-generates high-quality neural audio (`zh-TW`, `ja-JP`, `he-IL`) into media files so audio works offline on AnkiDroid. | **Recommended (Polyglot)** |
 | **Yomitan** (Browser) | Browser ext | Instant popup dictionary in Firefox/Chromium that sends `i+1` Japanese/Mandarin cards straight to Anki via AnkiConnect. | **Recommended (Polyglot)** |
 | **mpvacious** / **asbplayer** | mpv / ext | Mine audio + screenshots + subtitles directly from anime/podcasts/videos into Anki. | **Optional (Immersion)** |
 
@@ -105,7 +105,7 @@ You already have **Goldendict-ng** (`SUPER + SHIFT + V`) and **Tagaini Jisho** (
 * **Traditional Mandarin — Taiwan (`--domain zh`)**
   * **Strategy**: **Pinyin only (no Bopomofo/Zhuyin)**, Traditional characters, Taiwan lexical norms (e.g., 捷運, 軟體, 腳踏車) + `zh-TW` neural audio via HyperTTS.
 * **Future Spanish & Arabic**: Same `Languages-90%` preset + `anki-capture --domain auto`.
-* **Local Speech Models Already on Disk**: You have **Kokoro v1.0** (`~/tts/kokoro/kokoro-v1.0.onnx` + `voices-v1.0.bin`) for offline neural TTS (Japanese, Mandarin, English, Spanish) and **Whisper** (`~/tts/whisper-models/`) for future spoken-recall / shadowing workflows (see [Roadmap](file:///home/lukexodus/projects/spool/docs/ROADMAP-AND-IDEAS.md)).
+* **Local Speech Models Already on Disk**: You have **Kokoro v1.0** (`~/Software/TTS/kokoro/kokoro-v1.0.onnx` + `voices-v1.0.bin`) for offline neural TTS (Japanese, Mandarin, English, Spanish) and **Whisper** (`~/Software/TTS/whisper-models/`) for future spoken-recall / shadowing workflows (see [Roadmap](file:///home/lukexodus/projects/spool/docs/ROADMAP-AND-IDEAS.md)).
 
 ---
 
@@ -196,7 +196,7 @@ Your `~/.customizations/.config/hypr/bindings.lua` loads [anki-binds.lua](file:/
 * `<leader>aK` (Normal mode) -> Drafts a sidecar `.cards.md` from the current buffer via `anki-capture --file`
 
 **Omarchy Bar Widget & MCP Server**:
-* `local.anki` (`~/.config/omarchy/plugins/local.anki/`) displays today's due count in your Omarchy bar (using `anki-due --json`) and launches Anki on click.
+* `local.anki` (`~/.config/omarchy/plugins/local.anki/`) displays today's due count in your Omarchy bar (using `spool-nudge --json`, `anki-due --json` fallback) and launches Anki on click.
 * `anki-memory` (`anki-mcp`) is registered in `~/.gemini/config/mcp_config.json` and `~/.claude.json` so your coding/research agents can query due counts, weakest/lapsed concepts, and draft cards directly to your inbox.
 
 ---
@@ -226,7 +226,7 @@ All tools live in `~/projects/spool/` and are symlinked into `~/.local/bin/` (on
 | `anki-lint` (`spool-lint`) | [lint.py](file:///home/lukexodus/projects/spool/src/spool/lint.py) | Card quality linter (8 LEARNING-CONSTITUTION rules); `--json`, exit 1 on errors; also the `card-quality` check in `anki-doctor` |
 | `anki-nudge` (`spool-nudge`) | [nudge.py](file:///home/lukexodus/projects/spool/src/spool/nudge.py) | Compact due + leech hotspots + retention-alert JSON for the Omarchy bar widget (FUT-010); repo copy of the widget: `omarchy/local.anki/BarWidget.qml` |
 | `anki-leech-sweep` (`spool-leech-sweep`) | [leech_sweep.py](file:///home/lukexodus/projects/spool/src/spool/leech_sweep.py) | FUT-003: deck-filtered leech hotspot report, `--doctor` redraft (with `--vault-context`), `--suspend-new --apply` for unseen cards |
-| `anki-review` (`spool-review`) | [review.py](file:///home/lukexodus/projects/spool/src/spool/review.py) | FUT-011: terminal review TUI for due cards (grades via AnkiConnect `guiAnswerCard`); `--list --json` read-only |
+| `anki-review` (`spool-review`) | [review.py](file:///home/lukexodus/projects/spool/src/spool/review.py) | FUT-011: terminal review TUI for due cards (grades via AnkiConnect `answerCards`); `--list --json` read-only |
 | `anki-yomitan` (`spool-yomitan`) | [yomitan.py](file:///home/lukexodus/projects/spool/src/spool/yomitan.py) | FUT-013: AnkiConnect shim on :8766 — Yomitan `addNote` becomes `.cards.md` drafts (point Yomitan here instead of :8765) |
 | `anki-loom-hook` (`spool-loom-hook`) | [loom_hook.py](file:///home/lukexodus/projects/spool/src/spool/loom_hook.py) | FUT-001: hook a `loom weave` topic dir (or `--watch`) into `anki-loom-batch` drafting |
 | `anki-image-occlusion` (`spool-image-occlusion`) | [image_occlusion.py](file:///home/lukexodus/projects/spool/src/spool/image_occlusion.py) | FUT-002: diagram image → native Image Occlusion draft (tesseract auto-masks or `--manual` boxes); `--to-anki` pushes gated (suspended), `--preview` renders an HTML overlay |

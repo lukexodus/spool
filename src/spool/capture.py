@@ -379,8 +379,21 @@ def write_cards_output(
 ) -> int:
     """Write or append drafted cards to target `.cards.md` file. Returns card count."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    card_chunks = [c.strip() for c in re.split(r"\n---\n", cards_md.strip()) if c.strip()]
+    # REV-004: split on real card-block separators (code-fence safe) and strip any
+    # LLM/source-injected gate directives — generated blocks are drafts unless the
+    # caller explicitly passes status="approved" (LEARNING-CONSTITUTION §1)
+    from spool import sync_md as _sync_md
+    _gate_re = re.compile(r"<!--\s*(status|anki-id|anki-hash|anki-mod|replaces-nid)\s*:[^>]*-->", re.IGNORECASE)
+    card_chunks = []
+    for c in _sync_md.split_card_blocks(cards_md):
+        c = _gate_re.sub("", c).strip()
+        if c:
+            card_chunks.append(c)
     normalized = "\n\n---\n\n".join(card_chunks)
+    # REV-004: appending stamps per-block status so an approved-frontmatter file
+    # can never auto-approve newly appended LLM drafts
+    if append and card_chunks and "<!-- status:" not in normalized:
+        normalized = "\n\n---\n\n".join(f"<!-- status: {status} -->\n\n{c}" for c in card_chunks)
 
     tag_str = ", ".join(tags) if tags else "ai-draft"
     source_line = f"source: {source}\n" if source else ""
@@ -390,17 +403,17 @@ def write_cards_output(
         if append:
             existing = out_path.read_text(encoding="utf-8").rstrip()
             if existing:
-                out_path.write_text(f"{existing}\n\n---\n\n{normalized}\n", encoding="utf-8")
+                _sync_md.atomic_write_text(out_path, f"{existing}\n\n---\n\n{normalized}\n")
             else:
-                out_path.write_text(f"{frontmatter}{normalized}\n", encoding="utf-8")
+                _sync_md.atomic_write_text(out_path, f"{frontmatter}{normalized}\n")
         elif force:
-            out_path.write_text(f"{frontmatter}{normalized}\n", encoding="utf-8")
+            _sync_md.atomic_write_text(out_path, f"{frontmatter}{normalized}\n")
         else:
             raise FileExistsError(
                 f"Output file already exists: {out_path} (use --force or --append)."
             )
     else:
-        out_path.write_text(f"{frontmatter}{normalized}\n", encoding="utf-8")
+        _sync_md.atomic_write_text(out_path, f"{frontmatter}{normalized}\n")
 
     return len(card_chunks)
 

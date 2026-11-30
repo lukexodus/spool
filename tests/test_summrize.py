@@ -205,7 +205,7 @@ class SummrizeTests(unittest.TestCase):
         )
         text = text.replace("**bold**", "**custom user edit**")
         text = text.replace(
-            "<!-- external-id: summrize:snip-uuid-2 -->\n<!-- tags: [summrize, summrize::cat::psychology, summrize::type::quote, summrize::book::sample-book, summrize::author::jane-doe] -->\n<!-- status: approved -->",
+            "<!-- external-id: summrize:snip-uuid-2 -->\n<!-- tags: [summrize, summrize::cat::psychology, summrize::type::quote, summrize::book::sample-book, summrize::author::jane-doe] -->\n<!-- status: draft -->",
             "<!-- external-id: summrize:snip-uuid-2 -->\n<!-- tags: [summrize, summrize::cat::psychology, summrize::type::quote, summrize::book::sample-book, summrize::author::jane-doe] -->\n<!-- status: deleted -->",
         )
         md_path.write_text(text, encoding="utf-8")

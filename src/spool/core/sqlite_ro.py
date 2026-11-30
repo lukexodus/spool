@@ -9,6 +9,7 @@ duplicated SQL in mcp_server.py / profile_adapter.py / anki-due.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -117,6 +118,31 @@ def fetch_models(con: sqlite3.Connection) -> Dict[int, str]:
         return {int(r[0]): str(r[1]) for r in con.execute("SELECT id, name FROM models").fetchall()}
     except sqlite3.Error:
         return {}
+
+
+def fetch_model_field_names(con: sqlite3.Connection) -> Dict[int, List[str]]:
+    """Decode real field names from notetypes.config (mid -> [names]).
+
+    The legacy `models` table is gone in modern Anki; `notetypes.config` holds the
+    schema JSON with a `flds` list. Without this, offline consumers map fields to
+    positional Field1/Field2 and produce blank Q/A bodies (data loss on apply).
+    """
+    out: Dict[int, List[str]] = {}
+    try:
+        rows = con.execute("SELECT id, config FROM notetypes").fetchall()
+    except sqlite3.Error:
+        return out
+    for mid, cfg in rows:
+        try:
+            if isinstance(cfg, (bytes, bytearray)):  # some collections store blobs
+                cfg = bytes(cfg).decode("utf-8", errors="ignore")
+            flds = json.loads(cfg).get("flds") or []
+            names = [str(f.get("name") or f"Field{i + 1}") for i, f in enumerate(flds)]
+            if names:
+                out[int(mid)] = names
+        except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, TypeError):
+            continue
+    return out
 
 
 def fetch_due_counts(con: sqlite3.Connection, days_since_crt: int) -> dict:

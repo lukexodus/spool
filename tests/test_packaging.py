@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # sibling test helpers (e.g. test_dashboard.build_db)
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -73,10 +74,6 @@ class PackagingTests(unittest.TestCase):
             self.assertIn(rel, bundle, f"{rel} missing from apc-bundle.sh")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DueTests(unittest.TestCase):
     def test_due_json_dead_channel(self) -> None:
         import io
@@ -95,19 +92,43 @@ class DueTests(unittest.TestCase):
             self.assertEqual(d["due"], 0)
             self.assertFalse(d["running"])
 
-    def test_due_live_against_real_collection_if_present(self) -> None:
+    def test_due_sqlite_ro_against_fixture_db(self) -> None:
+        # REV-004: hermetic — fixture DB, never the real ~/.local/share/Anki2
         import io
         import json
+        import tempfile
         from contextlib import redirect_stdout
         from spool import due
-        from spool.core.paths import default_paths
-        db = default_paths().collection_db
-        if not db.is_file():
-            self.skipTest("no real collection on this machine")
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            rc = due.main(["--json", "--url", "http://127.0.0.1:1"])  # dead url -> sqlite-ro
-        self.assertEqual(rc, 0)
-        d = json.loads(buf.getvalue())
-        self.assertEqual(d["source"], "sqlite-ro")
-        self.assertGreater(d["due"], 0)
+        from test_dashboard import build_db
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "collection.anki2"
+            build_db(db)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = due.main(["--json", "--db", str(db), "--url", "http://127.0.0.1:1"])
+            self.assertEqual(rc, 0)
+            d = json.loads(buf.getvalue())
+            self.assertEqual(d["source"], "sqlite-ro")
+            self.assertGreater(d["due"], 0)
+
+    def test_every_entrypoint_help_smoke(self) -> None:
+        # REV-004: run each CLI module as a plain script (`python3 src/spool/x.py --help`),
+        # exactly how the ~/.local/bin symlinks execute them — catches import bootstraps
+        # that only work when imported as a package.
+        import subprocess
+        scripts = _pyproject_scripts()
+        self.assertGreater(len(scripts), 20)
+        for name, target in sorted(scripts.items()):
+            mod = target.split(":")[0].replace(".", "/")
+            path = REPO / "src" / f"{mod}.py"
+            with self.subTest(entrypoint=name):
+                r = subprocess.run(
+                    [sys.executable, str(path), "--help"],
+                    capture_output=True, text=True, timeout=60,
+                )
+                self.assertEqual(r.returncode, 0,
+                                 f"{name}: {path} --help failed: {r.stderr[-400:]}")
+
+
+if __name__ == "__main__":
+    unittest.main()

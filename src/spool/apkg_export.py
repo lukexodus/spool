@@ -272,6 +272,11 @@ def export_cards_md_to_apkg(
             sfld = _strip_html(flds_list[0])
             csum = _field_checksum(sfld)
 
+            # REV-004: track referenced media — .apkg media is not bundled (yet),
+            # so warn instead of silently producing broken <img> on import
+            for _m in re.findall(r'<img[^>]+src="([^"]+)"', flds_joined):
+                stats.setdefault("media_missing", set()).add(_m)
+
             nid = next_nid
             next_nid += 1
             note_rows.append(
@@ -447,4 +452,10 @@ def export_cards_md_to_apkg(
                 os.unlink(tmp_zip)
             raise
 
+    missing = sorted(stats.pop("media_missing", set()))
+    if missing:
+        stats["media_missing"] = missing
+        print(f"WARNING: {len(missing)} referenced media file(s) not bundled in .apkg "
+              f"(images will be broken on import): {', '.join(missing[:5])}"
+              + (" ..." if len(missing) > 5 else ""), file=sys.stderr)
     return stats

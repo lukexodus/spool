@@ -24,7 +24,7 @@
 | **`anki-doctor` Health Check (FUT-009)** | LIVE (task/FUT-006) | 11 checks, `--json`, exit 0/1/2; extensible via `core/checks.py` |
 | **`anki-pull` Two-Way Sync (FUT-007/015) `[D-05]`** | LIVE (task/FUT-007) | Pulls AnkiDroid/Yomitan edits back into `.cards.md`; `anki-hash` + `anki-mod` dual-signal classification; conflict policy/fzf; `--new` imports Anki-only notes as drafts |
 | **`anki-deck-merge` Tier Consolidation (FUT-012)** | LIVE (task/FUT-007) | Bucket-aware assignment to 4 FSRS tier presets + legacy preset pruning; dry-run default |
-| **Omarchy Bar Widget (`local.anki`)** | LIVE | `~/.config/omarchy/plugins/local.anki/` + `anki-due --json` |
+| **Omarchy Bar Widget (`local.anki`)** | LIVE | `~/.config/omarchy/plugins/local.anki/` + `spool-nudge --json` |
 | **Hyprland & Neovim Bindings** | LIVE | `~/projects/spool/anki-binds.lua` & `~/.config/nvim/lua/config/keymaps.lua` (`<leader>ak`, `<leader>aK`) |
 
 ---

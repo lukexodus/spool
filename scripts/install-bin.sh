@@ -38,20 +38,31 @@ ENTRIES=(
   "tui.py:anki-tui spool-tui"
 )
 
-SRC_DIR="$(pwd)/src/spool"
-# entry modules are executed directly via symlinks — ensure the exec bit
-chmod +x "$SRC_DIR"/*.py "$SRC_DIR"/core/*.py 2>/dev/null || true
+# Resolve the repo root from this script's own location (REV-004), so the
+# script works from any cwd, not just the repo root.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SRC_DIR="${REPO_ROOT}/src/spool"
 if [[ ! -d "$SRC_DIR" ]]; then
-  echo "ERROR: run from the spool repository root (src/spool not found)." >&2
+  echo "ERROR: src/spool not found under ${REPO_ROOT} (is this the spool repo?)." >&2
   exit 1
 fi
+
+# entry modules are executed directly via symlinks — ensure the exec bit
+chmod +x "$SRC_DIR"/*.py "$SRC_DIR"/core/*.py 2>/dev/null || true
 
 for entry in "${ENTRIES[@]}"; do
   module="${entry%%:*}"
   cmds="${entry#*:}"
   for cmd in $cmds; do
-    ln -sfn "${SRC_DIR}/${module}" "${BIN_DIR}/${cmd}"
-    echo "linked ${BIN_DIR}/${cmd} -> src/spool/${module}"
+    target="${BIN_DIR}/${cmd}"
+    # REV-004: never clobber a real (non-symlink) file — e.g. a legacy anki-due
+    # binary that must not be overwritten by a symlink.
+    if [[ -e "$target" && ! -L "$target" ]]; then
+      echo "SKIP ${target}: exists and is not a symlink (refusing to overwrite)" >&2
+      continue
+    fi
+    ln -sfn "${SRC_DIR}/${module}" "$target"
+    echo "linked ${target} -> src/spool/${module}"
   done
 done
 

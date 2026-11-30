@@ -391,7 +391,7 @@ def write_book_cards_md(
     book: summrize_parser.BookData,
     out_dir: Path,
     deck_root: str = DEFAULT_DECK_ROOT,
-    status: str = "approved",
+    status: str = "draft",  # REV-004: LEARNING-CONSTITUTION §1 — drafts until human-approved
     layout: str = "recall",
     allowed_types: Optional[Sequence[str]] = None,
     overwrite_existing: bool = False,
@@ -593,8 +593,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--status",
         choices=("approved", "suspend", "draft"),
-        default="approved",
-        help="Initial card status directive (default: approved).",
+        default="draft",  # REV-004: LEARNING-CONSTITUTION §1 — scraped summaries are drafts until human-approved
+        help="Initial card status directive (default: draft — human gate per LEARNING-CONSTITUTION §1).",
     )
     parser.add_argument(
         "--types",

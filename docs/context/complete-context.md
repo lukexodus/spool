@@ -36,7 +36,7 @@ flashcards; Anki is the review runtime, reached strictly through AnkiConnect
 Layered (see `docs/specs/phase4-core-architecture.md` `[D-04]`):
 
 ```text
-CLI layer      spool-hub (fzf palette) + 15 spool-*/anki-* commands (--json)
+CLI layer      spool-hub (fzf palette) + 25 spool-*/anki-* commands (--json)
 feature layer  pure computations (retention math, merge plans, HTML<->MD)
 core layer     src/spool/core/ — the ONLY place that touches Anki or paths
                  anki_connect.py | sqlite_ro.py | anki_gateway.py
@@ -55,7 +55,7 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
 | `loom_batch.py` | `spool-loom-batch` | `loom weave` topic dir → one deduplicated `.cards.md` |
 | `pull.py` | `spool-pull` | Two-way sync: pull Anki-side edits back; classify in_sync/anki_changed/md_changed/conflict (`[D-05]`) |
 | `stats.py` | `spool-stats` | FSRS retention telemetry, workload forecast, leech hotspots |
-| `doctor.py` | `spool-doctor` | 10-check health report (exit 0/1/2) |
+| `doctor.py` | `spool-doctor` | 11-check health report (exit 0/1/2) |
 | `deck_merge.py` | `spool-deck-merge` | Consolidate decks onto 4 FSRS tier presets; prune legacy |
 | `profiles.py` + `profile_compiler.py` + `profile_adapter.py` | `spool-profile` | Declarative study profiles (`AF:` managed presets, per-language FSRS buckets) |
 | `leech_doctor.py` | `spool-leech-doctor` | Diagnose/redraft leeches |
@@ -65,7 +65,7 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
 | `mcp_server.py` | `spool-mcp` | `anki-memory` MCP stdio server (query + draft to inbox) |
 | `hub.py` | `spool-hub` | fzf command palette over all tools |
 
-- **`tests/`**: hermetic unittest suite (91 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
+- **`tests/`**: hermetic unittest suite (101 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
 - **`docs/`**: context, tasks, decisions, reports, guides, specs.
 - **`scripts/`**: `apc-bundle.sh`, `task-worktree.sh`, `validate-report.py`, `install-bin.sh` (symlink entrypoints into `~/.local/bin`).
 
@@ -86,9 +86,9 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
   JSON-RPC 2.0 `/api/v1` with async `operations.get` polling
   (`core/anki_connect.py`, `profile_adapter.py`). Never write to
   `collection.anki2` directly — read-only `?mode=ro&immutable=1` only.
-- **MCP**: `anki-memory` stdio JSON-RPC 2.0 server; tools `anki_due_summary`,
+- **MCP**: `anki-memory` stdio JSON-RPC 2.0 server; 12 tools incl. `anki_due_summary`,
   `anki_weakest_concepts`, `anki_search_notes`, `anki_draft_card` (drafts to
-  inbox only — never auto-syncs).
+  inbox only — never auto-syncs; bulk approve requires `confirm: true`).
 - **Machine outputs**: `--json` on all Phase 4 tools; Omarchy widget consumes
   `spool-nudge --json`.
 

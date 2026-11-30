@@ -28,6 +28,7 @@ from spool import triage as anki_triage
 class MockAnkiState:
     def __init__(self) -> None:
         self.next_id = 1000
+        self.clock = 1_700_000_000  # REV-004: bumped on every note mutation, like Anki's note.mod
         self.decks: set[str] = {"Default"}
         self.notes: dict[int, dict] = {}
         self.cards: dict[int, dict] = {}
@@ -64,12 +65,14 @@ def make_handler(state: MockAnkiState):
                 note = params["note"]
                 nid = state.next_id
                 state.next_id += 1
+                state.clock += 1
                 state.notes[nid] = {
                     "noteId": nid,
                     "deckName": note["deckName"],
                     "modelName": note["modelName"],
                     "fields": note["fields"],
                     "tags": list(note.get("tags", [])),
+                    "mod": state.clock,
                     "lapses": 0,
                     "ivl": 30,
                 }
@@ -81,7 +84,9 @@ def make_handler(state: MockAnkiState):
                 for nid in params["notes"]:
                     if nid in state.notes:
                         n = state.notes[nid]
-                        res.append({"noteId": nid, "tags": n["tags"], "fields": n["fields"]})
+                        res.append({"noteId": nid, "tags": n["tags"], "fields": n["fields"],
+                                    "mod": n.get("mod")})
+                        res[-1]["cards"] = [cid for cid, c in state.cards.items() if c["nid"] == nid]
                     else:
                         res.append({})
                 result = res
@@ -91,6 +96,8 @@ def make_handler(state: MockAnkiState):
                     error = "Note was not found"
                 else:
                     state.notes[nid]["fields"] = params["note"]["fields"]
+                    state.clock += 1  # REV-004: Anki bumps note.mod on every update
+                    state.notes[nid]["mod"] = state.clock
                     result = None
             elif action == "updateNoteTags":
                 nid = params["note"]
@@ -98,7 +105,18 @@ def make_handler(state: MockAnkiState):
                     error = "Note was not found"
                 else:
                     state.notes[nid]["tags"] = list(params["tags"])
+                    state.clock += 1
+                    state.notes[nid]["mod"] = state.clock
                     result = None
+            elif action == "changeDeck":
+                state.decks.add(params["deck"])
+                for cid in params["cards"]:
+                    if cid in state.cards:
+                        state.cards[cid]["deckName"] = params["deck"]
+                        nid = state.cards[cid]["nid"]
+                        if nid in state.notes:
+                            state.notes[nid]["deckName"] = params["deck"]
+                result = None
             elif action == "deleteNotes":
                 for nid in params["notes"]:
                     state.notes.pop(nid, None)

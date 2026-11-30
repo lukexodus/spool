@@ -33,7 +33,6 @@ import html as html_lib
 import json
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -167,7 +166,9 @@ def fields_to_body(model: str, fields: Dict[str, str]) -> str:
     parts = []
     for fname, fval in fields.items():
         parts.append(f"{fname}:\n{anki_html_to_md(fval)}")
-    return "\n".join(parts)
+    body = "\n".join(parts)
+    # REV-004: a field value with a bare `---` line would split the card block
+    return re.sub(r"(?m)^---\s*$", "\u2015\u2015\u2015", body)
 
 
 # ---------------------------------------------------------------------------
@@ -225,32 +226,6 @@ def fetch_all_notes_live(gateway: AnkiGateway, limit: int) -> Dict[int, NoteView
     return fetch_notes_live(gateway, [int(i) for i in ids[: max(limit, len(ids))]])
 
 
-def fetch_model_field_names(con) -> Dict[int, List[str]]:
-    """REV-003: decode real field names from notetypes.config JSON (mid -> [names]).
-
-    The legacy `models` table is gone in modern Anki; `notetypes.config` holds the
-    schema JSON with a `flds` list. Without this, offline pull mapped fields to
-    positional Field1/Field2 and `fields_to_body` produced blank Q/A (data loss
-    on `--apply`).
-    """
-    out: Dict[int, List[str]] = {}
-    try:
-        rows = con.execute("SELECT id, config FROM notetypes").fetchall()
-    except sqlite3.Error:
-        return out
-    for mid, cfg in rows:
-        try:
-            if isinstance(cfg, (bytes, bytearray)):  # some collections store blobs
-                cfg = bytes(cfg).decode("utf-8", errors="ignore")
-            flds = json.loads(cfg).get("flds") or []
-            names = [str(f.get("name") or f"Field{i+1}") for i, f in enumerate(flds)]
-            if names:
-                out[int(mid)] = names
-        except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, TypeError):
-            continue
-    return out
-
-
 def fetch_notes_sqlite(gateway: AnkiGateway, note_ids: Optional[List[int]] = None) -> Dict[int, NoteView]:
     models = gateway.models()
     decks = {d.id: d.name for d in gateway.decks()}
@@ -258,13 +233,8 @@ def fetch_notes_sqlite(gateway: AnkiGateway, note_ids: Optional[List[int]] = Non
     for c in gateway.cards():
         if c.nid not in deck_of_note:
             deck_of_note[c.nid] = decks.get(c.did, "")
-    schema: Dict[int, List[str]] = {}
-    if hasattr(gateway, "connect"):
-        _con = gateway.connect()
-        try:
-            schema = fetch_model_field_names(_con)
-        finally:
-            _con.close()
+    # REV-004: schema decode lives in core (D-04) — gateway.model_field_names()
+    schema: Dict[int, List[str]] = gateway.model_field_names()
     out: Dict[int, NoteView] = {}
     for n in gateway.notes_full():
         if note_ids is not None and n.id not in note_ids:
@@ -467,11 +437,16 @@ def apply_pull(files: List[Path], parsed, states: List[CardState], notes: Dict[i
         blocks = []
         for note in new_notes:
             body = fields_to_body(note.model, note.fields)
+            # REV-004: custom models need an explicit model directive; deck/tags sanitized
+            _deck = note.deck.replace("<!--", "").replace("-->", "").replace("\n", " ") or "Inbox"
+            _tags = ", ".join(tg.replace("<!--", "").replace("-->", "").replace("\n", " ") for tg in note.tags)
             block = (
                 f"<!-- anki-id: {note.id} -->\n"
-                f"<!-- deck: {note.deck or 'Inbox'} -->\n"
+                f"<!-- deck: {_deck} -->\n"
                 f"<!-- status: draft -->\n"
-                + (f"<!-- tags: [{', '.join(note.tags)}] -->\n" if note.tags else "")
+                + (f"<!-- model: {note.model.replace('<!--','').replace('-->','')} -->\n"
+                   if note.model and note.model.lower() not in ("basic", "cloze") else "")
+                + (f"<!-- tags: [{_tags}] -->\n" if _tags else "")
                 + f"\n{body}"
             )
             blocks.append(block)
@@ -569,7 +544,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     written: List[str] = []
     if args.apply:
         if source != "ankiconnect":
-            unmapped = sorted({n.model for n in notes.values()
+            all_notes = list(notes.values()) + list(new_notes)
+            unmapped = sorted({n.model for n in all_notes
                                if any(re.fullmatch(r"Field\d+", k) for k in n.fields)})
             if unmapped:
                 print(f"spool-pull: REFUSING --apply on source '{source}' — field names for model(s) "

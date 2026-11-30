@@ -300,7 +300,8 @@ class PullTests(unittest.TestCase):
         con.execute("CREATE TABLE notetypes (id INTEGER PRIMARY KEY, name TEXT, config TEXT)")
         con.execute("INSERT INTO notetypes VALUES (1, 'Basic', ?)",
                     (_json.dumps({"flds": [{"name": "Front"}, {"name": "Back"}]}),))
-        schema = spool_pull.fetch_model_field_names(con)
+        from spool.core import sqlite_ro as _sro
+        schema = _sro.fetch_model_field_names(con)
         self.assertEqual(schema, {1: ["Front", "Back"]})
         con.close()
 
