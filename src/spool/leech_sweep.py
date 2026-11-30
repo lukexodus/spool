@@ -29,7 +29,9 @@ from spool.core.paths import default_paths
 
 
 def _deck_query(deck_filter: str, extra: str = "") -> str:
-    q = f'deck:"{deck_filter}"' if deck_filter else ""
+    # REV-005: substring match (deck:"*f*") to agree with the offline SQL filter
+    # and the --deck help text; escape embedded quotes
+    q = f'deck:"*{deck_filter.replace(chr(34), chr(92) + chr(34))}*"' if deck_filter else ""
     if extra:
         q = f"{q} {extra}".strip()
     return q or "*"
@@ -128,6 +130,8 @@ def run_doctor(gateway: AnkiGateway, hotspots: List[Dict[str, Any]], out: Path,
     )
     count = anki_capture.write_cards_output(
         out_path=out, cards_md=cards_md, deck="Inbox", tags=["leech-fix"], append=True, force=False,
+        # REV-005: keep replaces-nid only for the hotspots actually analyzed
+        allowed_replaces_nids={str(h["nid"]) for h in hotspots},
     )
     return {"drafted": count, "out": str(out), "backend": used_backend}
 

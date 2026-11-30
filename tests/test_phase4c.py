@@ -275,17 +275,21 @@ class McpToolTests(unittest.TestCase):
         self.assertEqual(out["source"], "sqlite-ro")
         self.assertEqual(out["items"][0]["nid"], "101")
 
-        resp = self._call("anki_stats_summary", {"days": 30, "horizon": 3,
-                                                  "db_path": str(self.db),
-                                                  "url": "http://127.0.0.1:1"})
-        data = self._result(resp)
+        # REV-005: MCP dispatch confines db_path to the Anki2 dir — use the internal
+        # functions for fixture assertions, and assert the MCP boundary rejects tmp paths
+        data = mcp_server.stats_summary(days=30, horizon=3, db_path=self.db,
+                                        url="http://127.0.0.1:1")
         self.assertEqual(data["source"], "sqlite-ro")
         self.assertEqual(data["scheduler"], "fsrs")
+        resp = self._call("anki_stats_summary", {"days": 30, "db_path": str(self.db)})
+        self.assertTrue(resp["result"].get("isError", False), resp)  # tmp path rejected
 
         resp2 = self._call("anki_doctor_report", {"only": ["scheduler-fsrs", "collection-db"],
                                                    "db_path": str(self.db),
                                                    "url": "http://127.0.0.1:1"})
-        data2 = self._result(resp2)
+        self.assertTrue(resp2["result"].get("isError", False), resp2)  # tmp path rejected
+        data2 = mcp_server.doctor_report(only=["scheduler-fsrs", "collection-db"],
+                                         db_path=self.db, url="http://127.0.0.1:1")
         ids = [r["check_id"] for r in data2["results"]]
         self.assertEqual(ids, ["collection-db", "scheduler-fsrs"])
         self.assertTrue(all(r["status"] == "pass" for r in data2["results"]))

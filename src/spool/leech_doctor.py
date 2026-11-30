@@ -73,7 +73,7 @@ def fetch_leeches_sqlite(db_path: Path, min_lapses: int, limit: int) -> List[Dic
     try:
         rows = con.execute(
             """
-            SELECT n.id, d.name, MAX(c.lapses) AS max_lapses, n.flds
+            SELECT n.id, replace(d.name, char(31), '::') AS deck_name, MAX(c.lapses) AS max_lapses, n.flds
             FROM cards c
             JOIN notes n ON c.nid = n.id
             JOIN decks d ON c.did = d.id
@@ -253,6 +253,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         tags=["leech-fix"],
         append=True,
         force=False,
+        # REV-005: keep replaces-nid only for the leeches actually analyzed
+        allowed_replaces_nids={str(l["nid"]) for l in leeches},
     )
     print(
         f"Analyzed {len(leeches)} leech(es) via {source_mode}; drafted {count} replacement(s) "

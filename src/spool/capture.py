@@ -22,6 +22,12 @@ import urllib.request
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+# Entry-point bootstrap: when run as a symlinked script (~/.local/bin/anki-capture),
+# the repo's src/ dir is not on sys.path — add it so `from spool import ...` works.
+_SRC_ROOT = str(Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in sys.path:
+    sys.path.insert(0, _SRC_ROOT)
+
 
 DEFAULT_INBOX_PATH = Path.home() / "Documents" / "Knowledge" / "Flashcards" / "anki-inbox.cards.md"
 VAULTS_ROOT = Path.home() / "Documents" / "Knowledge" / "Vaults"
@@ -367,6 +373,11 @@ def generate_cards_markdown(
     raise RuntimeError("All Loom shuttle providers failed or are unavailable.")
 
 
+def _sanitize_directive_value(v: object) -> str:
+    """REV-005: directive values must never inject newlines or comment terminators."""
+    return re.sub(r"[\r\n]+", " ", str(v)).replace("<!--", "").replace("-->", "")
+
+
 def write_cards_output(
     out_path: Path,
     cards_md: str,
@@ -376,28 +387,58 @@ def write_cards_output(
     force: bool,
     source: Optional[str] = None,
     status: str = "draft",
+    allowed_replaces_nids: Optional[set] = None,
 ) -> int:
-    """Write or append drafted cards to target `.cards.md` file. Returns card count."""
+    """Write or append drafted cards to target `.cards.md` file. Returns card count.
+
+    `allowed_replaces_nids` (REV-005): `replaces-nid` directives are stripped unless
+    the nid is in this set — leech_doctor/leech_sweep pass the NIDs they analyzed so
+    `anki-sync-md --delete-superseded` keeps working; everyone else gets a clean strip.
+    """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # REV-004: split on real card-block separators (code-fence safe) and strip any
     # LLM/source-injected gate directives — generated blocks are drafts unless the
     # caller explicitly passes status="approved" (LEARNING-CONSTITUTION §1)
     from spool import sync_md as _sync_md
-    _gate_re = re.compile(r"<!--\s*(status|anki-id|anki-hash|anki-mod|replaces-nid)\s*:[^>]*-->", re.IGNORECASE)
+    _gate_re = re.compile(r"<!--\s*(status|anki-id|anki-hash|anki-mod)\s*:[^>]*-->", re.IGNORECASE)
+    _replaces_re = re.compile(r"<!--\s*replaces-nid\s*:\s*([^>]*)-->", re.IGNORECASE)
+
+    def _keep_replaces(m: "re.Match[str]") -> str:
+        if allowed_replaces_nids is None:
+            return ""
+        return m.group(0) if m.group(1).strip() in allowed_replaces_nids else ""
+
     card_chunks = []
     for c in _sync_md.split_card_blocks(cards_md):
-        c = _gate_re.sub("", c).strip()
+        c = _gate_re.sub("", c)
+        c = _replaces_re.sub(_keep_replaces, c).strip()
         if c:
             card_chunks.append(c)
-    normalized = "\n\n---\n\n".join(card_chunks)
-    # REV-004: appending stamps per-block status so an approved-frontmatter file
-    # can never auto-approve newly appended LLM drafts
-    if append and card_chunks and "<!-- status:" not in normalized:
-        normalized = "\n\n---\n\n".join(f"<!-- status: {status} -->\n\n{c}" for c in card_chunks)
 
-    tag_str = ", ".join(tags) if tags else "ai-draft"
-    source_line = f"source: {source}\n" if source else ""
-    frontmatter = f"---\ndeck: {deck}\ntags: [{tag_str}]\n{source_line}status: {status}\n---\n\n"
+    deck_v = _sanitize_directive_value(deck)
+    tag_str = ", ".join(_sanitize_directive_value(x) for x in tags) if tags else "ai-draft"
+    src_v = _sanitize_directive_value(source) if source else ""
+
+    appending_to_existing = append and out_path.exists() and bool(
+        out_path.read_text(encoding="utf-8").strip()
+    )
+    # REV-004/005: stamp per-block status (an approved-frontmatter file must never
+    # auto-approve new drafts); on append to an existing file also stamp deck/tags/
+    # source per block, otherwise the file's frontmatter silently wins and the
+    # caller's --deck/--tags/--source are lost
+    stamped = []
+    for c in card_chunks:
+        head = [f"<!-- status: {status} -->"]
+        if appending_to_existing:
+            head.append(f"<!-- deck: {deck_v} -->")
+            head.append(f"<!-- tags: [{tag_str}] -->")
+            if src_v:
+                head.append(f"<!-- source: {src_v} -->")
+        stamped.append("\n".join(head) + "\n\n" + c)
+    normalized = "\n\n---\n\n".join(stamped)
+
+    source_line = f"source: {src_v}\n" if src_v else ""
+    frontmatter = f"---\ndeck: {deck_v}\ntags: [{tag_str}]\n{source_line}status: {status}\n---\n\n"
 
     if out_path.exists():
         if append:
@@ -425,10 +466,13 @@ def send_notification(title: str, body: str) -> None:
 
 def open_in_editor(path: Path) -> None:
     editor = os.environ.get("EDITOR") or "nvim"
+    # REV-005: $EDITOR may carry flags ("code --wait") — split before appending the path
+    import shlex
+    argv = shlex.split(editor) + [str(path)]
     if sys.stdin.isatty():
-        subprocess.run([editor, str(path)], check=False)
+        subprocess.run(argv, check=False)
     elif shutil.which("foot"):
-        subprocess.Popen(["foot", "-e", editor, str(path)])
+        subprocess.Popen(["foot", "-e", *argv])
 
 
 def pick_vault_note_fzf() -> Optional[Path]:

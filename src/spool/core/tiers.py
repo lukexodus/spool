@@ -70,7 +70,8 @@ def tier_of_preset_target(target: Optional[float]) -> Optional[Tuple[str, float]
     """Reverse lookup: which tier (if any) does this desiredRetention belong to."""
     if target is None:
         return None
-    for prefix, t in tier_targets().items():
-        if within_tolerance(target, t):
-            return (prefix, t)
-    return None
+    # REV-005: closest tier by distance (0.88 belongs to Tech 0.88, not Languages 0.90)
+    cands = [(p, tv) for p, tv in tier_targets().items() if within_tolerance(target, tv)]
+    if not cands:
+        return None
+    return min(cands, key=lambda kv: abs(float(target) - kv[1]))

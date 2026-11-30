@@ -34,7 +34,7 @@
 1. **Launch Anki GUI & Configure UI Settings**:
    * Open Anki once so it loads the newly installed **AnkiConnect** and **FSRS Helper** addons.
    * Enable native **FSRS** in *Deck Options -> FSRS* and consolidate your 30+ legacy deck presets into the 4 retention tiers (`Languages-90%`, `Technical-Active-88%`, `Polymath-Broad-82%`, `Scripture-Verbatim-92%`).
-   * Optional GUI addons if you want them: **HyperTTS** (`1116234322` for Modern Hebrew `he-IL` & future Arabic) and **Review Heatmap** (`1771074083`).
+   * Optional GUI addons if you want them: **HyperTTS** (`111623432` for Modern Hebrew `he-IL` & future Arabic) and **Review Heatmap** (`1771074083`).
    * Sign in to **AnkiWeb** on Desktop + AnkiDroid/AnkiMobile.
 2. **Browser Extensions (Optional for Immersion)**:
-   * Install **Yomitan** (and optionally **asbplayer**) in Firefox/Chromium and point its AnkiConnect URL to `http://localhost:8765`.
+   * Install **Yomitan** (and optionally **asbplayer**) in Firefox/Chromium and point its AnkiConnect URL to `http://localhost:8765` (or the `spool-yomitan` shim on `http://localhost:8766` when Anki is closed).

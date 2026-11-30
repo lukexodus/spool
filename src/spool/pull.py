@@ -152,23 +152,27 @@ def anki_html_to_md(text: str) -> str:
     return work.strip()
 
 
+def _escape_block_separators(body: str) -> str:
+    """REV-004/005: a bare `---` line in a field value would split the card block on
+    sync — replace with a horizontal-rule lookalike in ALL model branches."""
+    return re.sub(r"(?m)^---\s*$", "\u2015\u2015\u2015", body)
+
+
 def fields_to_body(model: str, fields: Dict[str, str]) -> str:
     m = (model or "Basic").lower()
     if m == "basic":
         front = anki_html_to_md(fields.get("Front", ""))
         back = anki_html_to_md(fields.get("Back", ""))
-        return f"Q:\n{front}\nA:\n{back}" if back else f"Q:\n{front}"
+        return _escape_block_separators(f"Q:\n{front}\nA:\n{back}" if back else f"Q:\n{front}")
     if m == "cloze":
         text = anki_html_to_md(fields.get("Text", ""))
         extra = anki_html_to_md(fields.get("Extra", ""))
-        return f"{text}\nExtra:\n{extra}" if extra else text
+        return _escape_block_separators(f"{text}\nExtra:\n{extra}" if extra else text)
     # custom model: 'FieldName:' headers
     parts = []
     for fname, fval in fields.items():
         parts.append(f"{fname}:\n{anki_html_to_md(fval)}")
-    body = "\n".join(parts)
-    # REV-004: a field value with a bare `---` line would split the card block
-    return re.sub(r"(?m)^---\s*$", "\u2015\u2015\u2015", body)
+    return _escape_block_separators("\n".join(parts))
 
 
 # ---------------------------------------------------------------------------

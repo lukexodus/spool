@@ -238,11 +238,13 @@ def fetch_revlog(con: sqlite3.Connection, since_ms: int) -> List[RevlogRow]:
 def fetch_leech_notes(con: sqlite3.Connection, min_lapses: int, limit: int) -> List[dict]:
     rows = con.execute(
         """
-        SELECT n.id, d.name, MAX(c.lapses) AS max_lapses, n.tags, n.flds
+        SELECT n.id, replace(d.name, char(31), '::') AS deck, MAX(c.lapses) AS max_lapses, n.tags, n.flds
         FROM cards c
         JOIN notes n ON c.nid = n.id
         JOIN decks d ON c.did = d.id
-        WHERE c.queue >= 0 AND (c.lapses >= ? OR n.tags LIKE '%leech%')
+        -- REV-005: no queue>=0 filter — auto-suspended leeches (queue=-1) must stay
+        -- discoverable for repair (Law 5); live `tag:leech OR prop:lapses>=N` includes them
+        WHERE (c.lapses >= ? OR n.tags LIKE '%leech%')
         GROUP BY n.id
         ORDER BY max_lapses DESC
         LIMIT ?

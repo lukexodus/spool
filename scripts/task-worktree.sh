@@ -108,7 +108,10 @@ handoff)
   fi
   echo ""
   echo "Patch File Check (in patch/):"
-  patch_file=$(find "$TARGET_DIR/patch" -name "${task_id}*.patch" 2>/dev/null | head -n 1)
+  # REV-005: never pipe find into head under `set -o pipefail` (SIGPIPE 141)
+  patch_files=()
+  while IFS= read -r f; do patch_files+=("$f"); done < <(find "$TARGET_DIR/patch" -name "${task_id}*.patch" 2>/dev/null | sort)
+  patch_file="${patch_files[0]:-}"
   if [[ -n "$patch_file" ]]; then
     echo "  [OK] Found patch file: $patch_file"
   else
@@ -116,7 +119,9 @@ handoff)
   fi
   echo ""
   echo "Report Check:"
-  report_file=$(find "$TARGET_DIR/docs/reports" -name "${task_id}*" 2>/dev/null | head -n 1)
+  report_files=()
+  while IFS= read -r f; do report_files+=("$f"); done < <(find "$TARGET_DIR/docs/reports" -name "${task_id}*" 2>/dev/null | sort)
+  report_file="${report_files[0]:-}"
   if [[ -n "$report_file" ]]; then
     echo "  [OK] Found report file: $report_file"
     if [[ -f "$TARGET_DIR/scripts/validate-report.py" ]]; then
@@ -132,7 +137,9 @@ handoff)
       fi
     fi
   else
-    echo "  [WARNING] No report file found in docs/reports/ matching $task_id"
+    # REV-005: a task without a report must fail the handoff (and block merge)
+    echo "  [ERROR] No report file found in docs/reports/ matching $task_id" >&2
+    exit 1
   fi
   echo "=========================================="
   ;;

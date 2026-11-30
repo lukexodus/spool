@@ -66,7 +66,7 @@ def get_due_summary(db_path: Path = DEFAULT_DB_PATH, url: str = anki_sync_md.DEF
         days_since_crt = max(0, int((time.time() - crt) // 86400))
         rows = con.execute(
             """
-            SELECT d.name,
+            SELECT replace(d.name, char(31), '::') AS deck_name,
                    SUM(CASE WHEN c.queue = 1 OR (c.queue IN (2, 3) AND c.due <= ?) THEN 1 ELSE 0 END) AS due_cnt,
                    COUNT(*) AS total_cnt
             FROM cards c
@@ -100,11 +100,11 @@ def get_weakest_concepts(
         like_pat = f"%{deck_filter}%" if deck_filter else "%"
         rows = con.execute(
             """
-            SELECT n.id, d.name, MAX(c.lapses) AS max_lapses, n.tags, n.flds
+            SELECT n.id, replace(d.name, char(31), '::') AS deck_name, MAX(c.lapses) AS max_lapses, n.tags, n.flds
             FROM cards c
             JOIN notes n ON c.nid = n.id
             JOIN decks d ON c.did = d.id
-            WHERE c.queue >= 0 AND d.name LIKE ? AND (c.lapses >= 1 OR n.tags LIKE '%leech%')
+            WHERE replace(d.name, char(31), '::') LIKE ? AND (c.lapses >= 1 OR n.tags LIKE '%leech%')
             GROUP BY n.id
             ORDER BY max_lapses DESC
             LIMIT ?
@@ -137,7 +137,7 @@ def search_notes(query: str, limit: int = 10, db_path: Path = DEFAULT_DB_PATH) -
         pat = f"%{query}%"
         rows = con.execute(
             """
-            SELECT DISTINCT n.id, d.name, n.tags, n.flds
+            SELECT DISTINCT n.id, replace(d.name, char(31), '::') AS deck_name, n.tags, n.flds
             FROM notes n
             JOIN cards c ON c.nid = n.id
             JOIN decks d ON c.did = d.id
@@ -208,6 +208,29 @@ def _mcp_scan_roots(args: Dict[str, Any]) -> List[Path]:
             raise ValueError(f"scan_roots entry outside default scan roots: {rp}")
         out.append(rp)
     return out
+
+
+def _mcp_db_path(args: Dict[str, Any]) -> Optional[Path]:
+    """REV-005: MCP boundary — caller-supplied db_path is confined to the default
+    Anki2 profile dir (read-only SQLite); arbitrary file reads are not allowed."""
+    raw = args.get("db_path")
+    if not raw:
+        return None
+    p = Path(str(raw)).expanduser().resolve()
+    anki_root = default_paths().collection_db.parent.resolve()
+    if not p.is_relative_to(anki_root):
+        raise ValueError(f"db_path outside the Anki2 profile dir: {p}")
+    return p
+
+
+def _mcp_url(args: Dict[str, Any]) -> str:
+    """REV-005: MCP boundary — caller-supplied url must be loopback (no SSRF)."""
+    raw = str(args.get("url", "http://127.0.0.1:8765"))
+    from urllib.parse import urlsplit
+    host = urlsplit(raw).hostname or ""
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError(f"url host must be loopback, got: {host!r}")
+    return raw
 
 
 def list_drafts(scan_roots: Optional[List[str]] = None, limit: int = 50) -> Dict[str, Any]:
@@ -584,12 +607,12 @@ def handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             elif name == "anki_stats_summary":
                 out = stats_summary(days=int(args.get("days", 90)),
                                     horizon=int(args.get("horizon", 7)),
-                                    db_path=Path(args["db_path"]).expanduser() if args.get("db_path") else None,
-                                    url=str(args.get("url", "http://127.0.0.1:8765")))
+                                    db_path=_mcp_db_path(args),
+                                    url=_mcp_url(args))
             elif name == "anki_doctor_report":
                 out = doctor_report(only=args.get("only"),
-                                    db_path=Path(args["db_path"]).expanduser() if args.get("db_path") else None,
-                                    url=str(args.get("url", "http://127.0.0.1:8765")))
+                                    db_path=_mcp_db_path(args),
+                                    url=_mcp_url(args))
             else:
                 return {
                     "jsonrpc": "2.0",

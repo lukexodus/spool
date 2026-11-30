@@ -130,5 +130,21 @@ class DueTests(unittest.TestCase):
                                  f"{name}: {path} --help failed: {r.stderr[-400:]}")
 
 
+    def test_entrypoints_importing_spool_have_bootstrap(self) -> None:
+        # REV-005: a module that does `from spool import ...` but lacks the
+        # sys.path bootstrap crashes with ModuleNotFoundError when executed as a
+        # symlinked script (~/.local/bin/*) — the --help smoke never reaches it
+        # because the import is often function-local
+        scripts = _pyproject_scripts()
+        for name, target in sorted(scripts.items()):
+            mod = target.split(":")[0].replace(".", "/")
+            path = REPO / "src" / f"{mod}.py"
+            src = path.read_text(encoding="utf-8")
+            if re.search(r"^\s*(from spool[\s.]|import spool[\s.])", src, re.MULTILINE):
+                with self.subTest(entrypoint=name):
+                    self.assertIn("sys.path.insert", src,
+                                  f"{name}: imports spool.* but has no sys.path bootstrap")
+
+
 if __name__ == "__main__":
     unittest.main()

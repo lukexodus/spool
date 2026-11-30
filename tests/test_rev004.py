@@ -119,11 +119,11 @@ class CaptureGateTests(unittest.TestCase):
         text = out.read_text(encoding="utf-8")
         self.assertNotIn("anki-id: 999", text)
         # every appended block carries an explicit draft directive
-        blocks = sync_md.split_card_blocks(text.split("---\n", 2)[-1] if False else text)
-        for blk in blocks[1:]:  # skip pre-existing approved block region check below
-            pass
         appended = text.split("Q: old\nA: old\n", 1)[1]
-        self.assertIn("<!-- status: draft -->", appended)
+        appended_blocks = sync_md.split_card_blocks(appended)
+        self.assertEqual(len(appended_blocks), 2)
+        for blk in appended_blocks:
+            self.assertIn("<!-- status: draft -->", blk)
         self.assertNotIn("<!-- status: approved -->\nQ: injected", appended)
 
     def test_code_fence_separator_not_split(self) -> None:

@@ -31,12 +31,13 @@ BarWidget {
   // falling back to plain anki-due --json when the new tool is not installed yet.
   Process {
     id: dueProc
-    command: ["sh", "-c", "command -v spool-nudge >/dev/null 2>&1 && spool-nudge --json || anki-due --json"]
+    // REV-005: pick exactly one producer (a && b || c chain can concatenate outputs)
+    command: ["sh", "-c", "if command -v spool-nudge >/dev/null 2>&1; then exec spool-nudge --json; else exec anki-due --json; fi"]
     stdout: StdioCollector {
       onStreamFinished: {
         try {
           var raw = text ? text.trim() : ""
-          if (raw.length > 0 && raw.length < 8192) {
+          if (raw.length > 0 && raw.length < 65536) {
             var data = JSON.parse(raw)
             var parsedDue = parseInt(data.due, 10)
             if (!isNaN(parsedDue) && parsedDue >= 0 && parsedDue <= 999999) {

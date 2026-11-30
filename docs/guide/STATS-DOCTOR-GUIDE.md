@@ -43,6 +43,7 @@ Checks (add new ones as a class + one line in `REGISTRY` in `doctor.py`):
 | `profiles` | `config/study-profiles.json` + `deck-assignments.json` compile without errors |
 | `drafts` | `status: draft` backlog across scan roots (WARN if stale > 7d) |
 | `unsynced-approved` | Approved `.cards.md` cards all have `anki-id` (WARN → run `anki-sync-md`) |
+| `card-quality` | LEARNING-CONSTITUTION lint over card bodies (WARN/ERROR counts → run `spool-lint`) |
 | `mcp-registered` | `anki-memory` present in Gemini/Claude MCP configs |
 | `desktop-binds` | Hyprland binds + Omarchy `local.anki` widget present |
 

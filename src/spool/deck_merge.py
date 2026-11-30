@@ -111,12 +111,30 @@ def build_merge_plan(
         if d.preset_id:
             deck_preset_count[d.preset_id] = deck_preset_count.get(d.preset_id, 0) + 1
 
-    # REV-004: assign each preset to its CLOSEST tier (argmin distance) when within
-    # tolerance — a 0.90 preset must not also match Scriptures' 0.92 via the 0.02 band
+    # REV-004/005: assign each preset to a tier when within tolerance. A managed
+    # `AF: <tier-slug>-*` preset name wins over retention distance — otherwise
+    # `AF: languages-english-vocab` (0.88) would be routed to Tech (0.88) instead of
+    # Languages (0.90) and break per-language FSRS bucket isolation. Otherwise the
+    # CLOSEST tier (argmin distance) so a 0.90 preset doesn't also match Scriptures 0.92.
     tier_cands: Dict[str, List[profile_adapter.PresetRecord]] = {tier: [] for tier in targets}
+
+    def _tier_from_name(name: str) -> Optional[str]:
+        low = (name or "").lower()
+        if not low.startswith("af:"):
+            return None
+        rest = low[3:].lstrip()
+        for tier in targets:
+            if rest.startswith(tier.lower() + "-") or rest.startswith(tier.lower() + " "):
+                return tier
+        return None
+
     for pr in presets:
         dr = _desired_retention(pr)
         if dr is None:
+            continue
+        named = _tier_from_name(pr.name or "")
+        if named is not None and tiers.within_tolerance(dr, targets[named]):
+            tier_cands[named].append(pr)
             continue
         best = min(targets.items(), key=lambda kv: abs(dr - kv[1]))
         if tiers.within_tolerance(dr, best[1]):
