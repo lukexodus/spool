@@ -582,19 +582,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.out:
         out_path = args.out.expanduser()
         append_mode = args.append
-    elif args.pick:
-        try:
-            picked = pick_vault_note_fzf()
-        except RuntimeError as exc:
-            print(f"[ERROR] {exc}", file=sys.stderr)
-            return 1
-        if not picked:
-            return 0
-        args.file = picked
-        source_text = picked.read_text(encoding="utf-8")
-        is_document = True
-        inferred_deck, inferred_domain, inferred_source = infer_vault_metadata(picked)
-    elif args.file:
+    elif args.file:  # REV-003: --pick sets args.file in the input phase; resolve output from it here
         src_path = args.file.expanduser().resolve()
         out_path = src_path.with_suffix(".cards.md")
         append_mode = args.append

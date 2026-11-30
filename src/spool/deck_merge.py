@@ -75,7 +75,7 @@ def _desired_retention(preset: profile_adapter.PresetRecord) -> Optional[float]:
 
 def _bucket_slug(deck_name: str) -> str:
     """'Languages::Japanese::N5' -> 'japanese' (matches `AF: languages-japanese ...`)."""
-    from .profile_compiler import slugify_bucket
+    from spool.profile_compiler import slugify_bucket
     parts = deck_name.split("::")
     sub = parts[1] if len(parts) > 1 else parts[0]
     return slugify_bucket(sub)

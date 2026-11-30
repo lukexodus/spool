@@ -40,8 +40,13 @@ def hook_dir(topic_dir: Path, backend: str = "auto", dry_run: bool = False) -> D
         return {"ok": False, "error": f"no syllabus.md in {topic_dir} — not a loom weave topic?"}
     if dry_run:
         return {"ok": True, "dry_run": True, "topic": topic_dir.name}
-    rc = loom_batch.main([str(topic_dir), "--backend", backend])
     out = topic_dir / f"{topic_dir.name}.cards.md"
+    if out.is_file():
+        return {"ok": True, "skipped": True, "reason": "cards.md already exists", "topic": topic_dir.name}
+    try:
+        rc = loom_batch.main([str(topic_dir), "--backend", backend])
+    except Exception as exc:  # REV-003: one bad topic must not kill --watch
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "topic": topic_dir.name}
     return {"ok": rc == 0, "rc": rc, "topic": topic_dir.name, "cards_md": str(out) if out.is_file() else None}
 
 
@@ -55,6 +60,13 @@ def watch(root: Path, interval: float, backend: str, seen: Optional[set] = None)
             if root.is_dir():
                 for sub in sorted(root.iterdir()):
                     if sub.is_dir() and (sub / "syllabus.md").is_file() and str(sub) not in seen:
+                        # REV-003: wait for the weave to settle (mtime quiet 2s) before hooking
+                        try:
+                            age = time.time() - (sub / "syllabus.md").stat().st_mtime
+                        except OSError:
+                            continue
+                        if age < 2.0:
+                            continue
                         seen.add(str(sub))
                         print(f"[hook] new topic: {sub.name}", flush=True)
                         res = hook_dir(sub, backend=backend)

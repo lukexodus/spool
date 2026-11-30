@@ -21,6 +21,7 @@ if _SRC_ROOT not in _sys.path:
 import argparse
 import hashlib
 import json
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,13 +46,21 @@ CANNED: Dict[str, Any] = {
 }
 
 
+def _sanitize_directive_value(s: str) -> str:
+    """REV-003: a deck/tag must never break out of a `<!-- ... -->` directive."""
+    return (s.replace("<!--", "").replace("-->", "")
+             .replace("\r", " ").replace("\n", " ").strip())[:200]
+
+
 def note_to_draft_block(note: Dict[str, Any]) -> str:
     """Convert a Yomitan addNote payload into a .cards.md draft block (no anki-id)."""
     fields = {k: v for k, v in (note.get("fields") or {}).items()}
     model = str(note.get("modelName") or "Basic")
-    deck = str(note.get("deckName") or "Inbox")
-    tags = [str(t) for t in (note.get("tags") or [])]
+    deck = _sanitize_directive_value(str(note.get("deckName") or "Inbox"))
+    tags = [_sanitize_directive_value(str(t)) for t in (note.get("tags") or []) if str(t).strip()]
     body = spool_pull.fields_to_body(model, fields)
+    # REV-003: a field value containing a bare `---` line would split the block
+    body = re.sub(r"(?m)^---\s*$", "\u2015\u2015\u2015", body)
     lines = [
         f"<!-- deck: {deck} -->",
         "<!-- status: draft -->",
@@ -96,13 +105,27 @@ def make_handler(state: ShimState):
             self._reply("spool-yomitan shim OK")
 
         def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", "0"))
+            # REV-003: bound and validate the payload (daemon mode must not 500 or leak memory)
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._reply(None, "bad content-length")
+                return
+            if length < 0 or length > 1_000_000:  # 1 MB cap
+                self._reply(None, "payload too large")
+                return
             try:
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 self._reply(None, "bad json")
                 return
-            state.requests.append(body)
+            if not isinstance(body, dict):
+                self._reply(None, "expected object")
+                return
+            with state.lock:
+                state.requests.append(body)
+                if len(state.requests) > 1000:  # bounded ring buffer
+                    del state.requests[: len(state.requests) - 1000]
             action = body.get("action")
             params = body.get("params") or {}
 

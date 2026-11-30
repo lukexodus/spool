@@ -227,7 +227,7 @@ class DraftsCheck:
         for f in files:
             try:
                 text = f.read_text(encoding="utf-8")
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 continue
             meta, body = sync_md.parse_frontmatter(text)
             blocks = sync_md.split_card_blocks(body)
@@ -277,7 +277,7 @@ class UnsyncedCheck:
             for f in sorted(root.rglob("*.cards.md")):
                 try:
                     text = f.read_text(encoding="utf-8")
-                except OSError:
+                except (OSError, UnicodeDecodeError):
                     continue
                 meta, body = sync_md.parse_frontmatter(text)
                 for i, raw in enumerate(sync_md.split_card_blocks(body)):
@@ -304,7 +304,7 @@ class McpRegisteredCheck:
             try:
                 if path.is_file() and "anki-memory" in path.read_text(encoding="utf-8"):
                     found.append(label)
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 pass
         if found:
             return _result(self, Severity.PASS, f"registered in: {', '.join(found)}", {"found": found})

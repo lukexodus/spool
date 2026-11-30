@@ -33,6 +33,7 @@ import html as html_lib
 import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -144,6 +145,10 @@ def anki_html_to_md(text: str) -> str:
     work = re.sub(r"</(p|div)>", "\n\n", work)
     work = re.sub(r"<[^>]+>", "", work)   # strip any remaining tags
     work = html_lib.unescape(work)
+    # REV-003: unescape can resurrect HTML-escaped directives (`&lt;!-- status: approved --&gt;`)
+    # from mined/pulled fields — neutralize them so card bodies can never inject
+    # .cards.md directives (human-gate bypass). Rendered text shows them literally.
+    work = work.replace("<!--", "&lt;!--")
     work = re.sub(r"\n{3,}", "\n\n", work)
     return work.strip()
 
@@ -220,6 +225,32 @@ def fetch_all_notes_live(gateway: AnkiGateway, limit: int) -> Dict[int, NoteView
     return fetch_notes_live(gateway, [int(i) for i in ids[: max(limit, len(ids))]])
 
 
+def fetch_model_field_names(con) -> Dict[int, List[str]]:
+    """REV-003: decode real field names from notetypes.config JSON (mid -> [names]).
+
+    The legacy `models` table is gone in modern Anki; `notetypes.config` holds the
+    schema JSON with a `flds` list. Without this, offline pull mapped fields to
+    positional Field1/Field2 and `fields_to_body` produced blank Q/A (data loss
+    on `--apply`).
+    """
+    out: Dict[int, List[str]] = {}
+    try:
+        rows = con.execute("SELECT id, config FROM notetypes").fetchall()
+    except sqlite3.Error:
+        return out
+    for mid, cfg in rows:
+        try:
+            if isinstance(cfg, (bytes, bytearray)):  # some collections store blobs
+                cfg = bytes(cfg).decode("utf-8", errors="ignore")
+            flds = json.loads(cfg).get("flds") or []
+            names = [str(f.get("name") or f"Field{i+1}") for i, f in enumerate(flds)]
+            if names:
+                out[int(mid)] = names
+        except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, TypeError):
+            continue
+    return out
+
+
 def fetch_notes_sqlite(gateway: AnkiGateway, note_ids: Optional[List[int]] = None) -> Dict[int, NoteView]:
     models = gateway.models()
     decks = {d.id: d.name for d in gateway.decks()}
@@ -227,11 +258,20 @@ def fetch_notes_sqlite(gateway: AnkiGateway, note_ids: Optional[List[int]] = Non
     for c in gateway.cards():
         if c.nid not in deck_of_note:
             deck_of_note[c.nid] = decks.get(c.did, "")
+    schema: Dict[int, List[str]] = {}
+    if hasattr(gateway, "connect"):
+        _con = gateway.connect()
+        try:
+            schema = fetch_model_field_names(_con)
+        finally:
+            _con.close()
     out: Dict[int, NoteView] = {}
     for n in gateway.notes_full():
         if note_ids is not None and n.id not in note_ids:
             continue
-        fields = dict(zip(_field_names(n.flds), [SOUND_RE.sub("", p) for p in n.flds.split("\x1f")]))
+        values = [SOUND_RE.sub("", p) for p in n.flds.split("\x1f")]
+        names = schema.get(n.mid) or _field_names(n.flds, models.get(n.mid, "Basic"))
+        fields = dict(zip(names, values))
         out[n.id] = NoteView(
             id=n.id, model=models.get(n.mid, "Basic"),
             fields=fields, tags=[t for t in n.tags.split() if t],
@@ -240,10 +280,20 @@ def fetch_notes_sqlite(gateway: AnkiGateway, note_ids: Optional[List[int]] = Non
     return out
 
 
-def _field_names(flds: str) -> List[str]:
-    # offline we don't know field names; Anki field order is model-defined, so use
-    # positional names — callers that need real names use the live channel.
-    return [f"Field{i + 1}" for i in range(len(flds.split("\x1f")))]
+def _field_names(flds: str, model: Optional[str] = None) -> List[str]:
+    """Field names for a note's raw flds.
+
+    REV-003: prefer real names when the model schema is unknown offline — map
+    Basic/Cloze positionally (Front/Back, Text/Extra), else FieldN. Notes left
+    on FieldN are refused by `spool-pull --apply` on the sqlite channel.
+    """
+    n = len(flds.split("\x1f"))
+    m = (model or "").lower()
+    if m == "basic" and n >= 2:
+        return ["Front", "Back"] + [f"Field{i+1}" for i in range(2, n)]
+    if m == "cloze" and n >= 2:
+        return ["Text", "Extra"] + [f"Field{i+1}" for i in range(2, n)]
+    return [f"Field{i + 1}" for i in range(n)]
 
 
 def fetch_notes(gateway: AnkiGateway, note_ids: Optional[List[int]] = None, all_limit: int = 100000) -> Dict[int, NoteView]:
@@ -502,9 +552,14 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     new_notes: List[NoteView] = []
     if args.new:
-        all_notes = fetch_notes(gateway, note_ids=None)
-        fresh = [n for nid, n in sorted(all_notes.items()) if nid not in known_ids][: max(0, args.new_limit)]
-        new_notes = fresh
+        # REV-003: compute fresh ids first, fetch only those payloads (was: fetch ALL notes)
+        if gateway.live_available():
+            all_ids = [int(i) for i in (gateway.invoke("findNotes", query="") or [])]
+            fresh_ids = [i for i in all_ids if i not in known_ids][: max(0, args.new_limit)]
+            new_notes = list(fetch_notes_live(gateway, fresh_ids).values())
+        else:
+            all_notes = fetch_notes_sqlite(gateway, note_ids=None)
+            new_notes = [n for nid, n in sorted(all_notes.items()) if nid not in known_ids][: max(0, args.new_limit)]
 
     counts: Dict[str, int] = {}
     for s in states:
@@ -513,6 +568,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     pulled = 0
     written: List[str] = []
     if args.apply:
+        if source != "ankiconnect":
+            unmapped = sorted({n.model for n in notes.values()
+                               if any(re.fullmatch(r"Field\d+", k) for k in n.fields)})
+            if unmapped:
+                print(f"spool-pull: REFUSING --apply on source '{source}' — field names for model(s) "
+                      f"{unmapped} could not be decoded offline; blank-body data loss risk. "
+                      f"Open Anki (ankiconnect) and retry.", file=sys.stderr)
+                return 2
         inbox = Path(args.inbox).expanduser() if args.inbox else paths.inbox_md
         pulled, written = apply_pull(
             files, parsed, states, notes,

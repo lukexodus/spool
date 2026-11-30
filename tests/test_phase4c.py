@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -167,8 +168,12 @@ class LeechVaultContextTests(unittest.TestCase):
 class McpToolTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="spool_mcp4c_test_"))
-        self.scan = self.tmp / "scan"
-        self.scan.mkdir()
+        # REV-003: MCP scan_roots may only narrow default roots -> anchor defaults at tmp
+        self._old_kr = os.environ.get("SPOOL_KNOWLEDGE_ROOT")
+        os.environ["SPOOL_KNOWLEDGE_ROOT"] = str(self.tmp)
+        self.addCleanup(self._restore_kr)
+        self.scan = self.tmp / "Flashcards" / "scan"
+        self.scan.mkdir(parents=True)
         self.md = self.scan / "drafts.cards.md"
         self.md.write_text(
             "---\ndeck: Tech::OS\nstatus: draft\n---\n\n"
@@ -186,6 +191,18 @@ class McpToolTests(unittest.TestCase):
             "jsonrpc": "2.0", "id": rid, "method": "tools/call",
             "params": {"name": name, "arguments": arguments or {}},
         })
+
+    def _restore_kr(self) -> None:
+        if self._old_kr is None:
+            os.environ.pop("SPOOL_KNOWLEDGE_ROOT", None)
+        else:
+            os.environ["SPOOL_KNOWLEDGE_ROOT"] = self._old_kr
+
+    def test_scan_roots_widening_rejected(self) -> None:
+        # REV-003: MCP callers cannot point scan_roots outside the default roots
+        resp = self._call("anki_list_drafts", {"scan_roots": ["/"]})
+        self.assertTrue(resp["result"].get("isError", False), resp)
+        self.assertIn("outside default scan roots", str(resp))
 
     def _result(self, resp) -> dict:
         self.assertNotIn("error", resp.get("result", {}).get("content", [{}])[0].get("text", "")[:0] or "x")

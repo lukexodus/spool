@@ -138,6 +138,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="FUT-003: targeted leech sweep — report hotspots, redraft via leech-doctor, optionally suspend unseen new cards.",
     )
     p.add_argument("--deck", default="", help="deck substring filter (e.g. 'Languages::English-Vocabulary')")
+    p.add_argument("--all-decks", action="store_true",
+                   help="explicit opt-in for collection-wide operations (required with --suspend-new --apply without --deck)")
     p.add_argument("--min-lapses", type=int, default=4)
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--json", action="store_true")
@@ -165,7 +167,19 @@ def main(argv: Optional[List[str]] = None) -> int:
     result: Dict[str, Any] = {"source": gateway.channel, "deck": args.deck or "*"}
     suspend_result = None
     if args.suspend_new:
+        # REV-003: never suspend collection-wide by accident — require --deck or explicit --all-decks
+        if args.apply and not args.deck and not args.all_decks:
+            print("spool-leech-sweep: REFUSING --suspend-new --apply without --deck "
+                  "(would suspend every unseen new card in the collection). "
+                  "Pass --deck '<name>' or explicit --all-decks.", file=sys.stderr)
+            return 2
         suspend_result = suspend_unseen_new(gateway, args.deck, dry_run=not args.apply)
+        if suspend_result.get("error"):
+            print(f"spool-leech-sweep: suspend error: {suspend_result['error']}", file=sys.stderr)
+            result["suspend"] = suspend_result
+            if args.json:
+                output.print_json(result)
+            return 1
     if args.doctor and hotspots:
         out = Path(args.out).expanduser() if args.out else paths.flashcards_root / "anki-leech-fixes.cards.md"
         result["doctor"] = run_doctor(
@@ -187,7 +201,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         for h in hotspots[: max(1, args.limit)]:
             print(f"  ⚠ nid={h['nid']} lapses={h['lapses']} [{h['deck']}] {h['content'][:80]}")
         if suspend_result:
-            if suspend_result.get("would_suspend"):
+            if suspend_result.get("error"):
+                print(f"suspend error: {suspend_result['error']}")
+            elif suspend_result.get("would_suspend"):
                 print(f"would suspend {suspend_result['would_suspend']} unseen new cards (dry-run; use --apply)")
             else:
                 print(f"suspended {suspend_result.get('suspended', 0)} cards")

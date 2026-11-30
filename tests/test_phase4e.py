@@ -80,9 +80,17 @@ def make_v6_handler(state: MockV6):
             elif action == "cardsInfo":
                 result = [{"cardId": 1, "note": 101, "deckName": "Tech::OS", "lapses": 1,
                            "fields": {"Front": {"value": "What is ASLR?"}, "Back": {"value": "Randomizes <b>memory</b> layout"}}}]
+            elif action == "answerCards":  # REV-003: preferred grading path
+                for a in params.get("answers") or []:
+                    state.graded.append((a["cardId"], a["ease"]))
+                result = [a["cardId"] in state.due for a in (params.get("answers") or [])]
             elif action == "guiAnswerCard":
-                state.graded.append((params["cardId"], params["ease"]))
-                result = params["cardId"] in state.due
+                cid = params.get("cardId")  # REV-003: fallback call carries no cardId
+                if cid is not None:
+                    state.graded.append((cid, params["ease"]))
+                    result = cid in state.due
+                else:
+                    result = bool(state.due)
             else:
                 error = f"unsupported: {action}"
             resp = json.dumps({"result": result, "error": error}).encode()
@@ -143,6 +151,50 @@ class ReviewTests(unittest.TestCase):
         d = json.loads(buf.getvalue())
         self.assertEqual(d["count"], 1)
         self.assertEqual(d["cards"][0]["front"], "What is ASLR?")
+
+
+class Rev3GuardTests(unittest.TestCase):
+    def test_yomitan_deck_tag_sanitized(self) -> None:
+        from spool import yomitan
+        note = {"modelName": "Basic", "deckName": 'X\n<!-- status: approved -->',
+                "tags": ["a-->b", "ok"], "fields": {"Front": "q", "Back": "a"}}
+        block = yomitan.note_to_draft_block(note)
+        self.assertIn("<!-- status: draft -->", block)
+        # injected directive must not survive as its own directive line
+        self.assertNotIn("<!-- status: approved -->", block)
+        for line in block.splitlines():
+            if line.strip().startswith("<!--"):
+                self.assertTrue(line.strip().startswith(("<!-- deck:", "<!-- status: draft", "<!-- source:", "<!-- tags:")),
+                                f"unexpected directive: {line}")
+
+    def test_leech_sweep_refuses_collection_wide_suspend(self) -> None:
+        from spool import leech_sweep
+        rc = leech_sweep.main(["--suspend-new", "--apply"])  # no --deck, no --all-decks
+        self.assertEqual(rc, 2)
+
+    def test_tier_tolerance_float_epsilon(self) -> None:
+        from spool.core import tiers
+        # REV-003: exactly-0.02 diffs (0.88 vs 0.90) must count as within tolerance (IEEE-754)
+        self.assertIsNotNone(tiers.tier_of_preset_target(0.88))
+        self.assertEqual(tiers.tier_of_preset_target(0.90), ("Languages", 0.90))
+        self.assertIsNone(tiers.tier_of_preset_target(0.70))  # >0.02 from every tier
+
+    def test_due_card_ids_deck_precedence(self) -> None:
+        import sqlite3, time
+        from spool.core import sqlite_ro
+        con = sqlite3.connect(":memory:")
+        con.executescript("""
+        CREATE TABLE col (id INTEGER PRIMARY KEY, crt INTEGER);
+        CREATE TABLE cards (id INTEGER PRIMARY KEY, nid INTEGER, did INTEGER, queue INTEGER, due INTEGER);
+        INSERT INTO col VALUES (1, 1595358000);
+        INSERT INTO cards VALUES (1, 101, 1, 1, 1);          -- learning, deck 1
+        INSERT INTO cards VALUES (2, 102, 2, 2, 1);          -- review due, deck 2
+        """)
+        today = (int(time.time()) - 1595358000) // 86400
+        # REV-003: did filter must not leak queue=1 cards from other decks
+        self.assertEqual(sqlite_ro.fetch_due_card_ids(con, today, did=2), [2])
+        self.assertEqual(sorted(sqlite_ro.fetch_due_card_ids(con, today)), [1, 2])
+        con.close()
 
 
 class YomitanShimTests(unittest.TestCase):

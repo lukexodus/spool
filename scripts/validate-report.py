@@ -58,7 +58,8 @@ def validate_report(report_path: Path, repo_root: Path, require_patch: bool = Fa
             errors.append(f"Missing required section matching one of: {', '.join(sec_alternatives)}")
 
     # 3. Git Diff content check
-    has_diff_block = "```diff" in content or "diff --git" in content or "index " in content
+    has_diff_block = ("```diff" in content or "diff --git" in content
+                      or bool(re.search(r"(?m)^index [0-9a-f]{7,}\.\.", content)))  # REV-003: real git index line, not prose
     if not has_diff_block:
         errors.append("No unified git diff (`diff` block or `diff --git`) found in the report.")
 

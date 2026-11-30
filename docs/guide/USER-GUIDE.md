@@ -51,7 +51,7 @@ Quick start in one command: **`anki-hub`** — a single fzf palette listing all 
 | :--- | :--- | :--- |
 | 1. Capture | `anki-capture --pick` / `--ocr` / `--edit` | Pick a vault note (or OCR screen region / stdin / clipboard) → Loom Shuttle drafts a sidecar `*.cards.md` with `status: draft` |
 | 1b. Batch | `anki-loom-batch <topic-dir>` | Whole `loom weave` topic (syllabus + chapters) → one `<topic>.cards.md` |
-| 2. Triage | `anki-triage` | `fzf` + `bat` TUI: `Enter` approve, `Ctrl-A` all, `Ctrl-E` edit, `Ctrl-D` delete, `Ctrl-S` suspend |
+| 2. Triage | `anki-triage` | `fzf` + `bat` TUI: `Enter`/`Ctrl-A` approve, `Ctrl-Y` approve ALL, `Ctrl-E` edit, `Ctrl-D` delete, `Ctrl-S` sync |
 | 3. Sync | `anki-sync-md` | Push approved cards; hash-skip unchanged; Obsidian backlinks; Kokoro TTS audio; `--dry-run` to preview |
 | 4. Pull | `anki-pull --apply --on-conflict skip` | Bring mobile/Anki edits back into `.cards.md`; `--new` imports AnkiDroid/Yomitan captures as drafts (see [Two-Way Sync Guide](TWO-WAY-SYNC-GUIDE.md)) |
 | 5. Review | `anki-review` | Terminal TUI: Enter reveals the back, 1–4 grades via AnkiConnect (FUT-011); `--list --json` to just see due cards |
@@ -200,5 +200,5 @@ spool-tui --print --screen leeches       # headless frame, for scripts/logs
 ## 6. Testing
 
 ```bash
-python3 -m unittest discover -s tests -v    # 81 tests, hermetic (mock servers + fixture DBs)
+python3 -m unittest discover -s tests -v    # 91 tests, hermetic (mock servers + fixture DBs)
 ```
