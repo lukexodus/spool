@@ -19,6 +19,10 @@ spool's amber instead of vermilion. The thread bands descend left→right and tu
 
 - **dark** variants on `#14110f` (and `#1e1a17` panels). **light** variants on `#f3eee4` (and `#fbf8f1` panels).
 - Never put a dark logo on a light canvas or vice-versa; there is no mono/inverted version.
+- The dashboard picks the lockup in CSS (`#topbar .logo-set`): `prefers-color-scheme` serves the
+  `auto` theme, and `html[data-theme="dark"|"light"]` overrides it for the in-page toggle. Both
+  layers are required — a `<picture><source media=…>` alone leaves the light-ink logo on the cream
+  canvas whenever the OS prefers dark but the page is toggled light.
 - Tile icons carry their own canvas-colour tile plus a 1 px `--line` edge, so they stay visible on a same-colour page.
 
 ## Palette (exact values, from `styles.css`)
