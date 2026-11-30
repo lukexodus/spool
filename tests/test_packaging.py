@@ -182,16 +182,29 @@ class DueTests(unittest.TestCase):
         # exactly how the ~/.local/bin symlinks execute them — catches import bootstraps
         # that only work when imported as a package.
         import subprocess
+        from concurrent.futures import ThreadPoolExecutor
         scripts = _pyproject_scripts()
         self.assertGreater(len(scripts), 20)
+        entries = []
         for name, target in sorted(scripts.items()):
             mod = target.split(":")[0].replace(".", "/")
-            path = REPO / "src" / f"{mod}.py"
+            entries.append((name, REPO / "src" / f"{mod}.py"))
+        self.assertGreater(len(entries), 20)
+
+        def smoke(path):
+            # independent `--help` subprocesses — safe to run concurrently;
+            # assertion order is preserved below (results kept in input order)
+            return subprocess.run(
+                [sys.executable, str(path), "--help"],
+                capture_output=True, text=True, timeout=60,
+            )
+
+        # PERF: 50 spawns x ~0.2s interpreter+import boot dominated the suite
+        # (9.7s serial); 8 workers cut it to ~1.5s without weakening anything.
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(smoke, [p for _, p in entries]))
+        for (name, path), r in zip(entries, results):
             with self.subTest(entrypoint=name):
-                r = subprocess.run(
-                    [sys.executable, str(path), "--help"],
-                    capture_output=True, text=True, timeout=60,
-                )
                 self.assertEqual(r.returncode, 0,
                                  f"{name}: {path} --help failed: {r.stderr[-400:]}")
 
