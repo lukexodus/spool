@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import sqlite3
 import sys
 import urllib.error
 from pathlib import Path
@@ -67,34 +66,28 @@ def fetch_leeches_ankiconnect(url: str, min_lapses: int, limit: int) -> List[Dic
 
 
 def fetch_leeches_sqlite(db_path: Path, min_lapses: int, limit: int) -> List[Dict[str, str]]:
+    """REV-008 (round-8 F1): delegate to the canonical whole-tag query in
+    `spool.core.sqlite_ro.fetch_leech_notes` — this module's private raw SQL had
+    already drifted twice (raw `LIKE '%leech%'` matched `leech-fix` replacements
+    forever). One query, one source of truth."""
     if not db_path.is_file():
         return []
-    con = sqlite3.connect(f"file:{db_path}?mode=ro&immutable=1", uri=True)
+    from spool.core import sqlite_ro
+
+    con = sqlite_ro.connect_ro(db_path)
     try:
-        rows = con.execute(
-            """
-            SELECT n.id, replace(d.name, char(31), '::') AS deck_name, MAX(c.lapses) AS max_lapses, n.flds
-            FROM cards c
-            JOIN notes n ON c.nid = n.id
-            JOIN decks d ON c.did = d.id
-            WHERE c.lapses >= ? OR n.tags LIKE '%leech%'
-            GROUP BY n.id
-            ORDER BY max_lapses DESC
-            LIMIT ?
-            """,
-            (min_lapses, limit),
-        ).fetchall()
+        rows = sqlite_ro.fetch_leech_notes(con, min_lapses, limit)
     finally:
         con.close()
 
     results: List[Dict[str, str]] = []
-    for nid, deck, lapses, flds in rows:
-        parts = [strip_html_simple(p) for p in flds.split("\x1f") if p.strip()]
+    for r in rows:
+        parts = [strip_html_simple(p) for p in r.get("flds", "").split("\x1f") if p.strip()]
         results.append(
             {
-                "nid": str(nid),
-                "deck": str(deck),
-                "lapses": str(lapses),
+                "nid": str(r["note_id"]),
+                "deck": str(r.get("deck") or "Default"),
+                "lapses": str(r.get("lapses") or 0),
                 "content": " | ".join(parts)[:500],
             }
         )

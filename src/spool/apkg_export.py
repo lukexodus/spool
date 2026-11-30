@@ -64,7 +64,7 @@ def deterministic_guid(seed: str) -> str:
     digest = hashlib.sha1(seed.encode("utf-8")).digest()
     val = int.from_bytes(digest[:8], "big")
     chars: List[str] = []
-    for _ in range(10):
+    for _ in range(10):  # NOT a sanitizer: extract 10 base91 digits (F13 touched sanitizers only)
         chars.append(BASE91_TABLE[val % len(BASE91_TABLE)])
         val //= len(BASE91_TABLE)
     return "".join(chars)
@@ -256,17 +256,19 @@ def export_cards_md_to_apkg(
                 ords = [n - 1 for n in clz_nums if n >= 1] or [0]
             else:
                 mid = BASIC_MODEL_ID
+                # N1 (round-8): warn for ANY >2-field custom model — the old
+                # warning only fired in the positional branch, so models with
+                # Front/Back PLUS extra fields dropped them silently.
+                if len(fields) > 2:
+                    print(f"WARNING: {fpath.name} #{idx + 1}: model '{model_name}' has "
+                          f"{len(fields)} fields — extra fields dropped in Basic export",
+                          file=sys.stderr)
+                    stats.setdefault("field_drops", 0)
+                    stats["field_drops"] += len(fields) - 2
                 if "Front" in fields or "Back" in fields:
                     flds_list = [fields.get("Front", ""), fields.get("Back", "")]
                 else:
                     vals = list(fields.values())
-                    if len(vals) > 2:
-                        # REV-006: custom model forced into 2-field Basic silently drops fields
-                        print(f"WARNING: {fpath.name} #{idx + 1}: model '{model_name}' has "
-                              f"{len(vals)} fields — extra fields dropped in Basic export",
-                              file=sys.stderr)
-                        stats.setdefault("field_drops", 0)
-                        stats["field_drops"] += len(vals) - 2
                     flds_list = [vals[0] if vals else "", vals[1] if len(vals) > 1 else ""]
                 ords = [0]
 

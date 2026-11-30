@@ -386,7 +386,7 @@ def _sanitize_pulled(v: str) -> str:
     removal pass (`<!<!---- status: approved ---->>`)."""
     import re as _re
     out = _re.sub(r"[\r\n]+", " ", str(v))
-    for _ in range(10):
+    while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
         nxt = out.replace("<!--", "").replace("-->", "")
         if nxt == out:
             return out.strip()
@@ -507,12 +507,21 @@ def apply_pull(files: List[Path], parsed, states: List[CardState], notes: Dict[i
                 + f"\n{body}"
             )
             # stamp the hash/mod of the pulled note so the next sync sees in_sync
+            # F4 (round-8): one undecodable field (non-ASCII / >30-char custom name)
+            # raises ValueError from extract_fields — warn and keep the block
+            # WITHOUT anki-hash (next sync classifies it) instead of aborting
+            # --new after earlier files were already written.
             _card = sync_md.parse_card_block(block, 0, {"deck": _deck})
-            _m, _f = sync_md.extract_fields(_card, inbox.parent if inbox.parent.exists() else Path("."), None, dry_run=True)
-            _new_tags = list(_card.tags) + (["ai-draft"] if "ai-draft" not in _card.tags else [])
-            _h = sync_md.compute_card_hash(_deck, _m, _f, _new_tags, None, status="draft")  # F5
-            block = sync_md.upsert_directive(block, "anki-hash", _h)
-            block = sync_md.upsert_directive(block, "anki-mod", str(int(note.mod)))
+            try:
+                _m, _f = sync_md.extract_fields(
+                    _card, inbox.parent if inbox.parent.exists() else Path("."), None, dry_run=True
+                )
+                _new_tags = list(_card.tags) + (["ai-draft"] if "ai-draft" not in _card.tags else [])
+                _h = sync_md.compute_card_hash(_deck, _m, _f, _new_tags, None, status="draft")  # F5
+                block = sync_md.upsert_directive(block, "anki-hash", _h)
+                block = sync_md.upsert_directive(block, "anki-mod", str(int(note.mod)))
+            except ValueError as exc:
+                print(f"WARNING: --new note {note.id}: no anki-hash stamped ({exc})", file=_sys.stderr)
             blocks.append(block)
         if inbox.exists():
             existing = inbox.read_text(encoding="utf-8")

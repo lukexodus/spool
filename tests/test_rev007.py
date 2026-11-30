@@ -16,6 +16,7 @@ import inspect
 import io
 import json
 import re
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -25,7 +26,8 @@ import zipfile
 from http.server import HTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_anki_toolkit import MockAnkiState, make_handler  # noqa: E402
@@ -57,7 +59,7 @@ class TriageCtrlYTests(unittest.TestCase):
         self.assertFalse(sig.parameters["yes"].default)
 
     def test_ctrl_y_uses_param_not_args(self) -> None:
-        src = Path("src/spool/triage.py").read_text(encoding="utf-8")
+        src = (REPO / "src" / "spool" / "triage.py").read_text(encoding="utf-8")
         self.assertIn("approve_all(paths, yes=yes)", src)
         self.assertNotIn("approve_all(paths, yes=args.yes)", src)
         # touched_files only updated when approve_all actually approved
@@ -78,7 +80,7 @@ class WhisperLangTests(unittest.TestCase):
         self.assertEqual(shadow.whisper_lang_code("ja"), "ja")
 
     def test_pw_record_single_timeout_wrapper(self) -> None:
-        src = Path("src/spool/shadow.py").read_text(encoding="utf-8")
+        src = (REPO / "src" / "spool" / "shadow.py").read_text(encoding="utf-8")
         # exactly ONE `timeout` token in the pw-record command (was double-wrapped)
         self.assertIn(
             'rec_cmd = ["timeout", "-s", "INT", str(args.seconds), recorder, str(raw_rec)]',
@@ -108,6 +110,7 @@ class SyncIsolationTests(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="rev007_sync_"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.state = MockAnkiState()
         self.server = HTTPServer(("127.0.0.1", 0), make_handler(self.state))
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -175,7 +178,7 @@ class SyncIsolationTests(unittest.TestCase):
         # re-running without the failure must UPDATE, not duplicate
         # re-running without the failure must UPDATE the flushed note, not duplicate
         rc2 = sync_md.main(["--url", self.url, "--push-drafts-suspended", str(f)])
-        self.assertIn(rc2, (0, 1))
+        self.assertEqual(rc2, 0)  # clean re-sync: update, no errors
         self.assertEqual(len(self.state.notes), 1)  # no duplicate addNote
         self.assertEqual(f.read_text(encoding="utf-8").count("anki-id:"), 1)
 
@@ -190,7 +193,7 @@ class SyncIsolationTests(unittest.TestCase):
         )
         with contextlib.redirect_stderr(io.StringIO()):
             rc = sync_md.main(["--url", self.url, "--auto-approve", str(f)])
-        self.assertIn(rc, (0, 1))
+        self.assertEqual(rc, 0)  # clean auto-approve run
         text = f.read_text(encoding="utf-8")
         self.assertIn("<!-- status: approved -->", text)  # persisted, not draft
 
@@ -227,7 +230,9 @@ class PullBodyTests(unittest.TestCase):
 
     def test_draft_hash_includes_ai_draft_tag(self) -> None:
         md = "---\ndeck: D\nstatus: draft\n---\n\nQ: q\nA: a\n"
-        f = Path(tempfile.mkdtemp(prefix="rev007_pull_")) / "d.cards.md"
+        tmp_dir = Path(tempfile.mkdtemp(prefix="rev007_pull_"))
+        self.addCleanup(shutil.rmtree, tmp_dir, ignore_errors=True)
+        f = tmp_dir / "d.cards.md"
         f.write_text(md, encoding="utf-8")
         meta, body = sync_md.parse_frontmatter(f.read_text(encoding="utf-8"))
         raw_blocks = sync_md.split_card_blocks(body)
@@ -270,7 +275,9 @@ class SanitizerFixedPointTests(unittest.TestCase):
             self.assertNotIn("-->", out)
 
     def test_capture_write_cards_output_strips_nested_gate(self) -> None:
-        out = Path(tempfile.mkdtemp(prefix="rev007_cap_")) / "n.cards.md"
+        tmp_dir = Path(tempfile.mkdtemp(prefix="rev007_cap_"))
+        self.addCleanup(shutil.rmtree, tmp_dir, ignore_errors=True)
+        out = tmp_dir / "n.cards.md"
         cards_md = f"Q: q\nA: a\n\n{NESTED_A}\n\n{NESTED_B}\n"
         capture.write_cards_output(out, cards_md, deck="D", tags=[], append=False, force=True)
         text = out.read_text(encoding="utf-8")
@@ -331,6 +338,7 @@ class ApkgDraftSuspendTests(unittest.TestCase):
 
     def test_draft_cards_suspended_and_tagged(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="rev007_apkg_"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         f = tmp / "d.cards.md"
         f.write_text(
             "---\ndeck: ApkgTest\nstatus: draft\n---\n\nQ: q\nA: a\n",
@@ -356,6 +364,7 @@ class ApkgDraftSuspendTests(unittest.TestCase):
 
     def test_drafts_skipped_by_default(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="rev007_apkg2_"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         f = tmp / "d.cards.md"
         f.write_text(
             "---\ndeck: ApkgTest\nstatus: draft\n---\n\nQ: q\nA: a\n",
@@ -375,7 +384,7 @@ class PingSafetyTests(unittest.TestCase):
         self.assertIsNone(client.ping())
 
     def test_ping_uses_v1_method(self) -> None:
-        src = Path("src/spool/core/anki_connect.py").read_text(encoding="utf-8")
+        src = (REPO / "src" / "spool" / "core" / "anki_connect.py").read_text(encoding="utf-8")
         self.assertIn('self.call("collection.get")', src)
         self.assertNotIn('int(self.call("version"))', src)
 

@@ -204,7 +204,7 @@ def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header
     # a live `<!-- ... -->` directive after a single removal pass.
     def _clean(v: object) -> str:
         out = re.sub(r"[\r\n]+", " ", str(v))
-        for _ in range(10):
+        while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
             nxt = out.replace("<!--", "").replace("-->", "")
             if nxt == out:
                 return out

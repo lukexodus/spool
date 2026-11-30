@@ -3,7 +3,7 @@
 anki_shadow.py - Local active speaking & shadowing drill CLI.
 
 Combines:
-  1. Kokoro ONNX TTS (~/tts/kokoro/kokoro-v1.0.onnx) + mpv playback
+  1. Kokoro ONNX TTS (~/Software/TTS/kokoro/kokoro-v1.0.onnx) + mpv playback
   2. pw-record/arecord + ffmpeg + /usr/bin/whisper-cli local transcription
   3. Loom Shuttle pronunciation/grammar feedback
 """
@@ -39,7 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Language code (en-us, en-gb, ja, cmn, fr-fr, it, he).",
     )
     parser.add_argument("--voice", default=None, help="Optional Kokoro voice override.")
-    parser.add_argument("--seconds", type=int, default=6, help="Recording duration in seconds (default: 6).")
+    parser.add_argument("--seconds", type=int, default=6,
+                        help="Recording duration in seconds, must be >= 1 (default: 6).")
     parser.add_argument(
         "--whisper-model",
         type=Path,
@@ -66,12 +67,27 @@ def whisper_lang_code(lang: str) -> Optional[str]:
     base = (lang or "").replace("_", "-").split("-")[0].lower()
     if base in ("", "en"):
         return None
-    # common overrides: cmn->zh, iw->he
-    return {"cmn": "zh", "iw": "he"}.get(base, base)
+    # common overrides: cmn->zh, iw->he, jp->ja (round-8 F7: 'jp' is not an
+    # ISO-639-1 code; whisper.cpp rejects it)
+    return {"cmn": "zh", "iw": "he", "jp": "ja"}.get(base, base)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.seconds <= 0:  # F7: a non-positive recording window can never capture audio
+        print("ERROR: --seconds must be >= 1.", file=sys.stderr)
+        return 2
+    wl = whisper_lang_code(args.lang)
+    if wl and ".en." in str(args.whisper_model).lower():
+        # F7: an English-only (.en) whisper model cannot transcribe other
+        # languages — whisper.cpp silently garbles instead of failing
+        print(
+            f"ERROR: --lang {args.lang} needs -l {wl} but the whisper model "
+            f"'{args.whisper_model}' is English-only (.en). Pass a multilingual "
+            "--whisper-model (e.g. ggml-base.bin).",
+            file=sys.stderr,
+        )
+        return 2
     lang_key = args.lang.lower()
     lang_code, default_voice = anki_sync_md.KOKORO_LANG_DEFAULTS.get(lang_key, (lang_key, "af_heart"))
     voice = args.voice or default_voice

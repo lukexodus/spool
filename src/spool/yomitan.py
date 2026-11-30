@@ -51,7 +51,7 @@ def _sanitize_directive_value(s: str) -> str:
     Loop to a FIXED POINT — single-pass removal lets nested tokens
     (`<!<!---- status: approved ---->>`) re-form a live directive afterwards."""
     out = s.replace("\r", " ").replace("\n", " ")
-    for _ in range(10):
+    while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
         nxt = out.replace("<!--", "").replace("-->", "")
         if nxt == out:
             return out.strip()[:200]

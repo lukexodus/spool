@@ -10,6 +10,7 @@ Tries AnkiConnect (localhost:8765) first, falling back to read-only SQLite
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -227,7 +228,10 @@ def _mcp_url(args: Dict[str, Any]) -> str:
     """REV-005: MCP boundary — caller-supplied url must be loopback (no SSRF)."""
     raw = str(args.get("url", "http://127.0.0.1:8765"))
     from urllib.parse import urlsplit
-    host = urlsplit(raw).hostname or ""
+    parsed = urlsplit(raw)
+    if parsed.scheme not in ("http", "https"):  # F9: file:// and friends must never reach urlopen
+        raise ValueError(f"url scheme must be http/https, got: {parsed.scheme!r}")
+    host = parsed.hostname or ""
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError(f"url host must be loopback, got: {host!r}")
     return raw
@@ -640,7 +644,15 @@ def handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def main() -> int:
+def main(argv: Optional[List[str]] = None) -> int:
+    """REV-008 (round-8 F8): a minimal argparse surface so `spool mcp --help`
+    prints usage instead of silently blocking on stdin (the stdio server loop
+    only starts when stdin actually delivers lines)."""
+    parser = argparse.ArgumentParser(
+        prog="anki-mcp",
+        description="spool MCP stdio server (query + draft to inbox; JSON-RPC on stdin/stdout).",
+    )
+    parser.parse_args(argv)
     for line in sys.stdin:
         raw = line.strip()
         if not raw:

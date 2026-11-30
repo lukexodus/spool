@@ -8,7 +8,14 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
-from typing import List, Tuple
+from pathlib import Path
+from typing import List, Optional, Tuple
+
+_SRC_ROOT = str(Path(__file__).resolve().parent.parent)
+if _SRC_ROOT not in sys.path:  # symlink-script execution (REV-005 class)
+    sys.path.insert(0, _SRC_ROOT)
+
+from spool.core.paths import default_paths  # noqa: E402
 
 
 ACTIONS: List[Tuple[str, List[str]]] = [
@@ -38,12 +45,49 @@ ACTIONS: List[Tuple[str, List[str]]] = [
     ("24. Bar Nudge JSON (due + leeches + retention alerts)", ["anki-nudge", "--json"]),
     ("25. Review Due Cards in Terminal (FUT-011)", ["anki-review"]),
     ("26. List Due Cards (JSON)", ["anki-review", "--list", "--json"]),
-    ("27. Hook loom weave topic -> cards (FUT-001)", ["anki-loom-hook"]),
-    ("28. Image -> Image Occlusion draft (FUT-002)", ["anki-image-occlusion"]),
+    # F10 (round-8): None = hub fzf-picks this argument before launching
+    # (bare invocations always failed: loom-hook exited 0 doing nothing,
+    # image-occlusion exited 2 on the missing required `image`)
+    ("27. Hook loom weave topic -> cards (FUT-001)", ["anki-loom-hook", None]),
+    ("28. Image -> Image Occlusion draft (FUT-002)", ["anki-image-occlusion", None]),
     ("29. Due Count (spool-due, core-based)", ["spool-due"]),
     ("30. Web Dashboard (localhost:8090)", ["spool-dashboard"]),
     ("31. Terminal Dashboard (curses)", ["spool-tui"]),
 ]
+
+
+def _fzf_pick(candidates: List[str], header: str) -> Optional[str]:
+    proc = subprocess.run(
+        ["fzf", f"--header={header}", "--height=50%", "--reverse"],
+        input="\n".join(candidates),
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    return proc.stdout.strip()
+
+
+def _loom_topic_dirs() -> List[str]:
+    """F10: dirs carrying a syllabus.md under the loom checkout + knowledge root."""
+    paths = default_paths()
+    roots = [Path.home() / "projects" / "loom", *paths.scan_roots]
+    out: List[str] = []
+    for root in roots:
+        if root.is_dir():
+            out += [str(p.parent) for p in root.rglob("syllabus.md")]
+    return sorted(set(out))
+
+
+def _image_candidates() -> List[str]:
+    """F10: images under the knowledge roots + ~/Pictures."""
+    roots = [*default_paths().scan_roots, Path.home() / "Pictures"]
+    exts = {".png", ".jpg", ".jpeg", ".webp"}
+    out: List[str] = []
+    for root in roots:
+        if root.is_dir():
+            out += [str(p) for p in root.rglob("*") if p.suffix.lower() in exts]
+    return sorted(out)
 
 
 def main(argv=None) -> int:
@@ -67,6 +111,17 @@ def main(argv=None) -> int:
     chosen = proc.stdout.strip()
     for label, cmd in ACTIONS:
         if label == chosen:
+            # F10: resolve fzf-picked argument slots (None) before launching
+            if None in cmd:
+                if "loom-hook" in cmd[0]:
+                    candidates = _loom_topic_dirs()
+                    picked = _fzf_pick(candidates, "pick a loom weave topic dir")
+                else:
+                    picked = _fzf_pick(_image_candidates(), "pick an image file")
+                if picked is None:
+                    print("aborted — no path picked.", file=sys.stderr)
+                    return 0
+                cmd = [picked if slot is None else slot for slot in cmd]
             return subprocess.run(cmd).returncode
     return 0
 
