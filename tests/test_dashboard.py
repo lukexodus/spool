@@ -223,6 +223,8 @@ class WebAssetTests(unittest.TestCase):
         for f in web.rglob("*"):
             if not f.is_file():
                 continue
+            if f.suffix == ".md":
+                continue  # prose docs (brand-notes.md) may mention http://; not loaded by the page
             text = f.read_text(encoding="utf-8", errors="replace")
             if f.suffix == ".svg":
                 # xmlns namespace is required and local; no external references allowed
@@ -255,10 +257,14 @@ class WebAssetTests(unittest.TestCase):
     def test_brand_files_present(self) -> None:
         brand = dashboard.WEB_DIR / "assets" / "brand"
         for name in ("logo-dark.svg", "logo-light.svg", "favicon-dark.svg",
-                     "favicon-light.svg", "icon-dark.svg", "icon-light.svg", "glyphs.svg"):
+                     "favicon-light.svg", "icon-dark.svg", "icon-light.svg",
+                     "glyphs.svg", "og-image.svg", "brand-notes.md"):
             self.assertTrue((brand / name).is_file(), name)
         for name in ("index.html", "app.js", "styles.css"):
             self.assertTrue((dashboard.WEB_DIR / name).is_file(), name)
+        # size budget from the DASH-002 brief: brand dir must stay <= 40 KB
+        total = sum(f.stat().st_size for f in brand.rglob("*") if f.is_file())
+        self.assertLessEqual(total, 40 * 1024, f"brand dir is {total} bytes")
 
 
 if __name__ == "__main__":

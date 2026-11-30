@@ -37,6 +37,7 @@
 │   │   ├── FUT-011-vibe-phase4e-review-yomitan-hook.md
 │   │   ├── FUT-014-vibe-phase4c-drafting-friction.md
 │   │   ├── OPS-001-vibe-merge-readiness-spool-due.md
+│   │   ├── OPS-004-vibe-design-bundle.md
 │   │   ├── PROF-001-gemini-study-profiles.md
 │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
 │   │   └── TASK-TEMPLATE.md
@@ -67,10 +68,12 @@
 │   ├── FUT-011-vibe-phase4e-review-yomitan-hook.patch
 │   ├── FUT-014-vibe-phase4c-drafting-friction.patch
 │   ├── OPS-001-vibe-merge-readiness-spool-due.patch
+│   ├── OPS-004-vibe-design-bundle.patch
 │   ├── PROF-001-gemini-study-profiles.patch
 │   └── SCRAPE-001-gemini-summrize-scraper.patch
 ├── scripts
 │   ├── apc-bundle.sh
+│   ├── design-bundle.sh
 │   ├── install-bin.sh
 │   ├── manage-decisions.py
 │   ├── README.md
@@ -91,13 +94,15 @@
 │       ├── web
 │       │   ├── assets
 │       │   │   └── brand
+│       │   │       ├── brand-notes.md
 │       │   │       ├── favicon-dark.svg
 │       │   │       ├── favicon-light.svg
 │       │   │       ├── glyphs.svg
 │       │   │       ├── icon-dark.svg
 │       │   │       ├── icon-light.svg
 │       │   │       ├── logo-dark.svg
-│       │   │       └── logo-light.svg
+│       │   │       ├── logo-light.svg
+│       │   │       └── og-image.svg
 │       │   ├── app.js
 │       │   ├── index.html
 │       │   └── styles.css

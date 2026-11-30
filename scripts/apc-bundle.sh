@@ -73,6 +73,8 @@ PROFILE_DEV=(
   src/spool/web/assets/brand/icon-dark.svg
   src/spool/web/assets/brand/icon-light.svg
   src/spool/web/assets/brand/glyphs.svg
+  src/spool/web/assets/brand/og-image.svg
+  src/spool/web/assets/brand/brand-notes.md
   docs/specs/phase4-core-architecture.md
   config/study-profiles.json
   config/deck-assignments.json
