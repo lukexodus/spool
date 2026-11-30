@@ -585,6 +585,15 @@ def maybe_generate_kokoro_audio(
     if not target_field:
         return
 
+    if lang_key not in KOKORO_LANG_DEFAULTS:
+        # Kokoro has no voice for this language (e.g. Hebrew): fall back to Anki's
+        # native {{tts ...}} field tag so the card still gets audio on Anki desktop
+        # (and HyperTTS offline on AnkiDroid) instead of silently skipping.
+        fields[target_field] = (
+            f"{fields[target_field]}<br>{{{{tts {lang_key}:{target_field}}}}}".strip()
+        )
+        return
+
     speech_text = html_to_plain_speech(fields[target_field])
     if not speech_text:
         return
@@ -594,15 +603,6 @@ def maybe_generate_kokoro_audio(
 
     if dry_run:
         fields[target_field] = f"{fields[target_field]}<br>[sound:{filename}]".strip()
-        return
-
-    if lang_key not in KOKORO_LANG_DEFAULTS:
-        # Kokoro has no voice for this language (e.g. Hebrew): fall back to Anki's
-        # native {{tts ...}} field tag so the card still gets audio on Anki desktop
-        # (and HyperTTS offline on AnkiDroid) instead of silently skipping.
-        fields[target_field] = (
-            f"{fields[target_field]}<br>{{{{tts {lang_key}:{target_field}}}}}".strip()
-        )
         return
 
     exe = str(kokoro_bin) if kokoro_bin else (shutil.which("kokoro-tts") or str(KOKORO_BIN))
