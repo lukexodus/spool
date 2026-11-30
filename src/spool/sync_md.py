@@ -605,19 +605,26 @@ def _synthesize_offline_tts(
         out_wav = Path(tmpdir) / filename
         proc: Optional[subprocess.CompletedProcess] = None
         if piper_model is not None and piper_bin:
-            proc = subprocess.run(
-                [piper_bin, "--model", str(piper_model), "--output_file", str(out_wav)],
-                input=speech_text.encode("utf-8"),
-                capture_output=True,
-                timeout=60,
-            )
+            try:
+                proc = subprocess.run(
+                    [str(piper_bin), "--model", str(piper_model), "--output_file", str(out_wav)],
+                    input=speech_text.encode("utf-8"),
+                    capture_output=True,
+                    timeout=60,
+                )
+            except (subprocess.TimeoutExpired, OSError):
+                proc = None  # fall through to espeak-ng
         if (proc is None or proc.returncode != 0 or not out_wav.is_file()) and espeak:
-            proc = subprocess.run(
-                [espeak, "-v", lang_base, "-w", str(out_wav), speech_text],
-                capture_output=True,
-                text=True,
-                timeout=60,
-            )
+            try:
+                proc = subprocess.run(
+                    [espeak, "-v", lang_base, "-w", str(out_wav), "--", speech_text],
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                print(f"[WARN] espeak-ng failed to run: {exc}", file=sys.stderr)
+                proc = None
         if proc is None or proc.returncode != 0 or not out_wav.is_file():
             print(
                 f"[WARN] offline TTS failed for '{speech_text[:30]}' ({lang_base}); "
