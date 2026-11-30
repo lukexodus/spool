@@ -1,4 +1,6 @@
 .
+├── artifacts
+│   └── files.zip
 ├── bin
 │   ├── anki-add-card.sh
 │   ├── anki-due.sh
@@ -27,6 +29,7 @@
 │   │   └── STANDALONE-PROMPT-TEMPLATE.md
 │   ├── reports
 │   │   ├── DASH-001-vibe-dashboard-tui.md
+│   │   ├── DASH-002-claude-brand-graphics.md
 │   │   ├── DASH-002-vibe-asset-prompt.md
 │   │   ├── DASH-003-vibe-web-asset-pipeline.md
 │   │   ├── DOCS-001-vibe-user-guide-context-refresh.md
@@ -58,6 +61,7 @@
 │       └── BarWidget.qml
 ├── patch
 │   ├── DASH-001-vibe-dashboard-tui.patch
+│   ├── DASH-002-claude-brand-graphics.patch
 │   ├── DASH-002-vibe-asset-prompt.patch
 │   ├── DASH-003-vibe-web-asset-pipeline.patch
 │   ├── DOCS-001-vibe-user-guide-context-refresh.patch
