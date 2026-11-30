@@ -47,6 +47,8 @@ mkdir -p "$STAGE/prompt" "$STAGE/spool-web/assets/brand" "$STAGE/spool-code" \
 
 # --- spool side -------------------------------------------------------------
 cp "$PROMPT" "$STAGE/prompt/"
+SPEC="$REPO_ROOT/docs/specs/brand-assets-roadmap.md"
+[[ -f "$SPEC" ]] && cp "$SPEC" "$STAGE/prompt/FUTURE-ASSETS-SPEC.md"
 cp "$WEB/index.html" "$WEB/app.js" "$WEB/styles.css" "$STAGE/spool-web/"
 cp "$BRAND"/*.svg "$STAGE/spool-web/assets/brand/"
 cp "$REPO_ROOT/src/spool/dashboard.py" "$STAGE/spool-code/"
@@ -90,6 +92,7 @@ Everything needed to design spool's dashboard brand assets.
 | Path | What it is |
 | :--- | :--- |
 | `prompt/DASH-002-WEB-ASSETS-PROMPT.md` | **The task.** Read this first; it is the authoritative spec. |
+| `prompt/FUTURE-ASSETS-SPEC.md` | Forward-looking inventory of icons/graphics for future features (Pack A–F) — use when the task is not the shipped brand |
 | `spool-web/` | The live dashboard frontend. `assets/brand/*.svg` are **placeholders you replace** — same file names, same glyph ids. |
 | `spool-code/dashboard.py` | How the files are served (static from `src/spool/web/`, `/favicon.ico` → `favicon-dark.svg`). |
 | `spool-code/tui.py` | spool's curses TUI — same `◈` header mark; glyphs must feel consistent with it. |

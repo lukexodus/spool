@@ -76,6 +76,7 @@ PROFILE_DEV=(
   src/spool/web/assets/brand/og-image.svg
   src/spool/web/assets/brand/brand-notes.md
   docs/specs/phase4-core-architecture.md
+  docs/specs/brand-assets-roadmap.md
   config/study-profiles.json
   config/deck-assignments.json
   tests/test_anki_toolkit.py
