@@ -562,6 +562,13 @@ def maybe_generate_kokoro_audio(
     kokoro_bin: Optional[Path] = None,
 ) -> None:
     """Synthesize offline audio via kokoro-tts and attach [sound:...] to target field."""
+    # Optional explicit speech payload: `<!-- audio: back zh | 你好 -->` speaks
+    # exactly the payload (target-language only) instead of the whole field, so
+    # English glosses/notes on the back are never fed to a zh/ja/he TTS voice.
+    payload: Optional[str] = None
+    if "|" in audio_directive:
+        audio_directive, raw_payload = audio_directive.split("|", 1)
+        payload = raw_payload.strip() or None
     parts = audio_directive.strip().split()
     if not parts:
         return
@@ -594,7 +601,7 @@ def maybe_generate_kokoro_audio(
         )
         return
 
-    speech_text = html_to_plain_speech(fields[target_field])
+    speech_text = payload if payload else html_to_plain_speech(fields[target_field])
     if not speech_text:
         return
 

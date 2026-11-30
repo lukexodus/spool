@@ -274,6 +274,17 @@ class AnkiToolkitTests(unittest.TestCase):
         )
         self.assertIn("[sound:kokoro_ja_", fields["Front"])
 
+        # Explicit speech payload: only the payload is synthesized, not the field
+        fields2 = {"Front": "[ja / u1] Q", "Back": "こんにちは (konnichiwa) — Hello, English gloss"}
+        anki_sync_md.maybe_generate_kokoro_audio(
+            "back ja | こんにちは", "Basic", fields2, client, dry_run=True
+        )
+        self.assertIn("[sound:kokoro_ja_", fields2["Back"])
+        # digest must derive from the payload, not the full Back field
+        import hashlib as _hl
+        digest = _hl.sha1("ja:jf_alpha:こんにちは".encode()).hexdigest()[:10]
+        self.assertIn(f"kokoro_ja_{digest}.mp3", fields2["Back"])
+
     def test_capture_vault_inference_and_shuttle_failover(self) -> None:
         # Vault auto-inference
         sample_vault_note = Path.home() / "Documents/Knowledge/Vaults/cvg/Economics/test_infer.md"
