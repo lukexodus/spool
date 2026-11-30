@@ -303,6 +303,32 @@ class AnkiToolkitTests(unittest.TestCase):
         digest = _hl.sha1("ja:jf_alpha:こんにちは".encode()).hexdigest()[:10]
         self.assertIn(f"kokoro_ja_{digest}.mp3", fields2["Back"])
 
+        # Non-Kokoro language (Hebrew): offline TTS fallback, never in-field {{tts}}
+        fake_espeak = self.tmp / "fake_espeak-ng"
+        fake_espeak.write_text('#!/bin/sh\n# args: -v he -w OUT text\nout=""; while [ $# -gt 0 ]; do [ "$1" = "-w" ] && { out="$2"; shift 2; continue; }; shift; done\necho FAKE_WAV > "$out"\n', encoding="utf-8")
+        fake_espeak.chmod(0o755)
+        import spool.sync_md as _sm
+        orig_which = _sm.shutil.which
+        _sm.shutil.which = lambda name: str(fake_espeak) if name == "espeak-ng" else orig_which(name)
+        orig_find = _sm._find_piper_model
+        _sm._find_piper_model = lambda base: None  # force espeak path
+        try:
+            fields3 = {"Front": "[he / u1] שלום", "Back": "Shalom — English gloss"}
+            _sm.maybe_generate_kokoro_audio(
+                "back he-IL | שלום", "Basic", fields3, client, dry_run=False
+            )
+        finally:
+            _sm.shutil.which = orig_which
+            _sm._find_piper_model = orig_find
+        self.assertIn("[sound:tts_he_", fields3["Back"])
+        self.assertNotIn("{{tts", fields3["Back"])
+        digest_he = _hl.sha1("he:שלום".encode()).hexdigest()[:10]
+        self.assertIn(f"tts_he_{digest_he}.wav", fields3["Back"])
+        # dry-run attaches sound tag without any binary
+        fields4 = {"Front": "x", "Back": "y"}
+        _sm.maybe_generate_kokoro_audio("front he-IL | שלום", "Basic", fields4, None, dry_run=True)
+        self.assertIn("[sound:tts_he_", fields4["Front"])
+
     def test_capture_vault_inference_and_shuttle_failover(self) -> None:
         # Vault auto-inference
         sample_vault_note = Path.home() / "Documents/Knowledge/Vaults/cvg/Economics/test_infer.md"

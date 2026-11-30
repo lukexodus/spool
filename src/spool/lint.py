@@ -113,7 +113,9 @@ def lint_block(card: sync_md.CardBlock, file_path: Path, seen_fronts: Dict[str, 
     if len(enum_items) >= 3 or q_text.count("?") >= 2:
         add("L2", "error", "multi-fact question (enumeration or multiple '?') — one retrieval target per card [P2,P7]")
     # L3 vague cue
-    if q_match and len(q_text) < MIN_Q_CHARS:
+    # Language-deck fronts are often bare target-script utterances (stripped of
+    # anchors for TTS), so don't flag them as vague cues.
+    if q_match and len(q_text) < MIN_Q_CHARS and not card.deck.startswith("Languages::"):
         add("L3", "warn", f"vague/orphaned cue ({len(q_text)} chars) — constrain the answer space [P16]", q_text)
     # L4 missing anchor
     if not card.tags and not card.source and card.deck == "Default":

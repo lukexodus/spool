@@ -56,10 +56,23 @@ KOKORO_LANG_DEFAULTS: Dict[str, Tuple[str, str]] = {
     "jp": ("ja", "jf_alpha"),
     "cmn": ("cmn", "zf_xiaoxiao"),
     "zh": ("cmn", "zf_xiaoxiao"),
+    "zh-tw": ("cmn", "zf_xiaoxiao"),
+    "zh-cn": ("cmn", "zf_xiaoxiao"),
+    "ja-jp": ("ja", "jf_alpha"),
     "fr": ("fr-fr", "ff_siwis"),
     "fr-fr": ("fr-fr", "ff_siwis"),
     "it": ("it", "if_sara"),
 }
+
+# Offline non-Kokoro TTS: piper voice models (preferred) then espeak-ng.
+PIPER_BIN = Path.home() / ".local" / "bin" / "piper"
+PIPER_MODEL_DIRS = (
+    Path.home() / ".local" / "share" / "omarchy-tts" / "engines" / "piper",
+    Path.home() / ".local" / "share" / "piper",
+)
+# espeak voice name -> piper model directory name (when they differ)
+PIPER_LANG_DIR_NAMES = {"he": "hebrew", "iw": "hebrew"}
+ESPEAK_NG_BIN = "espeak-ng"
 
 DIRECTIVE_RE = re.compile(
     r"<!--\s*(anki-id|anki-hash|anki-mod|deck|tags|status|model|audio|source|replaces-nid|external-id|occlusions)\s*:\s*(.*?)\s*-->",
@@ -553,6 +566,72 @@ def html_to_plain_speech(raw_html: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _find_piper_model(lang_base: str) -> Optional[Path]:
+    """Locate a piper voice model for a language (e.g. he -> hebrew/nakdimon.onnx)."""
+    dir_name = PIPER_LANG_DIR_NAMES.get(lang_base, lang_base)
+    for root in PIPER_MODEL_DIRS:
+        lang_dir = root / dir_name
+        if lang_dir.is_dir():
+            models = sorted(lang_dir.glob("*.onnx"))
+            if models:
+                return models[0]
+    return None
+
+
+def _synthesize_offline_tts(
+    lang_base: str,
+    speech_text: str,
+    fields: Dict[str, str],
+    target_field: str,
+    client: Optional["AnkiConnectClient"],
+    dry_run: bool,
+) -> None:
+    """Synthesize speech for non-Kokoro languages via piper (preferred) or espeak-ng.
+
+    Uploads the audio with `storeMediaFile` and attaches `[sound:...]` to the
+    target field — identical end state to the Kokoro path.
+    """
+    digest = hashlib.sha1(f"{lang_base}:{speech_text}".encode("utf-8")).hexdigest()[:10]
+    filename = f"tts_{lang_base}_{digest}.wav"
+    if dry_run:
+        fields[target_field] = f"{fields[target_field]}<br>[sound:{filename}]".strip()
+        return
+
+    piper_model = _find_piper_model(lang_base)
+    espeak = shutil.which(ESPEAK_NG_BIN)
+    piper_bin = PIPER_BIN if PIPER_BIN.is_file() else shutil.which("piper")
+
+    with tempfile.TemporaryDirectory(prefix="anki_tts_") as tmpdir:
+        out_wav = Path(tmpdir) / filename
+        proc: Optional[subprocess.CompletedProcess] = None
+        if piper_model is not None and piper_bin:
+            proc = subprocess.run(
+                [piper_bin, "--model", str(piper_model), "--output_file", str(out_wav)],
+                input=speech_text.encode("utf-8"),
+                capture_output=True,
+                timeout=60,
+            )
+        if (proc is None or proc.returncode != 0 or not out_wav.is_file()) and espeak:
+            proc = subprocess.run(
+                [espeak, "-v", lang_base, "-w", str(out_wav), speech_text],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        if proc is None or proc.returncode != 0 or not out_wav.is_file():
+            print(
+                f"[WARN] offline TTS failed for '{speech_text[:30]}' ({lang_base}); "
+                "no piper model or espeak-ng available — card left text-only.",
+                file=sys.stderr,
+            )
+            return
+        if client is not None:
+            b64 = base64.b64encode(out_wav.read_bytes()).decode("ascii")
+            client.invoke("storeMediaFile", filename=filename, data=b64)
+        fields[target_field] = f"{fields[target_field]}<br>[sound:{filename}]".strip()
+
+
+
 def maybe_generate_kokoro_audio(
     audio_directive: str,
     model_name: str,
@@ -592,17 +671,20 @@ def maybe_generate_kokoro_audio(
     if not target_field:
         return
 
-    if lang_key not in KOKORO_LANG_DEFAULTS:
-        # Kokoro has no voice for this language (e.g. Hebrew): fall back to Anki's
-        # native {{tts ...}} field tag so the card still gets audio on Anki desktop
-        # (and HyperTTS offline on AnkiDroid) instead of silently skipping.
-        fields[target_field] = (
-            f"{fields[target_field]}<br>{{{{tts {lang_key}:{target_field}}}}}".strip()
-        )
-        return
-
     speech_text = payload if payload else html_to_plain_speech(fields[target_field])
     if not speech_text:
+        return
+
+    if lang_key not in KOKORO_LANG_DEFAULTS:
+        # Kokoro has no voice for this language (e.g. Hebrew). NOTE: Anki's
+        # {{tts lang:Field}} is card-TEMPLATE syntax — inside a field value it
+        # renders literally with zero audio — so we synthesize offline instead:
+        # piper voice model if available, else espeak-ng. Payload (after `|`)
+        # is honored so English glosses are never spoken.
+        base_lang = lang_key.split("-")[0].split("_")[0]
+        _synthesize_offline_tts(
+            base_lang, speech_text, fields, target_field, client, dry_run
+        )
         return
 
     digest = hashlib.sha1(f"{lang_code}:{voice}:{speech_text}".encode("utf-8")).hexdigest()[:10]
