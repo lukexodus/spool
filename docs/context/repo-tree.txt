@@ -43,6 +43,7 @@
 │   │   ├── OPS-004-vibe-design-bundle.md
 │   │   ├── PROF-001-gemini-study-profiles.md
 │   │   ├── REV-001-vibe-neon-review-fixes.md
+│   │   ├── REV-002-vibe-neon-round2-fixes.md
 │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
 │   │   └── TASK-TEMPLATE.md
 │   ├── specs
@@ -79,6 +80,7 @@
 │   ├── OPS-004-vibe-design-bundle.patch
 │   ├── PROF-001-gemini-study-profiles.patch
 │   ├── REV-001-vibe-neon-review-fixes.patch
+│   ├── REV-002-vibe-neon-round2-fixes.patch
 │   └── SCRAPE-001-gemini-summrize-scraper.patch
 ├── scripts
 │   ├── apc-bundle.sh

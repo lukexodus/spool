@@ -23,6 +23,8 @@ DEFAULT_TIER_TARGETS: Dict[str, float] = {
 
 #: tolerance when comparing a preset's desiredRetention against the tier target
 TIER_TOLERANCE = 0.02
+#: float epsilon for retention comparisons (0.88 vs 0.90 differs by 0.020000000000000018 in IEEE-754)
+_EPS = 1e-9
 
 
 def tier_targets() -> Dict[str, float]:
@@ -60,6 +62,6 @@ def tier_of_preset_target(target: Optional[float]) -> Optional[Tuple[str, float]
     if target is None:
         return None
     for prefix, t in tier_targets().items():
-        if abs(target - t) <= TIER_TOLERANCE:
+        if abs(target - t) <= TIER_TOLERANCE + _EPS:
             return (prefix, t)
     return None

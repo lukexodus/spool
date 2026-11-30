@@ -26,6 +26,7 @@ if _SRC_ROOT not in _sys.path:
 import argparse
 import base64
 import json
+from html import escape as html_escape
 import struct
 import subprocess
 import sys
@@ -216,7 +217,7 @@ def write_preview(html_path: Path, image: Path, shapes: List[Dict[str, float]],
     html_path.write_text(
         "<!doctype html><html><body style='margin:0'>"
         f'<div style="position:relative;width:{img_w}px;height:{img_h}px">'
-        f'<img src="{image.name}" width="{img_w}">'
+        f'<img src="{html_escape(image.name)}" width="{img_w}">'
         f"{divs}</div></body></html>",
         encoding="utf-8",
     )
@@ -317,15 +318,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         write_preview(args.preview.expanduser(), image, shapes, img_w, img_h)
         result["preview"] = str(args.preview)
 
+    if args.to_anki and not args.dry_run:
+        # REV-003: check live Anki BEFORE mutating the .cards.md on disk
+        _paths = default_paths()
+        _gw = AnkiGateway(paths=_paths, base_url=args.url or "http://127.0.0.1:8765")
+        if not _gw.live_available():
+            print("spool-image-occlusion: --to-anki needs live AnkiConnect (open Anki); "
+                  "nothing written", file=sys.stderr)
+            return 2
+
     if not args.dry_run:
         append_block(out_path, block)
         result["written"] = str(out_path)
         if args.to_anki:
             paths = default_paths()
             gateway = AnkiGateway(paths=paths, base_url=args.url or "http://127.0.0.1:8765")
-            if not gateway.live_available():
-                print("spool-image-occlusion: --to-anki needs live AnkiConnect", file=sys.stderr)
-                return 2
             fields = build_note_fields(shapes_json, "", args.header or image.stem,
                                        args.extra or "Identify the occluded labels.")
             pushed = push_to_anki(gateway, args.deck, fields, image, tags=["image-occlusion"])
@@ -339,7 +346,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             if pushed.get("mod") is not None:
                 stamped = sync_md.upsert_directive(stamped, "anki-mod", str(pushed["mod"]))
             text = out_path.read_text(encoding="utf-8")
-            sync_md.atomic_write_text(out_path, text.replace(block, stamped))
+            # REV-003: replace only the first occurrence (duplicate blocks exist)
+            sync_md.atomic_write_text(out_path, text.replace(block, stamped, 1))
 
     if args.json:
         output.print_json(result)

@@ -108,7 +108,11 @@ def fetch_notes_full(con: sqlite3.Connection) -> List[NoteFull]:
 
 
 def fetch_models(con: sqlite3.Connection) -> Dict[int, str]:
-    """notes.mid -> model name."""
+    """notes.mid -> model name. REV-003: modern Anki has no `models` table — use `notetypes`."""
+    try:
+        return {int(r[0]): str(r[1]) for r in con.execute("SELECT id, name FROM notetypes").fetchall()}
+    except sqlite3.Error:
+        pass
     try:
         return {int(r[0]): str(r[1]) for r in con.execute("SELECT id, name FROM models").fetchall()}
     except sqlite3.Error:
@@ -182,11 +186,11 @@ def fetch_due_card_ids(con: sqlite3.Connection, days_since_crt: int,
                        did: Optional[int] = None) -> List[int]:
     """Card ids due now (queue=1 or review/day-learning due <= today), optional deck."""
     sql = (
-        "SELECT id FROM cards WHERE queue = 1 OR (queue IN (2, 3) AND due <= ?)"
+        "SELECT id FROM cards WHERE (queue = 1 OR (queue IN (2, 3) AND due <= ?))"
     )
     params: tuple = (days_since_crt,)
     if did is not None:
-        sql += " AND did = ?"
+        sql += " AND did = ?"  # REV-003: parenthesized — AND must not leak queue=1 across decks
         params = (days_since_crt, did)
     return [int(r[0]) for r in con.execute(sql, params).fetchall()]
 

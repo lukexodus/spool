@@ -142,7 +142,7 @@ def lint_block(card: sync_md.CardBlock, file_path: Path, seen_fronts: Dict[str, 
 def lint_file(file_path: Path) -> Tuple[List[LintIssue], int]:
     try:
         raw = file_path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return [], 0
     meta, body = sync_md.parse_frontmatter(raw)
     blocks = sync_md.split_card_blocks(body)
@@ -150,7 +150,7 @@ def lint_file(file_path: Path) -> Tuple[List[LintIssue], int]:
     issues: List[LintIssue] = []
     for i, raw_block in enumerate(blocks):
         card = sync_md.parse_card_block(raw_block, i, meta)
-        if card.status == "deleted":
+        if card.status in ("deleted", "delete"):  # REV-003: both tombstone spellings
             continue
         issues.extend(lint_block(card, file_path, seen))
     return issues, len(blocks)

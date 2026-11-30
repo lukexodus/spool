@@ -83,11 +83,14 @@ def fetch_due_cards(gateway: AnkiGateway, deck_filter: str = "", limit: int = 50
         did = None
         decks = sqlite_ro.fetch_decks(con)
         if deck_filter:
-            for d in decks:
-                if deck_filter.lower() in d.name.lower():
-                    did = d.id
-                    break
-        cids = sqlite_ro.fetch_due_card_ids(con, info.days_since_crt, did=did)[:limit]
+            # REV-003: collect ALL matching (sub)decks, not just the first substring hit
+            dids = [d.id for d in decks if deck_filter.lower() in d.name.lower()]
+            cids = []
+            for d in dids:
+                cids += sqlite_ro.fetch_due_card_ids(con, info.days_since_crt, did=d)[:limit]
+            cids = cids[:limit]
+        else:
+            cids = sqlite_ro.fetch_due_card_ids(con, info.days_since_crt)[:limit]
         cards = {c.id: c for c in sqlite_ro.fetch_cards(con) if c.id in set(cids)}
         deck_of = {d.id: d.name for d in decks}
         notes = {n.id: n for n in sqlite_ro.fetch_notes_full(con)}
@@ -111,9 +114,17 @@ def fetch_due_cards(gateway: AnkiGateway, deck_filter: str = "", limit: int = 50
 
 
 def grade_live(gateway: AnkiGateway, card_id: int, ease: int) -> bool:
-    """Grade via AnkiConnect guiAnswerCard. Returns True on success."""
+    """Grade via AnkiConnect. REV-003: prefer `answerCards` (grades by cardId,
+    supported by the installed 2055492159); fall back to guiAnswerCard."""
     try:
-        res = gateway.invoke("guiAnswerCard", cardId=card_id, ease=ease)
+        res = gateway.invoke("answerCards", answers=[{"cardId": card_id, "ease": ease}])
+        ok = bool(res) and all(bool(r) for r in (res if isinstance(res, list) else [res]))
+        if ok:
+            return True
+    except Exception:
+        pass
+    try:
+        res = gateway.invoke("guiAnswerCard", ease=ease)
         return bool(res)
     except Exception as exc:
         print(f"  [grade failed: {exc}] — grade this card in the Anki GUI", file=sys.stderr)

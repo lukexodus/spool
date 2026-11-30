@@ -193,6 +193,23 @@ def _scan_roots(roots: Optional[List[str]] = None) -> List[Path]:
     return default_paths().scan_roots
 
 
+def _mcp_scan_roots(args: Dict[str, Any]) -> List[Path]:
+    """REV-003: MCP boundary — caller-supplied scan_roots may only NARROW the
+    default roots, never widen them (else approve/delete could touch any
+    *.cards.md on disk). Raises ValueError on widening."""
+    raw = args.get("scan_roots")  # direct access — dispatch sites use _mcp_scan_roots(args)
+    defaults = [r.resolve() for r in default_paths().scan_roots]
+    if not raw:
+        return defaults
+    out = []
+    for r in raw:
+        rp = Path(str(r)).expanduser().resolve()
+        if not any(rp.is_relative_to(d) for d in defaults):
+            raise ValueError(f"scan_roots entry outside default scan roots: {rp}")
+        out.append(rp)
+    return out
+
+
 def list_drafts(scan_roots: Optional[List[str]] = None, limit: int = 50) -> Dict[str, Any]:
     """List pending `status: draft` card blocks across scan roots (read-only)."""
     items: List[Dict[str, Any]] = []
@@ -202,7 +219,7 @@ def list_drafts(scan_roots: Optional[List[str]] = None, limit: int = 50) -> Dict
         for f in sorted(root.rglob("*.cards.md")):
             try:
                 meta, body = anki_sync_md.parse_frontmatter(f.read_text(encoding="utf-8"))
-            except OSError:
+            except (OSError, UnicodeDecodeError, ValueError):
                 continue
             for i, raw in enumerate(anki_sync_md.split_card_blocks(body)):
                 card = anki_sync_md.parse_card_block(raw, i, meta)
@@ -545,16 +562,16 @@ def handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                     tags=args.get("tags"),
                 )
             elif name == "anki_list_drafts":
-                out = list_drafts(scan_roots=args.get("scan_roots"),
+                out = list_drafts(scan_roots=_mcp_scan_roots(args),
                                  limit=int(args.get("limit", 50)))
             elif name == "anki_approve_draft":
                 out = approve_draft(str(args["file"]), int(args["index"]),
-                                    scan_roots=args.get("scan_roots"))
+                                    scan_roots=_mcp_scan_roots(args))
             elif name == "anki_approve_all_drafts":
-                out = approve_all_drafts(scan_roots=args.get("scan_roots"), confirm=args.get("confirm") is True)  # REV-002: "false" string must not pass
+                out = approve_all_drafts(scan_roots=_mcp_scan_roots(args), confirm=args.get("confirm") is True)  # REV-002: "false" string must not pass
             elif name == "anki_delete_draft":
                 out = delete_draft(str(args["file"]), int(args["index"]),
-                                   scan_roots=args.get("scan_roots"))
+                                   scan_roots=_mcp_scan_roots(args))
             elif name == "anki_capture_text":
                 out = capture_text(
                     text=str(args["text"]), domain=str(args.get("domain", "auto")),

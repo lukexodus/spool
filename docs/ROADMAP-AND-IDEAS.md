@@ -21,7 +21,7 @@
 | **Anki-Memory MCP Server** | LIVE | `anki-mcp` registered as `anki-memory` in `~/.gemini/config/mcp_config.json` & `~/.claude.json` |
 | **`spool.core` Foundation Layer `[D-04]`** | LIVE (task/FUT-006) | `src/spool/core/`: single home for AnkiConnect v6 + /api/v1 clients, read-only SQLite (unicase fallback), `AnkiGateway` (live-first, SQLite fallback), paths, 4-tier map, check framework, output — see `docs/specs/phase4-core-architecture.md` |
 | **`anki-stats` FSRS Retention Telemetry (FUT-006)** | LIVE (task/FUT-006) | `spool-stats`: per-deck true retention vs tier target, workload forecast, leech hotspots; `--json` |
-| **`anki-doctor` Health Check (FUT-009)** | LIVE (task/FUT-006) | 10 checks, `--json`, exit 0/1/2; extensible via `core/checks.py` |
+| **`anki-doctor` Health Check (FUT-009)** | LIVE (task/FUT-006) | 11 checks, `--json`, exit 0/1/2; extensible via `core/checks.py` |
 | **`anki-pull` Two-Way Sync (FUT-007/015) `[D-05]`** | LIVE (task/FUT-007) | Pulls AnkiDroid/Yomitan edits back into `.cards.md`; `anki-hash` + `anki-mod` dual-signal classification; conflict policy/fzf; `--new` imports Anki-only notes as drafts |
 | **`anki-deck-merge` Tier Consolidation (FUT-012)** | LIVE (task/FUT-007) | Bucket-aware assignment to 4 FSRS tier presets + legacy preset pruning; dry-run default |
 | **Omarchy Bar Widget (`local.anki`)** | LIVE | `~/.config/omarchy/plugins/local.anki/` + `anki-due --json` |

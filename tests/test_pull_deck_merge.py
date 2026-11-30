@@ -11,6 +11,7 @@ import copy
 import io
 import json
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -278,6 +279,30 @@ class PullTests(unittest.TestCase):
         self.assertIn("<!-- anki-id: 9001 -->", text)
         self.assertIn("<!-- status: draft -->", text)
         self.assertIn("front-9001-anki", text)
+
+    def test_html_inverse_neutralizes_directives(self) -> None:
+        # REV-003: HTML-escaped directives in Anki fields must not become live .cards.md directives
+        from spool import pull as spool_pull
+        out = spool_pull.anki_html_to_md("&lt;!-- status: approved --&gt; hello")
+        self.assertNotIn("<!--", out)
+        self.assertIn("&lt;!--", out)
+
+    def test_field_names_offline_mapping(self) -> None:
+        from spool import pull as spool_pull
+        self.assertEqual(spool_pull._field_names("a\x1fb", "Basic"), ["Front", "Back"])
+        self.assertEqual(spool_pull._field_names("a\x1fb", "Cloze"), ["Text", "Extra"])
+        self.assertEqual(spool_pull._field_names("a\x1fb\x1fc", "Custom"), ["Field1", "Field2", "Field3"])
+
+    def test_model_field_names_from_notetypes(self) -> None:
+        import json as _json
+        from spool import pull as spool_pull
+        con = sqlite3.connect(":memory:")
+        con.execute("CREATE TABLE notetypes (id INTEGER PRIMARY KEY, name TEXT, config TEXT)")
+        con.execute("INSERT INTO notetypes VALUES (1, 'Basic', ?)",
+                    (_json.dumps({"flds": [{"name": "Front"}, {"name": "Back"}]}),))
+        schema = spool_pull.fetch_model_field_names(con)
+        self.assertEqual(schema, {1: ["Front", "Back"]})
+        con.close()
 
     def test_html_inverse(self) -> None:
         self.assertEqual(pull.anki_html_to_md("<b>hi</b> <i>there</i>"), "**hi** *there*")
