@@ -15,3 +15,8 @@ logs/
 data/raw/
 .env
 artifacts/
+
+# coverage artifacts (deep-audit tooling)
+.coverage
+.coverage.*
+htmlcov/

@@ -513,9 +513,9 @@ def apply_pull(files: List[Path], parsed, states: List[CardState], notes: Dict[i
             # --new after earlier files were already written.
             _card = sync_md.parse_card_block(block, 0, {"deck": _deck})
             try:
-                _m, _f = sync_md.extract_fields(
-                    _card, inbox.parent if inbox.parent.exists() else Path("."), None, dry_run=True
-                )
+                # audit: pass the inbox's real parent (created by the write below) —
+                # a relative Path(".") made the hash depend on the caller's cwd
+                _m, _f = sync_md.extract_fields(_card, inbox.parent, None, dry_run=True)
                 _new_tags = list(_card.tags) + (["ai-draft"] if "ai-draft" not in _card.tags else [])
                 _h = sync_md.compute_card_hash(_deck, _m, _f, _new_tags, None, status="draft")  # F5
                 block = sync_md.upsert_directive(block, "anki-hash", _h)
