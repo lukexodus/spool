@@ -90,7 +90,7 @@ Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift)
 | `spool-image-occlusion` | diagram image → Image Occlusion draft block (OCR auto-masks / `--manual`); `--to-anki` pushes gated, `--preview` HTML overlay (FUT-002) | md (drafts) / Anki with `--to-anki` |
 | `spool-due` | due count on `spool.core` (`--json`); canonical successor of legacy `anki-due` (widget now prefers `spool-nudge`) | read-only |
 | `spool-dashboard` | web dashboard at `http://127.0.0.1:8090` — see [§4.5](#45-dashboards--web-spool-dashboard--terminal-spool-tui): 7 tabs, `/api/data` auto-refresh every 10 s, static UI from `src/spool/web/` | read-only |
-| `spool-tui` | same payload as a curses TUI (1–7 views, `Tab`, `r`, `q`; `--print --screen` headless) — [§4.5](#45-dashboards--web-spool-dashboard--terminal-spool-tui) | read-only |
+| `spool-tui` | same payload as a curses TUI (1–7 views, `Tab`, `r`, `q`; loom-style boxed panels, unicode bars/sparklines, 256-color amber theme; `--print --screen` headless) — [§4.5](#45-dashboards--web-spool-dashboard--terminal-spool-tui) | read-only |
 | `spool-bridge` | cross-domain synthesis cards | md (drafts) |
 | `spool-shadow` | speaking/shadowing drill (Kokoro + whisper) | audio files |
 | `spool-summrize` | scrape Summrize.com books → cards | md / `.apkg` |
@@ -182,7 +182,7 @@ spool-tui --print --screen leeches       # headless frame, for scripts/logs
 
 **Web UI** — tabs `1..7` / click: **Overview** (KPIs: due, new, cards, drafts, leeches, doctor fail, lint err/warn; top-12 retention vs tier target; doctor; forecast), **Decks**, **Forecast** (7-day workload), **Leeches**, **Drafts**, **Doctor**, **Lint**. The page polls `/api/data` every 10 s (plus `?days=N`), shows a source/scheduler badge (`ankiconnect`/`sqlite-ro`, `fsrs`), and each section degrades independently with an error chip when Anki is closed. Routes: `/` (static UI from `src/spool/web/`), `/api/data`, `/api/health`, `/favicon.ico`. Serving is path-traversal-guarded; if `web/` is missing the server falls back to a tiny inline page that still serves the JSON API.
 
-**TUI** — keys `1`–`7` switch views, `Tab` cycles, `r` refresh, `j`/`k` or ↑/↓ scroll, `q` quit; `--print [--screen VIEW]` renders one frame without a TTY (used by tests and scripts). Views mirror the web tabs.
+**TUI** — keys `1`–`7` switch views, `Tab` cycles, `r` refresh, `j`/`k` or ↑/↓ scroll, `q` quit; `--print [--screen VIEW]` renders one frame without a TTY (used by tests and scripts). Views mirror the web tabs, rendered loom-style (FUT-017): unicode boxed panels with accent titles, view-tab top bar, `█░` retention bars with ✓/⚠ tier markers, `▁▂▃▄▅▆▇` forecast sparklines, `✓/⚠/✗` status glyphs on doctor/lint rows, and a 256-color amber theme that degrades gracefully to 16-color or monochrome (ANSI color is applied by the curses shell only — `--print` output stays plain text).
 
 **Constitution pointers in the UI** (pinned by tests): drafts render as *“approve via spool-triage · sync via spool-sync-md”* (human approval gate, LEARNING-CONSTITUTION §1), and the leeches views carry the Law 5 framing — *leech = card-design/comprehension bug, not learner failure — diagnose & repair via `spool-leech-doctor`*.
 

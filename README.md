@@ -237,7 +237,7 @@ lists all commands). See [cli.py](file:///home/lukexodus/projects/spool/src/spoo
 | `anki-image-occlusion` (`spool-image-occlusion`) | [image_occlusion.py](file:///home/lukexodus/projects/spool/src/spool/image_occlusion.py) | FUT-002: diagram image → native Image Occlusion draft (tesseract auto-masks or `--manual` boxes); `--to-anki` pushes gated (suspended), `--preview` renders an HTML overlay |
 | `spool-due` | [due.py](file:///home/lukexodus/projects/spool/src/spool/due.py) | Core-based due count (`--json`); canonical replacement for the legacy `~/.local/bin/anki-due` bash script — deliberately **no** `anki-due` alias so the installer never clobbers the legacy file |
 | `spool-dashboard` (`anki-dashboard`) | [dashboard.py](file:///home/lukexodus/projects/spool/src/spool/dashboard.py) | Single-port web dashboard on `127.0.0.1:8090` (stdlib http.server, zero-dep loom-style): static frontend in [`src/spool/web/`](file:///home/lukexodus/projects/spool/src/spool/web/) (brand art in `web/assets/brand/`), JSON API `/api/data` — overview KPIs, per-deck retention vs tier targets, forecast, leeches, drafts, doctor, lint |
-| `spool-tui` (`anki-tui`) | [tui.py](file:///home/lukexodus/projects/spool/src/spool/tui.py) | Same dashboard as a stdlib curses TUI (keys 1–7 views, `r` refresh, `q` quit; `--print` for a headless frame) |
+| `spool-tui` (`anki-tui`) | [tui.py](file:///home/lukexodus/projects/spool/src/spool/tui.py) | Same dashboard as a stdlib curses TUI with loom-grade visuals (FUT-017): boxed panels, `█░` tier bars, `▁▂▃▄▅▆▇` sparklines, `✓/⚠/✗` glyphs, 256-color amber theme with graceful fallback (keys 1–7 views, `r` refresh, `q` quit; `--print` for a headless frame) |
 
 ### Dashboards: web & terminal (live telemetry, read-only)
 

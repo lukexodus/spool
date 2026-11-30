@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """
-tui.py - `spool-tui`: curses dashboard for spool (stdlib-only, loom-tui-style views).
+tui.py - `spool-tui`: curses dashboard for spool (stdlib-only, loom-TUI-grade visuals).
 
 Views: 1 Overview · 2 Decks · 3 Forecast · 4 Leeches · 5 Drafts · 6 Doctor · 7 Lint
-Keys: 1-7/Tab switch view · r refresh · q quit. Data comes from the same
-dash_data.collect_dashboard payload as the web dashboard. Rendering is split
-into pure `render_*` functions (data -> list[str]) so it is unit-testable
-headless; the curses loop is a thin shell.
+Keys: 1-7/Tab switch view · r refresh · j/k or ↑/↓ scroll · q quit.
+
+FUT-017 visual language (mirrors loom's TUI within curses, zero dependencies):
+  · loom-style top bar: ◈ mark, view tabs with the active one highlighted, badges
+  · boxed panels with unicode box-drawing borders and accent titles
+  · unicode data bars (█ ░) and sparklines (▁▂▃▄▅▆▇) for retention/forecast
+  · status glyphs ✓ ⚠ ✗ · for doctor/lint rows
+  · 256-color amber theme with graceful fallback (16-color → monochrome + dim)
+
+Data comes from the same dash_data.collect_dashboard payload as the web
+dashboard. Rendering is split into pure `render_*` functions (data -> plain
+text lines, unit-tested headless); the curses shell adds color + scrolling.
+ANSI escapes never appear in rendered lines — color is applied by the shell.
 """
 
 from __future__ import annotations
@@ -28,23 +37,91 @@ from spool.core.paths import default_paths
 from spool.dash_data import build_gateway, collect_dashboard
 
 VIEWS = ["overview", "decks", "forecast", "leeches", "drafts", "doctor", "lint"]
+VIEW_TITLES = {"overview": "OVERVIEW", "decks": "DECKS", "forecast": "FORECAST",
+               "leeches": "LEECHES", "drafts": "DRAFTS", "doctor": "DOCTOR", "lint": "LINT"}
+
+SPARK = "▁▂▃▄▅▆▇█"
+GLYPH = {"pass": "✓", "warn": "⚠", "fail": "✗", "skip": "·"}
 
 
 # ---------------------------------------------------------------------------
-# Pure renderers: payload -> lines (unit-tested without curses)
+# Small text-craft helpers (pure, no curses)
 # ---------------------------------------------------------------------------
 
 def _pct(x: Optional[float]) -> str:
     return "-" if x is None else f"{x * 100:.1f}%"
 
 
+def _bar(ratio: Optional[float], width: int = 20) -> str:
+    """Unicode bar: █ filled, ░ empty (dim on color terminals)."""
+    if ratio is None:
+        return " " * width
+    n = int(round(max(0.0, min(1.0, ratio)) * width))
+    return "█" * n + "░" * (width - n)
+
+
+def _sparkline(values: List[int], width: int) -> str:
+    """▁▂▃▄▅▆▇█ trend strip for non-negative series."""
+    vals = [max(0, int(v)) for v in values] or [0]
+    mx = max(vals) or 1
+    return "".join(SPARK[min(7, int(v / mx * 8))] for v in vals[:max(1, width)]).ljust(width, "▁")
+
+
+def _panel(title: str, rows: List[str], width: int, min_w: int = 30) -> List[str]:
+    """Wrap rows in a unicode box with an accent title, clipped to width."""
+    content = max((len(r.rstrip()) for r in rows), default=0)
+    inner = max(min_w, min(width - 4, max(len(title) + 4, content)))
+    title = title[: max(4, inner - 4)]
+    top = f"┌─ {title} " + "─" * max(1, inner - len(title) - 1) + "┐"
+    body = [f"│ {r.rstrip()[:inner]:<{inner}} │" for r in rows] or [f"│ {'':<{inner}} │"]
+    bot = "└" + "─" * (inner + 2) + "┘"
+    return [top] + body + [bot]
+
+
+def _columns(left: List[str], right: List[str], gap: int = 1) -> List[str]:
+    """Zip two already-boxed panels side-by-side (line-by-line)."""
+    height = max(len(left), len(right))
+    lw = max((len(l.rstrip()) for l in left), default=0)
+    pad = " " * gap
+    out: List[str] = []
+    for i in range(height):
+        a = left[i] if i < len(left) else " " * lw
+        b = right[i] if i < len(right) else ""
+        out.append((a + pad + b).rstrip())
+    return out
+
+
+def _fits(a: int, b: int, width: int, gap: int = 1) -> bool:
+    return a + b + gap <= width
+
+
+# ---------------------------------------------------------------------------
+# Header: loom-style top bar + view tabs
+# ---------------------------------------------------------------------------
+
 def render_header(d: Dict[str, Any], view: str, width: int) -> List[str]:
     ts = time.strftime("%H:%M:%S", time.localtime(d.get("generated_at", 0)))
-    return [
-        f"◈ spool-tui  [{view}]  source={d.get('source')} scheduler={d.get('scheduler')}  {ts}",
-        "keys: 1-7 views · Tab next · r refresh · j/k scroll · q quit",
-        "─" * max(20, width - 1),
-    ]
+    src = str(d.get("source") or "none")
+    sched = str(d.get("scheduler") or "?")
+    line1 = f"◈ spool-tui — {VIEW_TITLES.get(view, view)} · {src}/{sched} · {ts}"
+    # tab bar: active view in brackets, loom-style; compact digits when narrow
+    tabs = "  ".join(f"[{i+1} {v}]" if v == view else f"{i+1} {v}"
+                     for i, v in enumerate(VIEWS))
+    if len(tabs) + 1 > width:  # narrow terminal: digit-only tab bar
+        tabs = " ".join(f"[{i+1}]" if v == view else f"{i+1}"
+                        for i, v in enumerate(VIEWS))
+    return [line1, (" " + tabs)[: max(1, width - 1)], "─" * max(20, width - 1)]
+
+
+# ---------------------------------------------------------------------------
+# Pure renderers: payload -> lines (unit-tested without curses)
+# ---------------------------------------------------------------------------
+
+def _kpi_row(n: Dict[str, Any], s: Dict[str, Any], dr: Dict[str, Any], dc: Dict[str, Any]) -> List[str]:
+    leeches = len(n.get("leeches") or [])
+    return [f"DUE {n.get('due', '-')}   NEW {s.get('new_now', '-')}   CARDS {s.get('total_cards', '-')}",
+            f"DRAFTS {dr.get('drafts', 0)}   LEECHES {leeches}   "
+            f"DOCTOR ✓{dc.get('pass', 0)} ⚠{dc.get('warn', 0)} ✗{dc.get('fail', 0)}"]
 
 
 def render_overview(d: Dict[str, Any], width: int) -> List[str]:
@@ -53,88 +130,153 @@ def render_overview(d: Dict[str, Any], width: int) -> List[str]:
     dr = d.get("drafts") or {}
     dc = (d.get("doctor") or {}).get("counts") or {}
     li = (d.get("lint") or {}).get("counts") or {}
-    lines = [
-        f"DUE {n.get('due', '-')}   NEW {s.get('new_now', '-')}   CARDS {s.get('total_cards', '-')}   "
-        f"DRAFTS {dr.get('drafts', 0)}   LEECHES {len(n.get('leeches') or [])}",
-        f"DOCTOR pass={dc.get('pass', 0)} warn={dc.get('warn', 0)} fail={dc.get('fail', 0)}   "
-        f"LINT err={li.get('error', 0)} warn={li.get('warn', 0)}",
-        "",
-        "retention vs tier target:",
-    ]
-    lines += render_deck_rows((s.get("deck_retention") or [])[:10], width)
-    lines += ["", "forecast (next days):"]
-    lines += render_forecast_rows(s.get("forecast") or [], width)
+
+    kpis = _kpi_row(n, s, dr, dc)
+    kpis.append(f"LINT ✗{li.get('error', 0)} ⚠{li.get('warn', 0)} · unsynced approved {dr.get('unsynced_approved', 0)}")
+
+    pw = width // 2 - 2 if width >= 96 else width
+    rows = _deck_body((s.get("deck_retention") or [])[:10], pw - 4)
+    left = _panel("RETENTION VS TIER TARGET", rows, pw)
+    fc = s.get("forecast") or []
+    fc_rows = _forecast_body(fc, pw - 6)
+    fc_rows.append("")
+    fc_rows.append(f"trend  {_sparkline([f.get('due_reviews', 0) + f.get('due_new', 0) for f in fc], 28)}")
+    right = _panel("FORECAST · NEXT DAYS", fc_rows, pw)
+
+    lines = _panel("NOW", kpis, width - 2)
+    if _fits(pw, pw, width):
+        lines += _columns(left, right)
+    else:
+        lines += left + right
     return lines
 
 
+def _deck_body(rows: List[Dict[str, Any]], width: int) -> List[str]:
+    """Width-adaptive deck table: full → drop AGAIN → drop TGT/AGAIN."""
+    if width >= 66:
+        deck_w = max(20, min(40, width - 50))
+        out = [f"{'DECK':<{deck_w}} {'TIER':<9} {'TGT':>6} {'RET':>6} {'AGAIN':>6}  BAR"]
+        for r in rows:
+            rev = r.get("reviews", 0)
+            ret = _pct(r.get("retention")) if rev else "-"      # REV-001: no reviews -> "-"
+            again = _pct(r.get("again_rate")) if rev else "-"
+            marker = _tier_marker(r, rev)
+            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or ''):<9} "
+                       f"{_pct(r.get('target_retention')):>6} {ret:>6} {again:>6}  {_bar(r.get('retention'), 12)}{marker}")
+    elif width >= 54:
+        deck_w = max(18, min(40, width - 38))
+        out = [f"{'DECK':<{deck_w}} {'TIER':<9} {'TGT':>6} {'RET':>6}  BAR"]
+        for r in rows:
+            rev = r.get("reviews", 0)
+            ret = _pct(r.get("retention")) if rev else "-"
+            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or ''):<9} "
+                       f"{_pct(r.get('target_retention')):>6} {ret:>6}  {_bar(r.get('retention'), 12)}{_tier_marker(r, rev)}")
+    else:
+        deck_w = max(20, min(40, width - 20))
+        out = [f"{'DECK':<{deck_w}} {'RET':>6}  BAR"]
+        for r in rows:
+            rev = r.get("reviews", 0)
+            ret = _pct(r.get("retention")) if rev else "-"
+            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} "
+                       f"{ret:>6}  {_bar(r.get('retention'), 10)}{_tier_marker(r, rev)}")
+    return out
+
+
+def _tier_marker(r: Dict[str, Any], rev: int) -> str:
+    """⚠ below tier target (2pp grace), ✓ on target, blank when no reviews."""
+    tgt = r.get("target_retention")
+    ret = r.get("retention")
+    if rev and tgt is not None and ret is not None:
+        return " ⚠" if ret < tgt - 0.02 else " ✓"
+    return ""
+
+
 def render_deck_rows(rows: List[Dict[str, Any]], width: int, total: Optional[int] = None) -> List[str]:
-    deck_w = max(20, min(44, width - 70))  # REV-001: adapt to terminal width
-    note = f"  (showing {len(rows)} of {total})" if total is not None and total > len(rows) else ""
-    out = [note, f"  {'DECK':<{deck_w}} {'TIER':<10} {'TGT':>6} {'REV':>5} {'RET':>6}  {'bar':<20} {'AGAIN':>6} {'DUE':>4}"] if note else [
-        f"  {'DECK':<{deck_w}} {'TIER':<10} {'TGT':>6} {'REV':>5} {'RET':>6}  {'bar':<20} {'AGAIN':>6} {'DUE':>4}"]
-    for r in rows:
-        bar = "#" * int(round((r.get("retention") or 0) * 20))
-        rev = r.get("reviews", 0)
-        ret = _pct(r.get("retention")) if rev else "-"      # REV-001: no reviews -> "-"
-        again = _pct(r.get("again_rate")) if rev else "-"
-        out.append(
-            f"  {r['deck'][:deck_w]:<{deck_w}} {str(r.get('tier') or ''):<10} "
-            f"{_pct(r.get('target_retention')):>6} {rev:>5} "
-            f"{ret:>6}  {bar:<20} {again:>6} {r.get('due_now', 0):>4}"
-        )
+    note = f"showing {len(rows)} of {total} decks" if total is not None and total > len(rows) else ""
+    body = ([note, ""] if note else []) + _deck_body(rows, width - 8)
+    return _panel("DECKS · RETENTION VS TIER", body, width - 2)
+
+
+def _forecast_body(fc: List[Dict[str, Any]], width: int) -> List[str]:
+    out = [f"{'DAY':<7} {'REV':>5} {'NEW':>5} {'MIN':>5}  LOAD"]
+    mx = max([(f.get("due_reviews", 0) + f.get("due_new", 0)) for f in fc] or [1]) or 1
+    for f in fc:
+        n = f.get("due_reviews", 0) + f.get("due_new", 0)
+        bar = _bar(n / mx, 14) if n else "░" * 3
+        day = "today" if f.get("day_offset") == 0 else f"+{f.get('day_offset')}d"
+        out.append(f"{day:<7} {f.get('due_reviews', 0):>5} {f.get('due_new', 0):>5} "
+                   f"{int(f.get('est_minutes', 0)):>5}  {bar}")
     return out
 
 
 def render_forecast_rows(fc: List[Dict[str, Any]], width: int) -> List[str]:
-    out = [f"  {'DAY':<8} {'REVIEWS':>7} {'NEW':>4} {'EST MIN':>7}  bar"]
-    mx = max([(f.get("due_reviews", 0) + f.get("due_new", 0)) for f in fc] or [1]) or 1
-    for f in fc:
-        n = f.get("due_reviews", 0) + f.get("due_new", 0)
-        bar = "#" * max(1, int(round(n / mx * 30))) if n else ""
-        day = "today" if f.get("day_offset") == 0 else f"+{f.get('day_offset')}d"
-        out.append(f"  {day:<8} {f.get('due_reviews', 0):>7} {f.get('due_new', 0):>4} "
-                   f"{int(f.get('est_minutes', 0)):>7}  {bar}")
-    return out
+    body = _forecast_body(fc, width - 6)
+    body += ["", f"weekly trend  {_sparkline([f.get('due_reviews', 0) + f.get('due_new', 0) for f in fc], 32)}"]
+    body += [f"est minutes   {_sparkline([f.get('est_minutes', 0) for f in fc], 32)}"]
+    return _panel("FORECAST · WORKLOAD", body, width - 2)
 
 
 def render_leech_rows(leeches: List[Dict[str, Any]], alerts: List[Dict[str, Any]], width: int) -> List[str]:
-    out = [f"  {'NOTE':>14} {'DECK':<36} {'LAPSES':>6}  PREVIEW"]
-    for l in leeches:
-        out.append(f"  {l.get('note_id', 0):>14} {str(l.get('deck', ''))[:36]:<36} "
-                   f"{l.get('lapses', 0):>6}  {str(l.get('preview', ''))[:60]}")
-    out += ["", "retention alerts:"]
-    for a in alerts:
-        out.append(f"  {str(a.get('deck', ''))[:44]:<44} ret={_pct(a.get('retention'))} target={_pct(a.get('target'))} ({a.get('reviews')} reviews)")
-    out += ["", "  leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5)",
-            "  diagnose & repair — split / re-cue / contrast card / dual-coding / delete: spool-leech-doctor"]
-    return out
+    body: List[str] = []
+    if leeches:
+        body.append(f"{'NOTE':>12}  {'DECK':<34} {'LAPSES':>6}  PREVIEW")
+        for l in leeches:
+            body.append(f"{l.get('note_id', 0):>12}  {str(l.get('deck', ''))[:34]:<34} "
+                         f"{l.get('lapses', 0):>6}  {str(l.get('preview', ''))[:50]}")
+    else:
+        body.append("no leeches — nothing is eating your thread ✨")
+    if alerts:
+        body += ["", "retention alerts:"]
+        for a in alerts:
+            body.append(f"⚠ {str(a.get('deck', ''))[:40]:<40} ret={_pct(a.get('retention'))} "
+                        f"target={_pct(a.get('target'))} ({a.get('reviews')} reviews)")
+    lines = _panel("LEECH HOTSPOTS", body, width - 2)
+    note = _panel("LAW 5 · LEACH REPAIR",
+                  ["leech = card-design/comprehension bug, not learner failure",
+                   "(LEARNING-CONSTITUTION Law 5)",
+                   "diagnose & repair — split / re-cue / contrast card /",
+                   "dual-coding / delete: spool-leech-doctor"], width - 2)
+    return lines + note
 
 
 def render_draft_rows(dr: Dict[str, Any], width: int) -> List[str]:
-    out = [f"  drafts={dr.get('drafts', 0)}  approved-unsynced={dr.get('unsynced_approved', 0)}  files={dr.get('files', 0)}",
-           f"  {'FILE':<30} {'#':>3} {'DECK':<24} PREVIEW"]
-    for x in dr.get("top") or []:
-        out.append(f"  {Path(x['file']).name[:30]:<30} {x['index'] + 1:>3} {str(x.get('deck', ''))[:24]:<24} {str(x.get('preview', ''))[:60]}")
-    out.append("  (approve: spool-triage · sync: spool-sync-md — human approval gate)")
-    return out
+    body = [f"status=draft {dr.get('drafts', 0)} · approved-unsynced {dr.get('unsynced_approved', 0)} · files {dr.get('files', 0)}"]
+    if dr.get("top"):
+        body += ["", f"{'FILE':<28} {'#':>3}  {'DECK':<22} PREVIEW"]
+        for x in dr["top"]:
+            body.append(f"{Path(x['file']).name[:28]:<28} {x['index'] + 1:>3}  "
+                        f"{str(x.get('deck', ''))[:22]:<22} {str(x.get('preview', ''))[:50]}")
+    else:
+        body += ["", "inbox clear — no drafts waiting"]
+    lines = _panel("DRAFT BACKLOG", body, width - 2)
+    lines += _panel("HUMAN APPROVAL GATE (CONSTITUTION §1)",
+                    ["approve: spool-triage · sync: spool-sync-md",
+                     "nothing enters Anki without your review"], width - 2)
+    return lines
 
 
 def render_doctor_rows(doc: Dict[str, Any], width: int) -> List[str]:
     c = doc.get("counts") or {}
-    out = [f"  PASS={c.get('pass', 0)} WARN={c.get('warn', 0)} FAIL={c.get('fail', 0)} SKIP={c.get('skip', 0)}",
-           f"  {'STATUS':<6} {'CHECK':<22} DETAIL"]
+    body = [f"✓ PASS={c.get('pass', 0)}   ⚠ WARN={c.get('warn', 0)}   "
+            f"✗ FAIL={c.get('fail', 0)}   · SKIP={c.get('skip', 0)}", ""]
     for r in doc.get("results") or []:
-        out.append(f"  {r['status'].upper():<6} {r['check_id']:<22} {r.get('detail', '')[:80]}")
-    return out
+        g = GLYPH.get(str(r.get("status", "")).lower(), "·")
+        body.append(f"{g} {r.get('check_id', ''):<22} {str(r.get('detail', ''))[:60]}")
+    return _panel("DOCTOR · STACK HEALTH", body, width - 2)
 
 
 def render_lint_rows(li: Dict[str, Any], width: int) -> List[str]:
     c = li.get("counts") or {}
-    out = [f"  errors={c.get('error', 0)} warns={c.get('warn', 0)} over {li.get('cards', 0)} cards in {li.get('files', 0)} files",
-           f"  {'SEV':<5} {'RULE':<4} {'FILE':<28} {'#':>3} MESSAGE"]
+    body = [f"✗ errors={c.get('error', 0)}   ⚠ warns={c.get('warn', 0)}   "
+            f"over {li.get('cards', 0)} cards in {li.get('files', 0)} files"]
     for i in li.get("top") or []:
-        out.append(f"  {i['severity'].upper():<5} {i['rule']:<4} {Path(i['file']).name[:28]:<28} {i['index'] + 1:>3} {i['message'][:70]}")
-    return out
+        sev = str(i.get("severity", "")).upper()
+        g = "✗" if sev == "ERROR" else "⚠"
+        body.append(f"{g} {i.get('rule', ''):<4} {Path(i.get('file', '')).name[:26]:<26} "
+                     f"{i.get('index', 0) + 1:>3}  {str(i.get('message', ''))[:50]}")
+    if not li.get("top"):
+        body += ["", "clean — no lint findings"]
+    return _panel("LINT · CARD QUALITY (L1–L8)", body, width - 2)
 
 
 def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
@@ -157,17 +299,60 @@ def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
         body = render_lint_rows(d.get("lint") or {}, width)
     else:
         body = ["unknown view"]
-    # REV-001: surface per-section degradation (dash_data emits {"error": ...})
+    # REV-001: surface per-section degradation (dash_data emits {\"error\": ...})
     for name in ("nudge", "stats", "doctor", "lint", "drafts"):
         sec = d.get(name)
         if isinstance(sec, dict) and sec.get("error"):
             body = [f"  ! {name}: {sec['error']}"] + body
-    return header + body
+    footer = ["─" * max(20, width - 1),
+              "keys: 1-7 views · Tab next · r refresh · j/k scroll · q quit"]
+    return header + body + footer
 
 
 # ---------------------------------------------------------------------------
-# curses shell (thin; rendering is the pure render_* functions above)
+# curses shell (thin: color + scrolling; rendering stays pure above)
 # ---------------------------------------------------------------------------
+
+ACCENT, OK, WARN, BAD, DIM = 214, 114, 221, 203, 245  # xterm-256 palette
+
+
+def _init_colors(curses) -> None:
+    """Set up color pairs with graceful degradation (256 -> 16 -> mono)."""
+    if not curses.has_colors():
+        return
+    curses.start_color()
+    try:
+        curses.use_default_colors()
+        bg = -1
+    except Exception:
+        bg = curses.COLOR_BLACK
+    if curses.COLORS >= 256:
+        pairs = [(1, ACCENT, bg), (2, OK, bg), (3, WARN, bg), (4, BAD, bg), (5, DIM, bg)]
+    else:  # 16-color fallback: amber->yellow, soft green->green, red stays red
+        pairs = [(1, curses.COLOR_YELLOW, bg), (2, curses.COLOR_GREEN, bg),
+                 (3, curses.COLOR_YELLOW, bg), (4, curses.COLOR_RED, bg),
+                 (5, curses.COLOR_WHITE, bg)]
+    for idx, fg, b in pairs:
+        curses.init_pair(idx, fg, b)
+
+
+def _line_style(line: str) -> int:
+    """Pick a curses color pair + attribute for a rendered line (prefix-based)."""
+    s = line.lstrip()
+    if s.startswith(("✗", "!")) or "FAIL=" in s or s.startswith("✘"):
+        return 4 | curses.A_BOLD
+    if s.startswith("⚠"):
+        return 3
+    if s.startswith("✓") or s.startswith("clean") or s.startswith("inbox clear"):
+        return 2
+    if s.startswith(("┌", "└", "│", "─")) or s.startswith("▁") or s == "":
+        return 5 | curses.A_DIM if s.startswith(("│",)) else 5
+    if "◈" in line or (line.startswith(" [") and "]" in line):
+        return 1 | curses.A_BOLD
+    if s.startswith(("▁", "▂", "▃", "▄", "▅", "▆", "▇", "█")):
+        return 1
+    return 0
+
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="spool-tui", description="curses dashboard for spool (stdlib curses).")
@@ -178,7 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None, paths: Optional[Any] = None,
+def main(argv: Optional[list] = None, paths: Optional[Any] = None,
          gateway_factory: Optional[Any] = None) -> int:
     args = build_parser().parse_args(argv)
     paths = paths or default_paths()  # REV-001: injectable for hermetic tests
@@ -197,10 +382,13 @@ def main(argv: Optional[List[str]] = None, paths: Optional[Any] = None,
 
     def run(stdscr):
         import curses as c
+        _init_colors(c)
+
         def refresh():
             gw2 = gateway_factory(paths) if gateway_factory else build_gateway(paths)
             state["data"] = collect_dashboard(gw2, paths, days=args.days)
             state["off"] = 0
+
         state = {"idx": view_idx, "data": data, "off": 0}
         try:
             c.curs_set(0)  # REV-001: not all terminals support cursor visibility
@@ -210,12 +398,20 @@ def main(argv: Optional[List[str]] = None, paths: Optional[Any] = None,
             stdscr.erase()
             h, w = stdscr.getmaxyx()
             lines = render_view(VIEWS[state["idx"]], state["data"], w)
-            vis = lines[state["off"]: max(state["off"], h - 1 + state["off"])]  # REV-001: scroll window
-            for i, line in enumerate(vis[: h - 1]):
+            vis = lines[state["off"]: max(state["off"], h - 2 + state["off"])]  # leave footer row
+            for i, line in enumerate(vis[: h - 2]):
                 try:
-                    stdscr.addnstr(i, 0, line, w - 1)
+                    attr = _line_style(line)
+                    stdscr.addnstr(i, 0, line, w - 1,
+                                   c.color_pair(attr & 0xF) | (attr & ~0xF) if attr else c.A_NORMAL)
                 except Exception:
                     pass
+            # bottom status row: scroll position + total lines
+            pos = f" {state['off'] + 1}/{len(lines)} lines · {VIEWS[state['idx']]} "
+            try:
+                stdscr.addnstr(h - 1, max(0, w - 1 - len(pos)), pos[: w - 1], c.color_pair(5))
+            except Exception:
+                pass
             stdscr.refresh()
             ch = stdscr.getch()
             if ch in (ord("q"), 27):
@@ -227,7 +423,7 @@ def main(argv: Optional[List[str]] = None, paths: Optional[Any] = None,
             elif ch == c.KEY_LEFT:
                 state["idx"] = (state["idx"] - 1) % len(VIEWS); state["off"] = 0
             elif ch in (c.KEY_DOWN, ord("j")):
-                state["off"] = min(max(0, len(lines) - (h - 1)), state["off"] + 1)
+                state["off"] = min(max(0, len(lines) - (h - 2)), state["off"] + 1)
             elif ch in (c.KEY_UP, ord("k")):
                 state["off"] = max(0, state["off"] - 1)
             elif ord("1") <= ch <= ord("9"):
