@@ -234,6 +234,15 @@ All tools live in `~/projects/spool/` and are symlinked into `~/.local/bin/` (on
 | `spool-dashboard` (`anki-dashboard`) | [dashboard.py](file:///home/lukexodus/projects/spool/src/spool/dashboard.py) | Single-port web dashboard on `127.0.0.1:8090` (stdlib http.server, zero-dep loom-style): static frontend in [`src/spool/web/`](file:///home/lukexodus/projects/spool/src/spool/web/) (brand art in `web/assets/brand/`), JSON API `/api/data` — overview KPIs, per-deck retention vs tier targets, forecast, leeches, drafts, doctor, lint |
 | `spool-tui` (`anki-tui`) | [tui.py](file:///home/lukexodus/projects/spool/src/spool/tui.py) | Same dashboard as a stdlib curses TUI (keys 1–7 views, `r` refresh, `q` quit; `--print` for a headless frame) |
 
+### Dashboards: web & terminal (live telemetry, read-only)
+
+```bash
+spool-dashboard    # http://127.0.0.1:8090 — Overview/Decks/Forecast/Leeches/Drafts/Doctor/Lint, auto-refresh 10s
+spool-tui          # same data as a curses TUI (keys 1–7, Tab, r, q);  spool-tui --print --screen overview  for headless
+```
+
+Both UIs render one shared JSON payload (`GET /api/data`, built by `src/spool/dash_data.py`), served from static files in `src/spool/web/` with the brand art in `web/assets/brand/`. Full usage (flags, API shape, degradation behavior, branding workflow): [USER-GUIDE §4.5](file:///home/lukexodus/projects/spool/docs/guide/USER-GUIDE.md). To regenerate the design bundle for new artwork: `./scripts/design-bundle.sh`.
+
 ### Key Flags & Environment Variables
 
 * **`anki-capture`**:

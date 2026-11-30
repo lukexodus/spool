@@ -83,8 +83,8 @@ Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift)
 | `spool-loom-hook` | hook a `loom weave` topic dir (or `--watch` a root) into `spool-loom-batch` (FUT-001) | md (drafts) |
 | `spool-image-occlusion` | diagram image → Image Occlusion draft block (OCR auto-masks / `--manual`); `--to-anki` pushes gated, `--preview` HTML overlay (FUT-002) | md (drafts) / Anki with `--to-anki` |
 | `spool-due` | due count on `spool.core` (`--json`); canonical successor of legacy `anki-due` (widget now prefers `spool-nudge`) | read-only |
-| `spool-dashboard` | web dashboard at `http://127.0.0.1:8090` — static UI from `src/spool/web/` (logo/favicon/glyphs in `web/assets/brand/`), data via `/api/data`: KPIs, retention vs tier targets, forecast, leeches, drafts, doctor, lint, auto-refresh every 10 s | read-only |
-| `spool-tui` | the same dashboard as a curses TUI (1–7 views, `r` refresh, `q` quit; `--print` headless frame) | read-only |
+| `spool-dashboard` | web dashboard at `http://127.0.0.1:8090` — see [§4.5](#45-dashboards--web-spool-dashboard--terminal-spool-tui): 7 tabs, `/api/data` auto-refresh every 10 s, static UI from `src/spool/web/` | read-only |
+| `spool-tui` | same payload as a curses TUI (1–7 views, `Tab`, `r`, `q`; `--print --screen` headless) — [§4.5](#45-dashboards--web-spool-dashboard--terminal-spool-tui) | read-only |
 | `spool-bridge` | cross-domain synthesis cards | md (drafts) |
 | `spool-shadow` | speaking/shadowing drill (Kokoro + whisper) | audio files |
 | `spool-summrize` | scrape Summrize.com books → cards | md / `.apkg` |
@@ -161,6 +161,30 @@ note.mod <= stored anki-mod?               │
 ### 4.4 Fallback chain
 
 Every read goes: AnkiConnect live (1s timeout) → SQLite-RO → `source: none`. The Omarchy bar widget, `spool-stats`, `spool-doctor`, and `spool-pull` all behave identically with Anki closed.
+
+### 4.5 Dashboards — web (`spool-dashboard`) & terminal (`spool-tui`)
+
+Both render **one shared payload** (`src/spool/dash_data.py::collect_dashboard` → `GET /api/data`), so they can never disagree. Both are strictly **read-only**.
+
+```bash
+spool-dashboard                          # http://127.0.0.1:8090   (alias: anki-dashboard)
+spool-dashboard --port 8091 --days 60    # different port / revlog window
+spool-dashboard --once                   # serve a single request, then exit (smoke test)
+spool-tui                                # curses dashboard        (alias: anki-tui)
+spool-tui --print --screen leeches       # headless frame, for scripts/logs
+```
+
+**Web UI** — tabs `1..7` / click: **Overview** (KPIs: due, new, cards, drafts, leeches, doctor fail, lint err/warn; top-12 retention vs tier target; doctor; forecast), **Decks**, **Forecast** (7-day workload), **Leeches**, **Drafts**, **Doctor**, **Lint**. The page polls `/api/data` every 10 s (plus `?days=N`), shows a source/scheduler badge (`ankiconnect`/`sqlite-ro`, `fsrs`), and each section degrades independently with an error chip when Anki is closed. Routes: `/` (static UI from `src/spool/web/`), `/api/data`, `/api/health`, `/favicon.ico`. Serving is path-traversal-guarded; if `web/` is missing the server falls back to a tiny inline page that still serves the JSON API.
+
+**TUI** — keys `1`–`7` switch views, `Tab` cycles, `r` refresh, `q` quit; `--print [--screen VIEW]` renders one frame without a TTY (used by tests and scripts). Views mirror the web tabs.
+
+**Constitution pointers in the UI** (pinned by tests): drafts render as *“approve via spool-triage · sync via spool-sync-md”* (human approval gate, LEARNING-CONSTITUTION §1), and the leeches views carry the Law 5 framing — *leech = card-design/comprehension bug, not learner failure — diagnose & repair via `spool-leech-doctor`*.
+
+**API** — `GET /api/data?days=30` returns one JSON document: `{generated_at, source, scheduler, tiers, nudge{due, running, leeches[], retention_alerts[], window_days}, stats{total_cards, due_now, new_now, deck_retention[], deck_retention_total, forecast[]}, doctor{counts, results[]}, lint{counts, files, cards, top[]}, drafts{files, drafts, approved, unsynced_approved, top[]}}`. Retention values are ratios 0–1; `deck_retention` is truncated (`deck_retention_total` is the real count). Never raises — a failing section arrives with an `error` key.
+
+**Branding / custom assets** — replace files in `src/spool/web/assets/brand/` (contract: exact file names `logo|favicon|icon`-`{dark,light}.svg` + `glyphs.svg` with pinned symbol ids — enforced by `tests/test_dashboard.py`; rules + palette in `brand-notes.md` there). The design brief is `docs/prompts/DASH-002-WEB-ASSETS-PROMPT.md`; future icon packs are specced in `docs/specs/brand-assets-roadmap.md`; pack a fresh designer bundle with `./scripts/design-bundle.sh` → `bundles/design-bundle-*.tar.gz`.
+
+**Troubleshooting** — port busy → `--port`; Anki closed → page/TUI still load, sections show error chips and `source: sqlite-ro`/`none`; TUI over SSH without a TTY → use `--print`.
 
 ## 5. Troubleshooting
 
