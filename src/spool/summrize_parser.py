@@ -685,6 +685,13 @@ def sanitize_deck_segment(name: str) -> str:
     return cleaned or "Untitled"
 
 
+def sanitize_directive_text(name: str) -> str:
+    """REV-006: text interpolated into `<!-- ... -->` directives must not be able
+    to close the comment or inject a new directive."""
+    import re as _re
+    return _re.sub(r"[\r\n]+", " ", str(name)).replace("<!--", "").replace("-->", "")
+
+
 def sanitize_fs_segment(name: str) -> str:
     """Sanitize a string for safe use as a directory or file name."""
     cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", name)
@@ -764,7 +771,7 @@ def format_snippet_card(
     tags = build_snippet_tags(book, snippet)
     tags_str = ", ".join(tags)
     directives = [
-        f"<!-- external-id: summrize:{snippet.snippet_id} -->",
+        f"<!-- external-id: summrize:{sanitize_directive_text(snippet.snippet_id)} -->",
         f"<!-- tags: [{tags_str}] -->",
         f"<!-- status: {status} -->",
     ]

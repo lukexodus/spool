@@ -128,18 +128,44 @@ def main(argv: Optional[List[str]] = None) -> int:
             if Path(recorder).name == "pw-record"
             else [recorder, "-d", str(args.seconds), "-f", "cd", str(raw_rec)]
         )
-        subprocess.run(rec_cmd, check=False, capture_output=True)
-        subprocess.run(
-            [ffmpeg_bin, "-y", "-i", str(raw_rec), "-ar", "16000", "-ac", "1", str(norm_rec)],
-            check=False,
-            capture_output=True,
-        )
-        w_proc = subprocess.run(
-            [whisper_bin, "-m", str(args.whisper_model), "-f", str(norm_rec), "-nt"],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        # N6: bound every pipeline stage so a hung recorder cannot hang spool-shadow
+        rec_cmd = ["timeout", "-s", "INT", str(args.seconds + 5)] + rec_cmd if Path(recorder).name == "pw-record" else rec_cmd
+        rec_proc = subprocess.run(rec_cmd, check=False, capture_output=True, timeout=args.seconds + 10)
+        if rec_proc.returncode != 0 or not raw_rec.is_file() or raw_rec.stat().st_size == 0:
+            print(f"ERROR: recorder '{recorder}' failed (rc={rec_proc.returncode}) — no audio captured",
+                  file=sys.stderr)
+            return 1
+        try:
+            ff_proc = subprocess.run(
+                [ffmpeg_bin, "-y", "-i", str(raw_rec), "-ar", "16000", "-ac", "1", str(norm_rec)],
+                check=False,
+                capture_output=True,
+                timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            print("ERROR: ffmpeg timed out — cannot normalize recording", file=sys.stderr)
+            return 1
+        if ff_proc.returncode != 0 or not norm_rec.is_file():
+            print(f"ERROR: ffmpeg failed (rc={ff_proc.returncode}) — cannot normalize recording",
+                  file=sys.stderr)
+            return 1
+        whisper_cmd = [whisper_bin, "-m", str(args.whisper_model), "-f", str(norm_rec), "-nt"]
+        if getattr(args, "lang", "en") and args.lang != "en":
+            whisper_cmd += ["-l", args.lang]  # REV-006: non-English transcription needs -l
+        try:
+            w_proc = subprocess.run(
+                whisper_cmd,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except subprocess.TimeoutExpired:
+            print("ERROR: whisper-cli timed out (60s)", file=sys.stderr)
+            return 1
+        if w_proc.returncode != 0:
+            print(f"ERROR: whisper-cli failed (rc={w_proc.returncode}): {w_proc.stderr.strip()[-300:]}",
+                  file=sys.stderr)
+            return 1
         transcript = w_proc.stdout.strip()
         print(f"Heard: {transcript or '(silence / unrecognized)'}")
 

@@ -147,6 +147,10 @@ def make_handler(state: MockAnkiState):
                 for cid in params["cards"]:
                     state.suspended.add(cid)
                 result = True
+            elif action == "unsuspend":
+                for cid in params["cards"]:
+                    state.suspended.discard(cid)
+                result = True
             else:
                 error = f"Unsupported mock action: {action}"
 

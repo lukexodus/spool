@@ -290,6 +290,8 @@ def invoke_claude_cli(prompt: str) -> str:
 def make_raw_draft(source_text: str) -> str:
     """Offline raw `.cards.md` fallback template."""
     snippet = source_text.strip()
+    # REV-006: a bare `---` in the source would split the card block on sync
+    snippet = re.sub(r"(?m)^---\s*$", "\u2015\u2015\u2015", snippet)
     return f"Q: [DRAFT — refine question]\nA:\n{snippet}"
 
 
@@ -400,8 +402,15 @@ def write_cards_output(
     # LLM/source-injected gate directives — generated blocks are drafts unless the
     # caller explicitly passes status="approved" (LEARNING-CONSTITUTION §1)
     from spool import sync_md as _sync_md
-    _gate_re = re.compile(r"<!--\s*(status|anki-id|anki-hash|anki-mod)\s*:[^>]*-->", re.IGNORECASE)
-    _replaces_re = re.compile(r"<!--\s*replaces-nid\s*:\s*([^>]*)-->", re.IGNORECASE)
+    # N2: value pattern (.*?) matches DIRECTIVE_RE — [^>]* let values containing '>' slip through
+    _gate_re = re.compile(
+        r"<!--\s*(status|anki-id|anki-hash|anki-mod|tags|deck|model|source|audio|occlusions|external-id)\s*:.*?-->",
+        re.IGNORECASE | re.DOTALL,
+    )
+    # REV-006: `tags`/`deck` are also stripped from untrusted LLM output — a trailing
+    # `<!-- deck: ... -->` would override the caller's --deck, and `source-nid-*` tags
+    # would trigger --delete-superseded deletions (allowlist still governs replaces-nid)
+    _replaces_re = re.compile(r"<!--\s*replaces-nid\s*:\s*(.*?)-->", re.IGNORECASE | re.DOTALL)
 
     def _keep_replaces(m: "re.Match[str]") -> str:
         if allowed_replaces_nids is None:
@@ -527,7 +536,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--backend",
         default=os.environ.get("ANKI_LLM_BACKEND", "auto"),
         choices=["auto", "shuttle", "cl-shuttle", "cg-shuttle", "ds-shuttle", "ollama", "claude", "none"],
-        help="LLM backend (default: auto -> cl-shuttle -> cg-shuttle -> ds-shuttle -> ollama -> none).",
+        help="LLM backend (default: auto -> cl-shuttle -> cg-shuttle -> ds-shuttle -> none; ollama must be chosen explicitly).",
     )
     parser.add_argument("--deck", default=None, help="Target deck name in frontmatter.")
     parser.add_argument("--tags", default="", help="Comma-separated tags for frontmatter.")
@@ -571,7 +580,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.ocr:
         try:
             source_text = run_ocr_capture(ocr_lang=args.ocr_lang)
-        except RuntimeError as exc:
+        except (RuntimeError, subprocess.TimeoutExpired) as exc:  # REV-006: OCR timeouts
             print(f"[ERROR] {exc}", file=sys.stderr)
             if not args.no_notify:
                 send_notification("Anki Capture Failed", str(exc))

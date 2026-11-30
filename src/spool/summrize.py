@@ -14,6 +14,7 @@ import argparse
 import dataclasses
 import gzip
 import json
+import re
 import sqlite3
 import sys
 import time
@@ -359,6 +360,15 @@ def _generate_llm_cards_for_snippet(
         is_document=False,
         headless=headless,
     )
+    # REV-006: Constitution §1 — LLM output is untrusted; strip any gate/sync
+    # directives it may emit (parse is last-wins, so a raw `<!-- status: approved -->`
+    # would bypass the human gate)
+    # N2/N5: non-greedy value (matches DIRECTIVE_RE), and external-id included
+    _gate = re.compile(
+        r"<!--\s*(status|anki-id|anki-hash|anki-mod|replaces-nid|deck|tags|model|source|audio|occlusions|external-id)\s*:.*?-->",
+        re.IGNORECASE | re.DOTALL,
+    )
+    generated_md = _gate.sub("", generated_md)
     raw_blocks = sync_md.split_card_blocks(generated_md)
     tags = summrize_parser.build_snippet_tags(book, snip)
     tags_str = ", ".join(tags)
@@ -695,6 +705,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Export generated .cards.md files to an offline .apkg file at this path.",
     )
     parser.add_argument(
+        "--include-drafts", action="store_true",
+        help="With --apkg: include status:draft cards (default: approved/suspended only — LEARNING-CONSTITUTION §1).",
+    )
+    parser.add_argument(
         "--status-report",
         action="store_true",
         help="Print progress summary from state.db and exit.",
@@ -856,7 +870,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             apkg_stats = apkg_export.export_cards_md_to_apkg(
                 md_for_apkg,
                 apkg_path,
-                include_drafts=(args.status == "draft"),
+                # REV-006: drafts only enter an .apkg when explicitly requested
+                include_drafts=bool(getattr(args, "include_drafts", False)),
             )
             print(
                 f"APKG exported -> {apkg_path} "

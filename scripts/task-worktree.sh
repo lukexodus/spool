@@ -4,7 +4,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(pwd)"
+# REV-006: resolve from this script's location, not the caller's cwd
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_NAME="$(basename "$REPO_ROOT")"
 
 show_help() {
@@ -131,7 +132,7 @@ handoff)
         PYTHON_BIN="python"
       fi
       # REV-004: a failed validation must fail the handoff (and thus block merge)
-      if ! "$PYTHON_BIN" "$TARGET_DIR/scripts/validate-report.py" "$report_file" --repo-root "$TARGET_DIR"; then
+      if ! "$PYTHON_BIN" "$TARGET_DIR/scripts/validate-report.py" "$report_file" --repo-root "$TARGET_DIR" --require-patch; then
         echo "  [ERROR] Report validation FAILED for $report_file" >&2
         exit 1
       fi

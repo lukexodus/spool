@@ -242,9 +242,11 @@ def fetch_leech_notes(con: sqlite3.Connection, min_lapses: int, limit: int) -> L
         FROM cards c
         JOIN notes n ON c.nid = n.id
         JOIN decks d ON c.did = d.id
+        -- REV-005/006: no queue>=0 filter; leech matched as a whole tag token
+        -- (substring LIKE '%leech%' would also match 'leech-fix' forever)
         -- REV-005: no queue>=0 filter — auto-suspended leeches (queue=-1) must stay
         -- discoverable for repair (Law 5); live `tag:leech OR prop:lapses>=N` includes them
-        WHERE (c.lapses >= ? OR n.tags LIKE '%leech%')
+        WHERE (c.lapses >= ? OR (' ' || n.tags || ' ') LIKE '% leech %')
         GROUP BY n.id
         ORDER BY max_lapses DESC
         LIMIT ?

@@ -301,6 +301,11 @@ def cmd_assign(
     if not replaced:
         rules.append(new_rule)
     assignments["rules"] = rules
+    # REV-006: validate before writing anything to disk
+    bad = [r for r in rules if not str(r.get("match", "")).strip() or not str(r.get("profile", "")).strip()]
+    if bad:
+        print(f"Error: invalid assignment rule(s) (empty match/profile): {bad}", file=sys.stderr)
+        return 2
     profile_compiler.save_assignments(assignments_path, assignments)
     print(
         f"{'Updated' if replaced else 'Added'} assignment: match='{deck_pattern}' -> "
@@ -370,6 +375,10 @@ def cmd_prune(
         print("\nRe-run with --apply (while Anki is open) to delete these presets.")
     else:
         print(f"\nDeleted {deleted} unused preset(s).")
+    if args.json:  # REV-006: --json must also hold with --apply
+        import json as _json
+        print(_json.dumps({"targets": [p.name for p in targets], "deleted": deleted,
+                           "applied": bool(args.apply)}))
     return 0
 
 

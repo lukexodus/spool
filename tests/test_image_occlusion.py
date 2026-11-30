@@ -187,7 +187,7 @@ class ImageOcclusionTests(unittest.TestCase):
         occl = json.loads(note["fields"]["Occlusion"])  # must parse as raw JSON
         self.assertEqual(len(occl), 2)
         self.assertNotIn("&quot;", note["fields"]["Occlusion"])
-        self.assertIn('src="occlusion_', note["fields"]["Image"])
+        self.assertIn('src="omarchy_', note["fields"]["Image"])  # REV-006: unified media prefix
         self.assertIn("ai-draft", note["tags"])
         self.assertEqual(self.state.suspended, [50000])
 

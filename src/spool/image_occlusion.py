@@ -26,6 +26,7 @@ if _SRC_ROOT not in _sys.path:
 import argparse
 import base64
 import json
+import re
 from html import escape as html_escape
 import struct
 import subprocess
@@ -59,7 +60,11 @@ MIN_BOX_H = 8
 def image_size(path: Path) -> Tuple[int, int]:
     data = path.read_bytes()
     if data[:8] == b"\x89PNG\r\n\x1a\n":
+        if len(data) < 24:
+            raise ValueError(f"truncated PNG: {path}")
         w, h = struct.unpack(">II", data[16:24])
+        if w <= 0 or h <= 0:
+            raise ValueError(f"invalid PNG dimensions {w}x{h}: {path}")
         return w, h
     if data[:2] == b"\xff\xd8":  # JPEG: scan for SOF0/2
         i = 2
@@ -68,10 +73,23 @@ def image_size(path: Path) -> Tuple[int, int]:
                 i += 1
                 continue
             marker = data[i + 1]
+            if marker == 0xFF:  # REV-006: fill byte — skip
+                i += 1
+                continue
+            if 0xD0 <= marker <= 0xD9:  # REV-006: standalone markers (RSTn/SOI/EOI) have no length
+                i += 2
+                continue
             if marker in (0xC0, 0xC1, 0xC2):
                 h, w = struct.unpack(">HH", data[i + 5:i + 9])
+                if w <= 0 or h <= 0:
+                    raise ValueError(f"invalid JPEG dimensions {w}x{h}: {path}")
                 return w, h
+            if i + 4 > len(data):
+                break
             seg_len = struct.unpack(">H", data[i + 2:i + 4])[0]
+            if seg_len < 2:
+                i += 2
+                continue
             i += 2 + seg_len
     raise ValueError(f"cannot determine image size of {path} (PNG/JPEG only)")
 
@@ -181,6 +199,9 @@ def build_shapes(boxes: List[Box], img_w: int, img_h: int, max_masks: int = 12) 
 def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header: str,
                   extra: str, media_ref: str) -> str:
     occlusions_json = json.dumps(shapes, separators=(",", ":"))
+    # REV-006: sanitize directive interpolations (no newlines / comment terminators)
+    _clean = lambda v: re.sub(r"[\r\n]+", " ", str(v)).replace("<!--", "").replace("-->", "")
+    deck, header, extra = _clean(deck), _clean(header), _clean(extra)
     lines = [
         f"<!-- model: {IO_MODEL} -->",
         "<!-- status: draft -->",
@@ -239,7 +260,8 @@ def push_to_anki(gateway: AnkiGateway, deck: str, fields: Dict[str, str],
     data = image_path.read_bytes()
     digest = base64.b64encode(data).decode("ascii")
     import hashlib
-    media_name = f"occlusion_{hashlib.sha1(data).hexdigest()[:8]}_{image_path.name}"
+    # REV-006: same omarchy_<digest>_ prefix as sync_md so uploads dedupe instead of drifting
+    media_name = f"omarchy_{hashlib.sha1(data).hexdigest()[:8]}_{image_path.name}"
     gateway.invoke("storeMediaFile", filename=media_name, data=digest)
     fields = dict(fields)
     fields["Image"] = f'<img src="{media_name}">'
@@ -343,7 +365,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             card = sync_md.parse_card_block(block, 0, {"deck": args.deck})
             model, flds = sync_md.extract_fields(card, out_path.parent, None, dry_run=True)
             hash_tags = sorted(set(card.tags) | {"ai-draft"})
-            h = sync_md.compute_card_hash(args.deck, model, flds, hash_tags, None)
+            h = sync_md.compute_card_hash(args.deck, model, flds, hash_tags, None,
+                                          status="draft")  # N1: block is stamped draft; hash must match sync_md
             stamped = sync_md.upsert_directive(stamped, "anki-id", str(pushed["note_id"]))
             stamped = sync_md.upsert_directive(stamped, "anki-hash", h)
             if pushed.get("mod") is not None:

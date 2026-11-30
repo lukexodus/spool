@@ -62,7 +62,12 @@ MANAGED_SETTING_KEYS = (
     "leechThreshold",
 )
 
-MANAGED_NAME_RE = re.compile(r"^AF:\s*([a-z0-9][a-z0-9_-]*)\s*\[")
+def managed_name_re(managed_prefix: str = "AF:") -> "re.Pattern[str]":
+    """REV-006: build the managed-preset matcher from the configured prefix, not a hardcoded 'AF:'."""
+    return re.compile(r"^" + re.escape(managed_prefix) + r"\s*([a-z0-9][a-z0-9_-]*)\s*\[")
+
+
+MANAGED_NAME_RE = managed_name_re("AF:")
 
 
 @dataclass

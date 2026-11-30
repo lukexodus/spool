@@ -121,6 +121,9 @@ class PullReport:
 
 def anki_html_to_md(text: str) -> str:
     work = SOUND_RE.sub("", text or "")
+    # REV-006: strip the sync_md Obsidian backlink div so pull doesn't convert it
+    # back into visible MD text (duplicating on every round-trip)
+    work = re.sub(r'<div class="anki-source"[^>]*>.*?</div>', "", work, flags=re.DOTALL)
     work = re.sub(
         r'<pre><code(?: class="language-([^"]*)")?>(.*?)</code></pre>',
         lambda m: f"```{m.group(1) or ''}\n{html_lib.unescape(m.group(2))}\n```",
@@ -185,7 +188,8 @@ def derive_md_hash(card: sync_md.CardBlock, file_path: Path) -> Tuple[str, str, 
     src_info = sync_md.resolve_obsidian_source(card.source, file_path)
     if src_info is not None:
         sync_md.append_obsidian_backlink(model, fields, src_info[0], src_info[1])
-    h = sync_md.compute_card_hash(card.deck, model, fields, card.tags, card.audio)
+    h = sync_md.compute_card_hash(card.deck, model, fields, card.tags, card.audio,
+                                  status=card.status)  # REV-006: keep in sync with sync_md
     return model, fields, h
 
 
@@ -227,7 +231,7 @@ def fetch_notes_live(gateway: AnkiGateway, note_ids: List[int]) -> Dict[int, Not
 
 def fetch_all_notes_live(gateway: AnkiGateway, limit: int) -> Dict[int, NoteView]:
     ids = gateway.invoke("findNotes", query="") or []
-    return fetch_notes_live(gateway, [int(i) for i in ids[: max(limit, len(ids))]])
+    return fetch_notes_live(gateway, [int(i) for i in ids[: min(limit, len(ids))]])  # REV-006: was max() — a no-op slice
 
 
 def fetch_notes_sqlite(gateway: AnkiGateway, note_ids: Optional[List[int]] = None) -> Dict[int, NoteView]:
@@ -288,14 +292,26 @@ def classify_card(card: sync_md.CardBlock, file_path: Path, note: Optional[NoteV
     if card.anki_id is None:
         base.cls = DRAFT if card.status == "draft" else UNSYNCED
         return base
+    if card.status in ("delete", "deleted"):
+        # REV-006: tombstones are lifecycle-local; never pull them back from Anki
+        base.cls = IN_SYNC
+        base.detail = "tombstone (status: " + card.status + ")"
+        return base
+
     if note is None:
         base.cls = MISSING
         base.detail = "note not found in Anki (deleted or never synced?)"
         return base
-
-    _, _, md_now = derive_md_hash(card, file_path)
+    try:
+        _, _, md_now = derive_md_hash(card, file_path)
+    except ValueError as exc:
+        # REV-006: a malformed block must not abort the whole scan
+        base.cls = CONFLICT
+        base.detail = f"hash error: {exc}"
+        return base
     md_changed = card.anki_hash is not None and card.anki_hash != md_now
-    anki_now = sync_md.compute_card_hash(card.deck, note.model, note.fields, note.tags, None)
+    anki_now = sync_md.compute_card_hash(card.deck, note.model, note.fields, note.tags, None,
+                                          status=card.status)  # REV-006
     if card.anki_mod is not None:
         anki_changed = note.mod > card.anki_mod
     else:
@@ -319,7 +335,7 @@ def collect_md_note_ids(files: List[Path]) -> set[int]:
     for f in files:
         try:
             meta, body = sync_md.parse_frontmatter(f.read_text(encoding="utf-8"))
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
         for i, raw in enumerate(sync_md.split_card_blocks(body)):
             card = sync_md.parse_card_block(raw, i, meta)
@@ -335,7 +351,7 @@ def scan_files(files: List[Path], notes: Dict[int, NoteView]) -> Tuple[List[Card
     for f in files:
         try:
             raw_content = f.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
         meta, body = sync_md.parse_frontmatter(raw_content)
         blocks = sync_md.split_card_blocks(body)
@@ -355,6 +371,12 @@ def scan_files(files: List[Path], notes: Dict[int, NoteView]) -> Tuple[List[Card
 # Apply: rewrite pulled blocks, append new-note drafts
 # ---------------------------------------------------------------------------
 
+def _sanitize_pulled(v: str) -> str:
+    """REV-006: values coming back from Anki must not inject directives/newlines."""
+    import re as _re
+    return _re.sub(r"[\r\n]+", " ", str(v)).replace("<!--", "").replace("-->", "").strip()
+
+
 def rebuild_block(raw_block: str, card: sync_md.CardBlock, note: NoteView,
                   file_path: Path, meta: Dict[str, Any]) -> str:
     directives = [m.group(0) for m in sync_md.DIRECTIVE_RE.finditer(raw_block)]
@@ -363,14 +385,25 @@ def rebuild_block(raw_block: str, card: sync_md.CardBlock, note: NoteView,
     body = fields_to_body(note.model, note.fields)
     block = ("\n".join(keep) + "\n\n" + body) if keep else body
     block = sync_md.upsert_directive(block, "anki-id", str(note.id))
-    if note.deck and note.deck != card.deck:
-        block = sync_md.upsert_directive(block, "deck", note.deck)
-    if note.tags:
-        block = sync_md.upsert_directive(block, "tags", "[" + ", ".join(note.tags) + "]")
+    # REV-006: sanitize pulled deck/tags (directive injection), and compare the Anki
+    # deck against the file's frontmatter default — not card.deck — so a per-card
+    # override that matches Anki is kept instead of being reverted to frontmatter
+    deck_v = _sanitize_pulled(note.deck)
+    default_deck = str(meta.get("deck") or "Default")
+    if deck_v and deck_v != default_deck:
+        block = sync_md.upsert_directive(block, "deck", deck_v)
+    tags_v = [_sanitize_pulled(x) for x in note.tags]
+    tags_v = [x for x in tags_v if x]
+    if tags_v:
+        block = sync_md.upsert_directive(block, "tags", "[" + ", ".join(tags_v) + "]")
     # re-derive the md hash of the rebuilt block so the next sync skips it
     new_card = sync_md.parse_card_block(block, card.index, meta)
-    _, _, new_hash = derive_md_hash(new_card, file_path)
-    block = sync_md.upsert_directive(block, "anki-hash", new_hash)
+    try:  # N4: a hash failure must not abort apply_pull after earlier files were written
+        _, _, new_hash = derive_md_hash(new_card, file_path)
+        block = sync_md.upsert_directive(block, "anki-hash", new_hash)
+    except ValueError as exc:
+        print(f"[WARN] rebuild_block: could not hash pulled block for anki-id={note.id}: {exc}",
+              file=sys.stderr)
     block = sync_md.upsert_directive(block, "anki-mod", str(note.mod))
     return block
 
@@ -441,18 +474,27 @@ def apply_pull(files: List[Path], parsed, states: List[CardState], notes: Dict[i
         blocks = []
         for note in new_notes:
             body = fields_to_body(note.model, note.fields)
-            # REV-004: custom models need an explicit model directive; deck/tags sanitized
-            _deck = note.deck.replace("<!--", "").replace("-->", "").replace("\n", " ") or "Inbox"
-            _tags = ", ".join(tg.replace("<!--", "").replace("-->", "").replace("\n", " ") for tg in note.tags)
+            # REV-004/006: custom models need an explicit model directive; deck/tags/model
+            # sanitized (no newlines / comment terminators); anki-hash + anki-mod stamped
+            # so freshly pulled drafts are not immediately re-flagged as anki_changed
+            _deck = _sanitize_pulled(note.deck) or "Inbox"
+            _tags = ", ".join(x for x in (_sanitize_pulled(tg) for tg in note.tags) if x)
+            _model = _sanitize_pulled(note.model)
             block = (
                 f"<!-- anki-id: {note.id} -->\n"
                 f"<!-- deck: {_deck} -->\n"
                 f"<!-- status: draft -->\n"
-                + (f"<!-- model: {note.model.replace('<!--','').replace('-->','')} -->\n"
-                   if note.model and note.model.lower() not in ("basic", "cloze") else "")
+                + (f"<!-- model: {_model} -->\n"
+                   if _model and _model.lower() not in ("basic", "cloze") else "")
                 + (f"<!-- tags: [{_tags}] -->\n" if _tags else "")
                 + f"\n{body}"
             )
+            # stamp the hash/mod of the pulled note so the next sync sees in_sync
+            _card = sync_md.parse_card_block(block, 0, {"deck": _deck})
+            _m, _f = sync_md.extract_fields(_card, inbox.parent if inbox.parent.exists() else Path("."), None, dry_run=True)
+            _h = sync_md.compute_card_hash(_deck, _m, _f, _card.tags, None, status="draft")
+            block = sync_md.upsert_directive(block, "anki-hash", _h)
+            block = sync_md.upsert_directive(block, "anki-mod", str(int(note.mod)))
             blocks.append(block)
         if inbox.exists():
             existing = inbox.read_text(encoding="utf-8")

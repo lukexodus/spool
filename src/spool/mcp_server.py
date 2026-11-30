@@ -104,7 +104,7 @@ def get_weakest_concepts(
             FROM cards c
             JOIN notes n ON c.nid = n.id
             JOIN decks d ON c.did = d.id
-            WHERE replace(d.name, char(31), '::') LIKE ? AND (c.lapses >= 1 OR n.tags LIKE '%leech%')
+            WHERE replace(d.name, char(31), '::') LIKE ? AND (c.lapses >= 1 OR (' ' || n.tags || ' ') LIKE '% leech %')  -- whole-tag token, not 'leech-fix'
             GROUP BY n.id
             ORDER BY max_lapses DESC
             LIMIT ?

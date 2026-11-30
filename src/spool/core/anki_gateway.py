@@ -182,6 +182,44 @@ class AnkiGateway:
         finally:
             con.close()
 
+    def due_note_rows(self, deck_name: str = "", limit: int = 50) -> List[dict]:
+        """REV-006 (D-04): offline due cards hydrated with note fields/models, so
+        feature modules (review, pull) never open sqlite connections themselves.
+        Returns dicts with card_id/nid/deck/flds/model/tags/lapses."""
+        if not self.db_path.is_file():
+            return []
+        con = self.connect()
+        try:
+            info = sqlite_ro.fetch_col_info(con)
+            decks = sqlite_ro.fetch_decks(con)
+            if deck_name:
+                dids = [d.id for d in decks
+                        if deck_name.lower() in d.name.replace("\x1f", "::").lower()]
+                cids: List[int] = []
+                for d in dids:
+                    cids += sqlite_ro.fetch_due_card_ids(con, info.days_since_crt, did=d)[:limit]
+                cids = cids[:limit]
+            else:
+                cids = sqlite_ro.fetch_due_card_ids(con, info.days_since_crt)[:limit]
+            cards = {c.id: c for c in sqlite_ro.fetch_cards(con) if c.id in set(cids)}
+            deck_of = {d.id: d.name.replace("\x1f", "::") for d in decks}
+            notes = {n.id: n for n in sqlite_ro.fetch_notes_full(con)}
+            models = sqlite_ro.fetch_models(con)
+            out = []
+            for cid in cids:
+                c = cards.get(cid)
+                n = notes.get(c.nid) if c is not None else None
+                if c is None or n is None:
+                    continue
+                out.append({
+                    "card_id": c.id, "nid": n.id, "deck": deck_of.get(c.did, ""),
+                    "flds": n.flds, "model": models.get(n.mid, "Basic"),
+                    "tags": n.tags, "lapses": c.lapses,
+                })
+            return out
+        finally:
+            con.close()
+
     def leech_notes(self, min_lapses: int = 3, limit: int = 20) -> List[dict]:
         con = self.connect()
         try:
@@ -197,7 +235,9 @@ class AnkiGateway:
             try:
                 q = "is:due"
                 if deck_name:
-                    q = f'is:due deck:"{deck_name}"'
+                    # REV-006: substring match to agree with the offline SQL filter
+                    esc = deck_name.replace("\\", "\\\\").replace('"', '\\"')
+                    q = f'is:due deck:"*{esc}*"'
                 return [int(c) for c in (self.invoke("findCards", query=q) or [])]
             except AnkiAccessError:
                 pass

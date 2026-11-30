@@ -104,12 +104,26 @@ def rewrite_card_in_file(
     anki_sync_md.atomic_write_text(file_path, new_content)
 
 
-def approve_all(paths: List[str]) -> int:
-    """Approve every `status: draft` card across target paths. Returns count approved."""
+def approve_all(paths: List[str], yes: bool = False) -> int:
+    """Approve every `status: draft` card across target paths. Returns count approved.
+
+    REV-006: bulk approval is a Constitution §1 gate action — require an explicit
+    `yes` (flag or typed confirmation) unless the caller passed --yes.
+    """
     drafts = collect_drafts(paths)
     if not drafts:
         print("No draft cards found.")
         return 0
+    if not yes:
+        try:
+            ans = input(f"Approve ALL {len(drafts)} draft card(s) across "
+                        f"{len({d[0] for d in drafts})} file(s)? [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("aborted.")
+            return 0
+        if ans not in ("y", "yes"):
+            print("aborted — nothing approved.")
+            return 0
     # Group by file and approve in reverse index order so indices stay valid
     by_file: Dict[Path, List[int]] = {}
     for fpath, cidx, _, _, _ in drafts:
@@ -174,7 +188,7 @@ def run_interactive(paths: List[str]) -> int:
 
             key = lines[0].strip()
             if key == "ctrl-y":
-                approve_all(paths)
+                approve_all(paths, yes=args.yes)
                 touched_files.update(f for f, _, _, _, _ in drafts)
                 continue
             if key == "ctrl-s":
@@ -227,6 +241,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print a non-interactive list of all draft cards and exit.",
     )
     parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="Skip the confirmation prompt for --approve-all / Ctrl-Y (bulk gate action, LEARNING-CONSTITUTION §1).",
+    )
+    parser.add_argument(
         "--approve-all",
         action="store_true",
         help="Approve all `status: draft` cards in the target paths and exit.",
@@ -237,7 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if args.approve_all:
-        approve_all(args.paths)
+        approve_all(args.paths, yes=args.yes)
         return 0
     if args.list:
         drafts = collect_drafts(args.paths)

@@ -213,7 +213,9 @@ def render_human(report: StatsReport, top: int = 15) -> str:
         lines.append(f"... {len(report.deck_retention) - top} more decks (use --json for all)")
     lines.append("")
 
-    lines.append(f"-- Review workload forecast (next {len(report.forecast) - 1}d) --")
+    # REV-006: guard empty forecast (source=none showed "next -1d")
+    lines.append(f"-- Review workload forecast (next {max(0, len(report.forecast) - 1)}d) --" if report.forecast
+                 else "-- Review workload forecast (no data) --")
     lines.append(output.render_table(
         ["DAY", "REVIEWS", "NEW", "EST MIN"],
         [[("today" if f.day_offset == 0 else f"+{f.day_offset}d"), str(f.due_reviews),

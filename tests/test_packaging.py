@@ -146,5 +146,20 @@ class DueTests(unittest.TestCase):
                                   f"{name}: imports spool.* but has no sys.path bootstrap")
 
 
+    def test_no_relative_imports_in_entrypoints(self) -> None:
+        # REV-006: function-local `from . import ...` breaks when the module runs
+        # as a symlinked script (__package__ == "") — the classic deck_merge bug
+        import re as _re
+        scripts = _pyproject_scripts()
+        for name, target in sorted(scripts.items()):
+            mod = target.split(":")[0].replace(".", "/")
+            src = (REPO / "src" / f"{mod}.py").read_text(encoding="utf-8")
+            with self.subTest(entrypoint=name):
+                self.assertIsNone(
+                    _re.search(r"^\s*from \.[\w]* import", src, _re.MULTILINE),
+                    f"{name}: relative import breaks symlink execution",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

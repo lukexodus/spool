@@ -47,6 +47,7 @@
 │   │   ├── REV-002-vibe-neon-round2-fixes.md
 │   │   ├── REV-003-vibe-neon-round3-fixes.md
 │   │   ├── REV-004-vibe-neon-round4-fixes.md
+│   │   ├── REV-005-vibe-neon-round5-fixes.md
 │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
 │   │   └── TASK-TEMPLATE.md
 │   ├── specs
@@ -86,6 +87,7 @@
 │   ├── REV-002-vibe-neon-round2-fixes.patch
 │   ├── REV-003-vibe-neon-round3-fixes.patch
 │   ├── REV-004-vibe-neon-round4-fixes.patch
+│   ├── REV-005-vibe-neon-round5-fixes.patch
 │   └── SCRAPE-001-gemini-summrize-scraper.patch
 ├── scripts
 │   ├── apc-bundle.sh
@@ -165,6 +167,7 @@
 │   ├── test_pull_deck_merge.py
 │   ├── test_rev004.py
 │   ├── test_rev005.py
+│   ├── test_rev006.py
 │   ├── test_stats_doctor.py
 │   └── test_summrize.py
 ├── AGENTS.md

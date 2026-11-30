@@ -165,18 +165,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         paths=paths, base_url=args.url or "http://127.0.0.1:8765",
         db_path=Path(args.db).expanduser() if args.db else None,
     )
+    # REV-006: the collection-wide refusal must come BEFORE any live query
+    # (a full-collection cardsInfo is slow and previously made this check flaky)
+    if args.suspend_new and args.apply and not args.deck and not args.all_decks:
+        # REV-003: never suspend collection-wide by accident — require --deck or explicit --all-decks
+        print("spool-leech-sweep: REFUSING --suspend-new --apply without --deck "
+              "(would suspend every unseen new card in the collection). "
+              "Pass --deck '<name>' or explicit --all-decks.", file=sys.stderr)
+        return 2
+
     hotspots = fetch_hotspots(gateway, args.deck, args.min_lapses, args.limit)
     unseen_new = count_unseen_new(gateway, args.deck) if args.suspend_new or args.deck else 0
 
     result: Dict[str, Any] = {"source": gateway.channel, "deck": args.deck or "*"}
     suspend_result = None
     if args.suspend_new:
-        # REV-003: never suspend collection-wide by accident — require --deck or explicit --all-decks
-        if args.apply and not args.deck and not args.all_decks:
-            print("spool-leech-sweep: REFUSING --suspend-new --apply without --deck "
-                  "(would suspend every unseen new card in the collection). "
-                  "Pass --deck '<name>' or explicit --all-decks.", file=sys.stderr)
-            return 2
         suspend_result = suspend_unseen_new(gateway, args.deck, dry_run=not args.apply)
         if suspend_result.get("error"):
             print(f"spool-leech-sweep: suspend error: {suspend_result['error']}", file=sys.stderr)

@@ -120,9 +120,10 @@ def build_merge_plan(
 
     def _tier_from_name(name: str) -> Optional[str]:
         low = (name or "").lower()
-        if not low.startswith("af:"):
+        prefix = managed_prefix.lower()
+        if not low.startswith(prefix):
             return None
-        rest = low[3:].lstrip()
+        rest = low[len(prefix):].lstrip()
         for tier in targets:
             if rest.startswith(tier.lower() + "-") or rest.startswith(tier.lower() + " "):
                 return tier

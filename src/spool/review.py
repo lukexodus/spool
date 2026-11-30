@@ -54,7 +54,8 @@ def _plain(html_text: str) -> str:
 
 def fetch_due_cards(gateway: AnkiGateway, deck_filter: str = "", limit: int = 50) -> List[ReviewCard]:
     if gateway.live_available():
-        q = "is:due" + (f' deck:"{deck_filter}"' if deck_filter else "")
+        esc = deck_filter.replace("\\", "\\\\").replace('"', '\\"')
+        q = "is:due" + (f' deck:"*{esc}*"' if deck_filter else "")  # REV-006: substring, matches offline
         cids = gateway.invoke("findCards", query=q) or []
         out: List[ReviewCard] = []
         for chunk in [cids[i:i + 100] for i in range(0, len(cids), 100)]:
@@ -75,42 +76,16 @@ def fetch_due_cards(gateway: AnkiGateway, deck_filter: str = "", limit: int = 50
                 if len(out) >= limit:
                     return out
         return out
-    # sqlite fallback (Anki closed): due cards + note fields
-    con = gateway.connect()
-    try:
-        from spool.core import sqlite_ro
-        info = sqlite_ro.fetch_col_info(con)
-        did = None
-        decks = sqlite_ro.fetch_decks(con)
-        if deck_filter:
-            # REV-003: collect ALL matching (sub)decks, not just the first substring hit
-            dids = [d.id for d in decks if deck_filter.lower() in d.name.lower()]
-            cids = []
-            for d in dids:
-                cids += sqlite_ro.fetch_due_card_ids(con, info.days_since_crt, did=d)[:limit]
-            cids = cids[:limit]
-        else:
-            cids = sqlite_ro.fetch_due_card_ids(con, info.days_since_crt)[:limit]
-        cards = {c.id: c for c in sqlite_ro.fetch_cards(con) if c.id in set(cids)}
-        deck_of = {d.id: d.name for d in decks}
-        notes = {n.id: n for n in sqlite_ro.fetch_notes_full(con)}
-        models = sqlite_ro.fetch_models(con)
-        out = []
-        for cid in cids:
-            c = cards.get(cid)
-            if c is None:
-                continue
-            n = notes.get(c.nid)
-            if n is None:
-                continue
-            flds = [spool_pull.SOUND_RE.sub("", p) for p in n.flds.split("\x1f")]
-            front = _plain(flds[0]) if flds else ""
-            back = _plain(" | ".join(flds[1:])) if len(flds) > 1 else ""
-            out.append(ReviewCard(card_id=cid, note_id=n.id, deck=deck_of.get(c.did, ""),
-                                  front=front, back=back, lapses=c.lapses))
-        return out
-    finally:
-        con.close()
+    # sqlite fallback (Anki closed): due cards + note fields — hydration lives in
+    # the gateway per [D-04] (REV-006: review no longer opens sqlite itself)
+    out = []
+    for row in gateway.due_note_rows(deck_filter, limit):
+        flds = [spool_pull.SOUND_RE.sub("", p) for p in row["flds"].split("\x1f")]
+        front = _plain(flds[0]) if flds else ""
+        back = _plain(" | ".join(flds[1:])) if len(flds) > 1 else ""
+        out.append(ReviewCard(card_id=row["card_id"], note_id=row["nid"], deck=row["deck"],
+                              front=front, back=back, lapses=row["lapses"]))
+    return out
 
 
 def grade_live(gateway: AnkiGateway, card_id: int, ease: int) -> bool:

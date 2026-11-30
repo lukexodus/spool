@@ -222,7 +222,11 @@ def export_cards_md_to_apkg(
         if not fpath.is_file():
             continue
         stats["files"] += 1
-        raw = fpath.read_text(encoding="utf-8")
+        try:
+            raw = fpath.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):  # REV-006: unreadable file must not abort export
+            stats["skipped"] += 1
+            continue
         meta, body = sync_md.parse_frontmatter(raw)
         blocks = sync_md.split_card_blocks(body)
 
@@ -256,6 +260,13 @@ def export_cards_md_to_apkg(
                     flds_list = [fields.get("Front", ""), fields.get("Back", "")]
                 else:
                     vals = list(fields.values())
+                    if len(vals) > 2:
+                        # REV-006: custom model forced into 2-field Basic silently drops fields
+                        print(f"WARNING: {fpath.name} #{idx + 1}: model '{model_name}' has "
+                              f"{len(vals)} fields — extra fields dropped in Basic export",
+                              file=sys.stderr)
+                        stats.setdefault("field_drops", 0)
+                        stats["field_drops"] += len(vals) - 2
                     flds_list = [vals[0] if vals else "", vals[1] if len(vals) > 1 else ""]
                 ords = [0]
 

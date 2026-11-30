@@ -13,7 +13,7 @@ from typing import List, Tuple
 
 ACTIONS: List[Tuple[str, List[str]]] = [
     ("1. Triage Drafts (approve / edit / delete)", ["anki-triage"]),
-    ("2. Approve ALL Drafts (non-interactive)", ["anki-triage", "--approve-all"]),
+    ("2. Approve ALL Drafts (non-interactive)", ["anki-triage", "--approve-all", "--yes"]),
     ("3. Sync Approved Cards (Flashcards + Vaults)", ["anki-sync-md"]),
     ("4. Sync + Delete Superseded Notes", ["anki-sync-md", "--delete-superseded"]),
     ("5. Pick Specific .cards.md Files to Sync", ["anki-sync-md", "--pick"]),
@@ -46,7 +46,10 @@ ACTIONS: List[Tuple[str, List[str]]] = [
 ]
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="anki-hub", description="fzf palette for spool/anki commands.")
+    ap.parse_args(argv)  # REV-006: real --help (previously passed only by accident)
     if not shutil.which("fzf"):
         print("Error: 'fzf' is required for anki-hub.", file=sys.stderr)
         return 1
