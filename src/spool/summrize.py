@@ -369,7 +369,7 @@ def _generate_llm_cards_for_snippet(
         re.IGNORECASE | re.DOTALL,
     )
     # F6: loop to a fixed point (single-pass sub misses nested directives)
-    for _ in range(10):
+    while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
         nxt = _gate.sub("", generated_md)
         if nxt == generated_md:
             break
@@ -382,7 +382,9 @@ def _generate_llm_cards_for_snippet(
         clean_blk = blk.strip()
         if not clean_blk:
             continue
-        ext_id = f"summrize:{snip.snippet_id}#{idx + 1}"
+        # F6 (round-8): scraped snippet_id is untrusted — sanitize before
+        # interpolating into a directive (same treatment as format_snippet_card)
+        ext_id = f"summrize:{summrize_parser.sanitize_directive_text(snip.snippet_id)}#{idx + 1}"
         formatted = (
             f"<!-- external-id: {ext_id} -->\n"
             f"<!-- tags: [{tags_str}] -->\n"

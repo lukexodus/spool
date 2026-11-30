@@ -393,8 +393,13 @@ class AnkiToolkitTests(unittest.TestCase):
         # anki-bridge --backend none
         self.assertEqual(anki_bridge.main(["--url", self.url, "--backend", "none"]), 0)
 
-        # anki-shadow --dry-run
-        self.assertEqual(anki_shadow.main(["--text", "おはようございます", "--lang", "ja", "--dry-run"]), 0)
+        # anki-shadow --dry-run (REV-008: pass a multilingual whisper model name —
+        # the default .en model now refuses non-English instead of garbling)
+        self.assertEqual(
+            anki_shadow.main(["--text", "おはようございます", "--lang", "ja", "--dry-run",
+                              "--whisper-model", "~/Software/TTS/whisper-models/ggml-base.bin"]),
+            0,
+        )
 
         # anki-mcp JSON-RPC 2.0 handshake + tools/list + tools/call
         init_resp = anki_mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})

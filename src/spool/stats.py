@@ -74,12 +74,18 @@ def compute_deck_retention(
                 bucket[2] += 1
             bucket[3] += row.time_ms
 
+    # F11 (round-8): pre-aggregate once — the old `sum(1 for c in cards ...)` was
+    # O(decks x cards) per poll on the dashboard/TUI hot path
+    cards_per_deck: Dict[int, int] = {}
+    for c in cards:
+        cards_per_deck[c.did] = cards_per_deck.get(c.did, 0) + 1
+
     out: List[DeckRetention] = []
     for did, name in deck_by_id.items():
         if filt and filt not in name.lower():
             continue
         counts = due_counts.get(did, {"due": 0, "total": 0})
-        n_cards = sum(1 for c in cards if c.did == did)
+        n_cards = cards_per_deck.get(did, 0)
         reviews, passed, again, rtime, _ = acc.get(did, [0.0, 0.0, 0.0, 0.0, 0.0])
         out.append(
             DeckRetention(
@@ -166,7 +172,10 @@ def build_report(
         deck_retention=compute_deck_retention(revlog, cards, decks, due_counts, deck_filter),
         forecast=compute_forecast(forecast_map, avg_ms, horizon_days),
         leeches=[
-            LeechHotspot(**n) for n in gateway.leech_notes(min_lapses=min_lapses, limit=leech_limit)
+            # REV-008 (F1): fetch_leech_notes now also carries `flds` for legacy
+            # consumers — filter to the dataclass's own fields at the unpack site
+            LeechHotspot(**{k: v for k, v in n.items() if k in LeechHotspot.__dataclass_fields__})
+            for n in gateway.leech_notes(min_lapses=min_lapses, limit=leech_limit)
         ],
     )
 

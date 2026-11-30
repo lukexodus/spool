@@ -834,7 +834,10 @@ def mark_block_deleted(raw_block: str) -> str:
         out,
         flags=re.IGNORECASE,
     )
-    return out
+    # N4 (round-8): the delete status may come from FILE frontmatter (no
+    # per-block directive to rewrite) — upsert the tombstone regardless, so
+    # the next sync sees `deleted` instead of re-attempting the delete.
+    return upsert_directive(out, "status", "deleted")
 
 
 def sync_note_tags(client: AnkiConnectClient, note_id: int, target_tags: List[str]) -> None:
@@ -952,12 +955,15 @@ def sync_file(
         try:
                 card = parse_card_block(raw_block, idx, meta)
                 effective_status = card.status
+                orig_block = raw_block  # F5 (round-8): error paths restore the draft
                 if auto_approve and effective_status == "draft":
                     # audit#2: persist the approval — the note is pushed ACTIVE;
                     # leaving `status: draft` on disk desyncs every later hash
                     # (sync_md and pull both re-derive draft + ai-draft → false
                     # md_changed). The block is rewritten below either way.
                     raw_block = upsert_directive(raw_block, "status", "approved")
+                    if raw_block != orig_block:
+                        file_modified = True  # flush the approval even on the unchanged path
                     card = parse_card_block(raw_block, idx, meta)
                     effective_status = "approved"
 
@@ -1010,7 +1016,7 @@ def sync_file(
                 except ValueError as exc:
                     print(f"[ERROR] {file_path}: {exc}", file=sys.stderr)
                     stats["errors"] += 1
-                    updated_blocks.append(raw_block)
+                    updated_blocks.append(orig_block)  # F5: never persist a phantom approval
                     continue
 
                 if not no_backlinks:
@@ -1055,7 +1061,7 @@ def sync_file(
                             # REV-004: keep going; the file is still flushed below with prior anki-ids intact
                             print(f"[ERROR] {file_path.name} #{idx + 1} addNote: {exc}", file=sys.stderr)
                             stats["errors"] += 1
-                            updated_blocks.append(raw_block)
+                            updated_blocks.append(orig_block)  # F5: never persist a phantom approval
                             continue
                         # F4(c): stamp the created id and append IMMEDIATELY — a later
                         # suspend/mod failure must not orphan the created note (the
@@ -1137,17 +1143,24 @@ def sync_file(
                                         "tags": effective_tags,
                                     },
                                 )
+                                # F2 (round-8): stamp + append IMMEDIATELY after addNote —
+                                # a later suspend/mod failure must not orphan the recreated
+                                # note (same window REV-007 closed for the create branch).
+                                # No unsuspend needed: a brand-new note's cards are never
+                                # suspended (the old unsuspend call was a no-op at best).
+                                new_block = upsert_directive(raw_block, "anki-id", str(int(new_id)))
+                                if len(updated_blocks) < idx + 1:
+                                    updated_blocks.append(new_block)
+                                else:
+                                    updated_blocks[idx] = new_block
+                                file_modified = True
                                 if should_suspend:
                                     suspend_note_cards(client, int(new_id))
-                                else:
-                                    unsuspend_note_cards(client, int(new_id))
-                                new_block = upsert_directive(raw_block, "anki-hash", card_hash)
-                                new_block = upsert_directive(new_block, "anki-id", str(int(new_id)))
+                                new_block = upsert_directive(new_block, "anki-hash", card_hash)
                                 mod_val = _note_mod(client, int(new_id))
                                 if mod_val is not None:
                                     new_block = upsert_directive(new_block, "anki-mod", str(mod_val))
-                                updated_blocks.append(new_block)
-                                file_modified = True
+                                updated_blocks[idx] = new_block
                                 stats["created"] += 1
                                 print(
                                     f"[RECREATED] {file_path.name} #{idx + 1} -> old={card.anki_id} new={new_id}"
@@ -1165,7 +1178,7 @@ def sync_file(
             # F4: flush what we have (created anki-ids survive), then
             # re-raise so main()'s [FATAL] exit-2 still works
             if len(updated_blocks) < idx + 1:
-                updated_blocks.append(raw_block)
+                updated_blocks.append(orig_block)  # F5: never persist a phantom approval
             stats["errors"] += 1
             _flush()
             raise
@@ -1173,7 +1186,7 @@ def sync_file(
             print(f"[ERROR] {file_path.name} block: {type(exc).__name__}: {exc}", file=sys.stderr)
             stats["errors"] += 1
             if len(updated_blocks) < idx + 1:  # N3: never double-append
-                updated_blocks.append(raw_block)
+                updated_blocks.append(orig_block)  # F5: never persist a phantom approval
 
     _flush()  # normal path (the AnkiConnectError branch flushes itself, then raises)
 

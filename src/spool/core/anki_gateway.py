@@ -159,6 +159,8 @@ class AnkiGateway:
 
     def revlog(self, days: int = 90) -> List[RevlogRow]:
         """Revlog is SQLite-only. `days` back from now, in ms epochs."""
+        if not self.db_path.is_file():  # F11: live channel up but DB absent -> explicit empty
+            return []
         since_ms = int((time.time() - days * 86400) * 1000)
         con = self.connect()
         try:
@@ -221,6 +223,8 @@ class AnkiGateway:
             con.close()
 
     def leech_notes(self, min_lapses: int = 3, limit: int = 20) -> List[dict]:
+        if not self.db_path.is_file():  # F11: live channel up but DB absent -> explicit empty
+            return []
         con = self.connect()
         try:
             return sqlite_ro.fetch_leech_notes(con, min_lapses, limit)

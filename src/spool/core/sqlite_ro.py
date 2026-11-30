@@ -262,5 +262,8 @@ def fetch_leech_notes(con: sqlite3.Connection, min_lapses: int, limit: int) -> L
             "lapses": int(lapses or 0),
             "tags": (tags or "").strip(),
             "preview": note.preview(),
+            # REV-008: raw fields so legacy consumers (leech_doctor) can build
+            # their own content without re-implementing the whole-tag leech SQL
+            "flds": str(flds or ""),
         })
     return out

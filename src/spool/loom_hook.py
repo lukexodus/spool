@@ -54,6 +54,7 @@ def watch(root: Path, interval: float, backend: str, seen: Optional[set] = None)
     """Poll `root` for new */syllabus.md topic dirs and hook each once."""
     root = Path(root).expanduser().resolve()
     seen = seen if seen is not None else set()
+    fails: dict[str, int] = {}  # F12: per-topic failure count for the retry cap
     print(f"watching {root} every {interval}s for new loom topics (Ctrl-C to stop)", flush=True)
     try:
         while True:
@@ -70,10 +71,20 @@ def watch(root: Path, interval: float, backend: str, seen: Optional[set] = None)
                             continue
                         if time.time() - newest < 2.0:
                             continue
-                        seen.add(str(sub))
                         print(f"[hook] new topic: {sub.name}", flush=True)
                         res = hook_dir(sub, backend=backend)
                         print(f"[hook] {sub.name}: {'OK' if res.get('ok') else res.get('error')}", flush=True)
+                        # F12 (round-8): mark seen only on success — a transient
+                        # shuttle timeout used to permanently suppress the topic.
+                        # Cap failures at 3 so a permanently-broken topic cannot
+                        # retry-storm every poll.
+                        if res.get("ok"):
+                            seen.add(str(sub))
+                        else:
+                            fails[str(sub)] = fails.get(str(sub), 0) + 1
+                            if fails[str(sub)] >= 3:
+                                seen.add(str(sub))
+                                print(f"[hook] {sub.name}: giving up after 3 failures", flush=True)
             time.sleep(interval)
     except KeyboardInterrupt:
         print("watch stopped")
@@ -87,7 +98,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("paths", nargs="*", help="topic dir(s) to hook now")
     p.add_argument("--watch", metavar="ROOT", default=None, help="watch ROOT for new <topic>/syllabus.md dirs")
     p.add_argument("--interval", type=float, default=30.0, help="watch poll interval seconds")
-    p.add_argument("--backend", default="auto", help="LLM backend (default auto -> Loom Shuttle)")
+    p.add_argument(
+        "--backend",
+        default="auto",
+        choices=["auto", "shuttle", "cl-shuttle", "cg-shuttle", "ds-shuttle", "ollama", "claude", "none"],
+        help="LLM backend (default auto -> Loom Shuttle)",
+    )  # F12: same choices as loom_batch — an invalid value must fail here, not kill --watch
     p.add_argument("--dry-run", action="store_true", help="validate dirs without drafting")
     return p
 

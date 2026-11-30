@@ -380,7 +380,7 @@ def _sanitize_directive_value(v: object) -> str:
     terminators. Loop to a FIXED POINT — single-pass replace lets nested tokens
     like `<!<!---- ... ---->>` re-form a live `<!-- ... -->` after removal."""
     out = re.sub(r"[\r\n]+", " ", str(v))
-    for _ in range(10):
+    while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
         nxt = out.replace("<!--", "").replace("-->", "")
         if nxt == out:
             return out
@@ -429,7 +429,7 @@ def write_cards_output(
     for c in _sync_md.split_card_blocks(cards_md):
         # F6: loop to a fixed point — a single sub pass can leave re-formed
         # directives behind nested tokens (e.g. `<!<!-- x -->-- status: approved -->`)
-        for _ in range(10):
+        while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
             nxt = _replaces_re.sub(_keep_replaces, _gate_re.sub("", c))
             if nxt == c:
                 break

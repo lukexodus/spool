@@ -690,7 +690,7 @@ def sanitize_directive_text(name: str) -> str:
     able to close the comment or inject a new directive — loop to a fixed point."""
     import re as _re
     out = _re.sub(r"[\r\n]+", " ", str(name))
-    for _ in range(10):
+    while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
         nxt = out.replace("<!--", "").replace("-->", "")
         if nxt == out:
             return out

@@ -25,17 +25,20 @@ trap 'rm -rf "$RESULT_DIR"' EXIT
 export RESULT_DIR
 
 run_module() {
-  local mod="$1" t0 t1 ms
+  # REV-008 (round-8 F3): the .ok sentinel is written ONLY on a clean exit —
+  # a killed/crashed worker leaves no sentinel and MUST count as FAIL, never
+  # as a silent pass.
+  local mod="$1" t0 t1 ms status
   t0=$(date +%s%N)
   if python3 -m unittest "tests.${mod}" >"${RESULT_DIR}/${mod}.out" 2>&1; then
-    : >"${RESULT_DIR}/${mod}.rc"
+    : >"${RESULT_DIR}/${mod}.ok"
+    status=ok
   else
-    echo x >"${RESULT_DIR}/${mod}.rc"
+    status=FAIL
   fi
   t1=$(date +%s%N)
   ms=$(( (t1 - t0) / 1000000 ))
-  printf '%s %s %s\n' "${mod}" "${ms}" "$( [ -s "${RESULT_DIR}/${mod}.rc" ] && echo FAIL || echo ok )" \
-    >"${RESULT_DIR}/${mod}.row"
+  printf '%s %s %s\n' "${mod}" "${ms}" "${status}" >"${RESULT_DIR}/${mod}.row"
 }
 export -f run_module
 
@@ -50,20 +53,24 @@ if [ "${#mods[@]}" -eq 0 ]; then
 fi
 
 T0=$(date +%s%N)
-printf '%s\n' "${mods[@]}" | xargs -P "${WORKERS}" -I{} bash -c 'run_module "{}"'
+# REV-008 (round-8 F3): never interpolate {} into shell code; and do not let a
+# non-zero xargs (e.g. a worker died) abort before failure output is printed.
+printf '%s\n' "${mods[@]}" | xargs -P "${WORKERS}" -I{} bash -c 'run_module "$1"' _ {} || true
 T1=$(date +%s%N)
 
 failures=0
 echo
+shopt -s nullglob
 {
   cat "${RESULT_DIR}"/*.row | sort -k2 -nr -k1,1
 } | while read -r mod ms status; do
   printf '%-28s %8sms  %s\n' "${mod}" "${ms}" "${status}"
 done
 
-# print full output for every failing module (sorted for stable reports)
+# print full output for every failing module (sorted for stable reports).
+# MISSING .ok sentinel == failed (killed worker), same as a non-zero rc.
 for mod in $(printf '%s\n' "${mods[@]}" | sort); do
-  if [ -s "${RESULT_DIR}/${mod}.rc" ]; then
+  if [ ! -f "${RESULT_DIR}/${mod}.ok" ]; then
     failures=$((failures + 1))
     echo
     echo "================ tests.${mod} FAILED ================"

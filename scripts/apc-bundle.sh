@@ -107,6 +107,7 @@ PROFILE_DEV=(
   tests/test_rev005.py
   tests/test_rev006.py
   tests/test_rev007.py
+  tests/test_rev008.py
 )
 
 # full: union of all profiles, de-duplicated during resolution
