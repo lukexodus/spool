@@ -332,6 +332,66 @@ class WebAssetTests(unittest.TestCase):
         total = sum(f.stat().st_size for f in brand.rglob("*") if f.is_file())
         self.assertLessEqual(total, 40 * 1024, f"brand dir is {total} bytes")
 
+    def test_icon_pack_sprites_and_widget_icons(self) -> None:
+        """DASH-004: Pack A tools sprite + Pack D illustrations under assets/icons/,
+        Pack B widget icons in omarchy/local.anki/. Remote-URL scan above already
+        covers the new files (it rglobs all of web/)."""
+        import xml.etree.ElementTree as ET
+        NS = "{http://www.w3.org/2000/svg}"
+        assets = dashboard.WEB_DIR / "assets"
+        # every SVG under assets/ (brand + icons) must be valid XML
+        svgs = sorted(assets.rglob("*.svg"))
+        self.assertTrue(svgs)
+        for f in svgs:
+            root = ET.fromstring(f.read_text(encoding="utf-8"))
+            self.assertEqual(root.tag, NS + "svg", f.name)
+        # Pack A sprite — ids from docs/specs/brand-assets-roadmap.md. t-wrench is a
+        # known gap (designer delivered 26/27; operator approved proceeding, tracked in
+        # status.md + D-12 addendum); the sprite may only grow by adding roadmap ids.
+        ROADMAP_T = ["t-capture", "t-triage", "t-sync", "t-conflict", "t-merge",
+                     "t-loom", "t-yomitan", "t-shadow", "t-bridge", "t-occlusion",
+                     "t-mcp", "t-review", "t-audio", "t-globe", "t-book", "t-wrench",
+                     "t-code", "t-bell", "t-calendar", "t-search", "t-refresh",
+                     "t-external", "t-hub", "t-gear", "t-plus", "t-trash", "t-edit"]
+        DELIVERED_T = [i for i in ROADMAP_T if i != "t-wrench"]
+        tools = assets / "icons" / "tools.svg"
+        self.assertLessEqual(tools.stat().st_size, 8 * 1024, "roadmap rule 6: sprite <= 8 KB")
+        root = ET.fromstring(tools.read_text(encoding="utf-8"))
+        self.assertEqual(root.get("style"), "display:none", "sprite root hidden")
+        symbols = {s.get("id"): s for s in root.iter(NS + "symbol")}
+        for tid in DELIVERED_T:
+            self.assertIn(tid, symbols, tid)
+            s = symbols[tid]
+            self.assertEqual(s.get("viewBox"), "0 0 24 24", tid)
+            self.assertEqual(s.get("fill"), "none", tid)
+            self.assertEqual(s.get("stroke"), "currentColor", tid)
+            self.assertEqual(s.get("stroke-width"), "1.8", tid)
+            self.assertEqual(s.get("stroke-linecap"), "round", tid)
+            self.assertEqual(s.get("stroke-linejoin"), "round", tid)
+        for tid in symbols:  # never rename/remove; only roadmap ids allowed
+            self.assertIn(tid, ROADMAP_T, tid)
+        # Pack D illustrations: 240x160 dark+light pairs
+        for stem in ("empty-drafts", "empty-leeches", "offline", "error"):
+            for variant in ("dark", "light"):
+                f = assets / "icons" / f"{stem}-{variant}.svg"
+                self.assertTrue(f.is_file(), f.name)
+                r = ET.fromstring(f.read_text(encoding="utf-8"))
+                self.assertEqual(r.get("viewBox"), "0 0 240 160", f.name)
+        # roadmap rule 6: whole assets/ tree <= 60 KB
+        total = sum(f.stat().st_size for f in assets.rglob("*") if f.is_file())
+        self.assertLessEqual(total, 60 * 1024, f"assets tree is {total} bytes")
+        # Pack B widget icons: exist, 24x24, flat (no <use>/transform/currentColor) for Qt SVG
+        widget = Path(__file__).resolve().parent.parent / "omarchy" / "local.anki"
+        for name in ("icon.svg", "icon-alert.svg", "icon-offline.svg"):
+            f = widget / name
+            self.assertTrue(f.is_file(), name)
+            text = f.read_text(encoding="utf-8")
+            r = ET.fromstring(text)
+            self.assertEqual(r.get("viewBox"), "0 0 24 24", name)
+            self.assertNotIn(NS + "use", [e.tag for e in r.iter()], name)
+            self.assertFalse(any(e.get("transform") for e in r.iter()), name)
+            self.assertNotIn("currentColor", text, name)
+
 
 class HardeningTests(unittest.TestCase):
     """REV-002: PayloadCache behavior + whole-brand XML validity."""

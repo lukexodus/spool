@@ -59,6 +59,9 @@ PROFILE_DEV=(
   src/spool/loom_hook.py
   src/spool/image_occlusion.py
   omarchy/local.anki/BarWidget.qml
+  omarchy/local.anki/icon.svg
+  omarchy/local.anki/icon-alert.svg
+  omarchy/local.anki/icon-offline.svg
   src/spool/mcp_server.py
   src/spool/dash_data.py
   src/spool/dashboard.py
@@ -75,6 +78,15 @@ PROFILE_DEV=(
   src/spool/web/assets/brand/glyphs.svg
   src/spool/web/assets/brand/og-image.svg
   src/spool/web/assets/brand/brand-notes.md
+  src/spool/web/assets/icons/tools.svg
+  src/spool/web/assets/icons/empty-drafts-dark.svg
+  src/spool/web/assets/icons/empty-drafts-light.svg
+  src/spool/web/assets/icons/empty-leeches-dark.svg
+  src/spool/web/assets/icons/empty-leeches-light.svg
+  src/spool/web/assets/icons/offline-dark.svg
+  src/spool/web/assets/icons/offline-light.svg
+  src/spool/web/assets/icons/error-dark.svg
+  src/spool/web/assets/icons/error-light.svg
   docs/specs/phase4-core-architecture.md
   docs/specs/brand-assets-roadmap.md
   config/study-profiles.json
