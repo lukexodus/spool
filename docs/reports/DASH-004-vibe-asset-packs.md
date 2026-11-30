@@ -48,10 +48,14 @@ Pass 2 (deeper symbol-by-symbol audit) re-confirmed **APPROVE** and added three 
 
 Also resolved neon's `unverifiable-here` wheel item locally: `uv build --wheel` → `spool-0.1.0-py3-none-any.whl` contains all 9 `spool/web/assets/icons/*.svg` (and all 9 brand files) — `packages = ["src/spool"]` ships the new dir with no packaging change. Neon's two operator questions: (a) wiring Pack B into `BarWidget.qml` / Pack D into `app.js` empty states is **not** done — proposed as a DASH-005 follow-up for the operator to schedule (assets are installed-ready, `BarWidget.qml` still renders a Nerd Font glyph); (b) DASH-004 stays as **D-12 addenda** (the reserved slot for this task chain) — renumber at merge if the APC prefers, per the existing note.
 
+## Neon round-8 (FINAL, merge gate) — verdict MERGE WITH NOTES
+
+Final review bundle: `artifacts/review/dash-004-final/` (`REVIEW-PROMPT.md` + `spool-dash004-final-context.txt`, snapshot @ `89eefbd`). All 9 round-7 findings verified fixed; assets/tests/serving/tooling PASS. Three info findings, all addressed here: the two stale report lines above, and `complete-context.md` §6 now says Packs A/B/D done (C/E/F future). Neon's optional test gaps (`url(//…)` presentation-attr case, `role="img"`/`<title>` pinning on Pack B/D) deferred to when Packs C/E/F land — no change for merge. Merge-conflict guidance for the operator (branch forks from `34d626e`, master at `6b32b12`): shared-doc conflicts expected in `status.md` / `repo-tree.txt` / `complete-context.md` / `USER-GUIDE.md` — keep both sides' rows, regenerate `repo-tree.txt`, re-run the suite post-merge and re-stamp the true combined test count. Neon's `unverifiable-here` brand-SVG regex question is covered locally: `test_no_remote_urls_in_assets` scans `web/**/*.svg` incl. `assets/brand/*` and the suite is 92/92 OK. Open follow-up proposed for the operator: **DASH-005** — wire Pack B icons into `BarWidget.qml` and Pack D empty/offline/error illustrations into `app.js` (assets installed, currently unwired).
+
 ## Verification & test evidence
 
 - `python3 -m unittest discover -s tests` on `task/DASH-004`: **Ran 92 tests — OK** (was 91; +1 new test; includes remote-URL scan over the new SVGs). Re-run after the round-2 `tools.svg` swap with the tightened 27-id assertion: still **92/92 OK**.
-- `./scripts/design-bundle.sh` → `bundles/design-bundle-20261130-1805.tar.gz`; generator printed `preview: 40 glyphs in 2 sprites` and `reference/brand-preview.html` lists all 27 `#t-*` ids (incl. `#t-wrench`) + 13 `#i-*`.
+- `./scripts/design-bundle.sh` → regenerated after cleanup; generator prints `preview: 40 glyphs in 2 sprites, 8 illustrations` and `reference/brand-preview.html` lists all 27 `#t-*` ids (incl. `#t-wrench`) + 13 `#i-*` plus the 8 Pack D illustrations on dark/light panes.
 - `./scripts/apc-bundle.sh dev` → dev bundle (91 files) contains all 12 new assets; `repo-tree.txt` refreshed.
 - Live smoke: `PYTHONPATH=src python3 -m spool.dashboard` → `/` 200 `text/html`, `/assets/icons/tools.svg` 200 `image/svg+xml` (round 2: served body contains `id="t-wrench"`), `/assets/icons/empty-drafts-dark.svg` 200 svg, `/app.js` 200 js, `/assets/..%2f..%2fpyproject.toml` 404 (traversal guard intact).
 - `python3 scripts/validate-report.py docs/reports/DASH-004-vibe-asset-packs.md --require-patch` → PASSED.
@@ -137,5 +141,5 @@ New files added by the same commit (full contents in `patch/DASH-004-vibe-asset-
 
 1. ~~`t-wrench` gap~~ — **resolved in round 2**: 27/27 Pack-A ids delivered, audited, installed; status `done`.
 2. **Inner-element deviations** (`t-occlusion` filled rect, `t-hub` stroke-width 3.4) — decide whether the glyph contract should formally allow per-element overrides (cf. DASH-002's `i-dot` exception) or pull them back to 1.8/none.
-3. The design bundle lacked `brand-notes.md`; palette audited against the DASH-002 prompt table (identical to `src/spool/web/assets/brand/brand-notes.md`). Bundle README "What to deliver" still describes round one — cosmetic, left alone.
+3. The design bundle lacked `brand-notes.md`; palette audited against the DASH-002 prompt table (identical to `src/spool/web/assets/brand/brand-notes.md`). Bundle README "What to deliver" described round one only — **fixed in `8740f53`**: it now separates the frozen `assets/brand/` contract from the extensible `assets/icons/` packs.
 4. `BarWidget.qml` does not reference `icon*.svg` yet (renders a nerd-font glyph + text); Pack B is installed-ready for the future widget state icons (FUT-010 follow-up).
