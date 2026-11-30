@@ -32,3 +32,4 @@ This document logs **completed architecture** and **future feature ideas / integ
 | `FUT-014` | **MCP Write Tools** | Expose capture / triage / leech-doctor as write tools through `anki-mcp` so agents can draft cards directly (human-gated). |
 | `FUT-015` | **Sync Conflict Resolution** | `anki-pull --on-conflict skip|pull|push` + `--interactive` fzf picker for cards changed on both sides. |
 | `FUT-016` | **Unified `spool` umbrella CLI** | Loom-style `spool <command> [args...]` (`spool tui`, `spool dashboard`, …) dispatching to the existing per-tool `main()`s, alongside the `spool-*`/`anki-*` binaries — stdlib-only, no new deps. |
+| `FUT-017` | **Loom-grade visual `spool-tui`** | Rebuild the curses TUI with loom-TUI-grade visuals — boxed panels, unicode bars/sparklines, status glyphs, 256-color amber theme — while staying stdlib-only (operator decision vs adopting Textual). |

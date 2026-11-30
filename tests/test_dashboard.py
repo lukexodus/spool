@@ -131,6 +131,73 @@ class DashDataTests(unittest.TestCase):
         self.assertIn("spool-tui", buf.getvalue())
 
 
+class TuiVisualTests(unittest.TestCase):
+    """FUT-017: loom-grade visual layer — box-drawing panels, unicode bars,
+    sparklines, status glyphs, tab bar, footer. Pure renderers only (no curses
+    needed); ANSI escapes must never appear in rendered lines."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="spool_tui_visual_"))
+        self.db = self.tmp / "collection.anki2"
+        build_db(self.db)
+        scan = self.tmp / "scan"
+        scan.mkdir()
+        (scan / "a.cards.md").write_text(
+            "---\ndeck: Tech::OS\nstatus: approved\n---\n\n<!-- status: draft -->\nQ: draft q?\nA: draft a\n",
+            encoding="utf-8",
+        )
+        import dataclasses
+        self.paths = dataclasses.replace(default_paths(), scan_roots=[scan],
+                                         flashcards_root=scan, collection_db=self.db)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _d(self) -> dict:
+        gw = AnkiGateway(paths=self.paths, base_url="http://127.0.0.1:1", live_timeout=0.2)
+        return dash_data.collect_dashboard(gw, self.paths, days=30)
+
+    def test_panels_bars_sparklines_tabs_footer(self) -> None:
+        d = self._d()
+        for view in tui.VIEWS:
+            lines = tui.render_view(view, d, 110)
+            text = "\n".join(lines)
+            self.assertNotIn("\x1b", text, f"ANSI escapes leaked into {view}")  # color is shell-only
+            self.assertIn("spool-tui", lines[0], view)
+        overview = tui.render_view("overview", d, 110)
+        text = "\n".join(overview)
+        self.assertIn("┌", text) and self.assertIn("└", text)   # boxed panels
+        self.assertIn("█", text) and self.assertIn("░", text)   # unicode bars
+        self.assertIn("▁", text)                               # sparkline alphabet
+        self.assertIn("[1 overview]", text)                    # active tab highlighted
+        for v in tui.VIEWS:
+            self.assertIn(v, overview[1])                       # tab bar lists every view
+        self.assertIn("keys: 1-7 views", text)                 # footer keys bar
+
+    def test_status_glyphs_and_degradation_lines(self) -> None:
+        d = self._d()
+        doctor = "\n".join(tui.render_view("doctor", d, 110))
+        self.assertIn("✓", doctor)
+        self.assertIn("⚠", doctor)   # summary row always carries the glyph
+        decks = "\n".join(tui.render_view("decks", d, 110))
+        self.assertIn("RETENTION VS TIER", decks)
+        self.assertIn("█", decks)     # tier bars
+        lint = "\n".join(tui.render_view("lint", d, 110))
+        self.assertTrue("✗" in lint or "⚠" in lint)
+        # REV-001 contract kept: degradation lines lead the body, before panels
+        d2 = dict(d)
+        d2["lint"] = {"error": "boom", "counts": {"error": 0, "warn": 0}, "top": []}
+        lint2 = tui.render_view("lint", d2, 110)
+        self.assertIn("! lint: boom", "\n".join(lint2))
+        self.assertTrue(lint2[3].lstrip().startswith("!"), "degradation line must lead the body")
+
+    def test_narrow_terminal_stacks_panels(self) -> None:
+        d = self._d()
+        lines = tui.render_view("overview", d, 70)   # below side-by-side threshold
+        self.assertTrue(all(len(l.rstrip()) <= 70 for l in lines))  # nothing overflows width
+        self.assertIn("┌─ NOW", "\n".join(lines))
+
+
 class DashboardServerTests(unittest.TestCase):
     def setUp(self) -> None:
         import dataclasses
