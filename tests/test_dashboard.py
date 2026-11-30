@@ -118,11 +118,15 @@ class DashDataTests(unittest.TestCase):
         self.assertIn("spool-leech-doctor", leeches)
         drafts = "\n".join(tui.render_view("drafts", d, 110))
         self.assertIn("spool-triage", drafts)
+        # REV-002: degraded sections surface as error lines
+        d2 = dict(d); d2["lint"] = {"error": "boom", "counts": {"error": 0, "warn": 0}, "top": []}
+        self.assertIn("! lint: boom", "\n".join(tui.render_view("lint", d2, 110)))
 
     def test_tui_print_headless(self) -> None:
         buf = io.StringIO()
         with redirect_stdout(buf):
-            rc = tui.main(["--print", "--screen", "overview"], paths=self.paths)  # REV-001: hermetic fixture
+            rc = tui.main(["--print", "--screen", "overview"], paths=self.paths,
+                          gateway_factory=lambda pp: AnkiGateway(paths=pp, base_url="http://127.0.0.1:1", live_timeout=0.2))  # REV-002: fully hermetic
         self.assertEqual(rc, 0)
         self.assertIn("spool-tui", buf.getvalue())
 
@@ -170,10 +174,12 @@ class DashboardServerTests(unittest.TestCase):
             self.assertIn(key, d)
         self.assertEqual(d["source"], "sqlite-ro")
         self.assertEqual(d["stats"]["total_cards"], 3)
-        # REV-001: ?days= query is honored / clamped / falls back, never 500
-        for q in ("?days=1", "?days=99999", "?days=abc"):
+        # REV-001/002: ?days= query is honored / clamped / falls back — assert the value, not just 200
+        for q, want in (("?days=1", 1), ("?days=99999", 3650), ("?days=abc", 30), ("", 30)):
             with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/data{q}", timeout=10) as r:
                 self.assertEqual(r.status, 200, q)
+                d2 = json.loads(r.read().decode())
+                self.assertEqual(d2["nudge"]["window_days"], want, q)
         # REV-001: exact route matching — /api/datafoo is a static 404, not the API
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/datafoo", timeout=5)
@@ -288,35 +294,30 @@ class WebAssetTests(unittest.TestCase):
         self.assertIn("spool-triage", appjs)
 
     def test_symlink_escape_and_fallback(self) -> None:
-        """REV-001: symlink inside web/ must 404; missing index.html -> FALLBACK_HTML."""
+        """REV-001/002: symlink inside web/ must 404; missing index.html -> FALLBACK_HTML."""
         import http.client
         tmp = Path(tempfile.mkdtemp(prefix="spool_web_guard_"))
         (tmp / "index.html").write_text("<title>spool dashboard</title>ok", encoding="utf-8")
         try:
             (tmp / "evil.svg").symlink_to("/etc/hostname")
         except OSError:
+            shutil.rmtree(tmp, ignore_errors=True)
             self.skipTest("symlinks unsupported")
-        old_dir = dashboard.WEB_DIR
+        server = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(30, web_dir=tmp))  # REV-002: inject, don't mutate global
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            dashboard.WEB_DIR = tmp
-            server = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(30))
-            port = server.server_address[1]
-            threading.Thread(target=server.serve_forever, daemon=True).start()
-            try:
-                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-                c.request("GET", "/evil.svg")
-                r = c.getresponse(); r.read(); c.close()
-                self.assertEqual(r.status, 404)  # symlink escape blocked
-                # fallback: remove index.html -> FALLBACK_HTML (still references /api/data)
-                (tmp / "index.html").unlink()
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r2:
-                    body = r2.read().decode()
-                self.assertIn("/api/data", body)
-                self.assertIn("assets missing", body)
-            finally:
-                server.shutdown(); server.server_close()
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request("GET", "/evil.svg")
+            r = c.getresponse(); r.read(); c.close()
+            self.assertEqual(r.status, 404)  # symlink escape blocked
+            (tmp / "index.html").unlink()    # fallback: missing index.html -> FALLBACK_HTML
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r2:
+                body = r2.read().decode()
+            self.assertIn("/api/data", body)
+            self.assertIn("assets missing", body)
         finally:
-            dashboard.WEB_DIR = old_dir
+            server.shutdown(); server.server_close()
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_brand_files_present(self) -> None:
@@ -330,6 +331,33 @@ class WebAssetTests(unittest.TestCase):
         # size budget from the DASH-002 brief: brand dir must stay <= 40 KB
         total = sum(f.stat().st_size for f in brand.rglob("*") if f.is_file())
         self.assertLessEqual(total, 40 * 1024, f"brand dir is {total} bytes")
+
+
+class HardeningTests(unittest.TestCase):
+    """REV-002: PayloadCache behavior + whole-brand XML validity."""
+
+    def test_payload_cache_ttl_and_keying(self) -> None:
+        c = dashboard.PayloadCache(ttl=0.2)
+        calls = []
+        def factory():
+            calls.append(1)
+            return {"n": len(calls)}
+        a = c.get(("data", 30), factory)
+        b = c.get(("data", 30), factory)          # same key, within TTL -> cached
+        self.assertIs(a, b)
+        self.assertEqual(len(calls), 1)
+        c.get(("data", 60), factory)               # different key -> recompute
+        self.assertEqual(len(calls), 2)
+        time.sleep(0.25)
+        c.get(("data", 30), factory)               # expired -> recompute
+        self.assertEqual(len(calls), 3)
+
+    def test_all_brand_svgs_are_valid_xml(self) -> None:
+        import xml.etree.ElementTree as ET
+        brand = dashboard.WEB_DIR / "assets" / "brand"
+        for f in sorted(brand.glob("*.svg")):
+            root = ET.fromstring(f.read_text(encoding="utf-8"))  # must parse
+            self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg", f.name)
 
 
 if __name__ == "__main__":

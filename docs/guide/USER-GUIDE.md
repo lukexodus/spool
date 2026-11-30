@@ -71,7 +71,7 @@ Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift)
 | `spool-sync-md` | push approved `.cards.md` → Anki (bidirectional metadata) | Anki + md metadata |
 | `spool-pull` | pull Anki-side edits → `.cards.md`; classify; conflicts | md (only with `--apply`) |
 | `spool-stats` | retention telemetry, forecast, leech hotspots | read-only |
-| `spool-doctor` | 10-check stack health report | read-only |
+| `spool-doctor` | 11-check stack health report | read-only |
 | `spool-profile` | declarative study profiles (plan/apply/assign/prune) | Anki presets (--apply) |
 | `spool-deck-merge` | consolidate decks onto 4 FSRS tier presets | Anki (--apply) |
 | `spool-leech-doctor` | diagnose + redraft leeches (`--vault-context` injects your vault notes into the diagnosis prompt, FUT-005) | md (drafts) |
@@ -90,7 +90,7 @@ Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift)
 | `spool-summrize` | scrape Summrize.com books → cards | md / `.apkg` |
 | `spool-mcp` | `anki-memory` MCP server for coding agents | drafts (inbox) |
 
-Machine-readable: every Phase 4 tool speaks `--json`. The Omarchy bar widget consumes `anki-due --json`; agents consume `spool-stats --json` / `spool-doctor --json` / `spool-pull --json`.
+Machine-readable: every Phase 4 tool speaks `--json`. The Omarchy bar widget consumes `spool-nudge --json` (falls back to `anki-due --json`); agents consume `spool-stats --json` / `spool-doctor --json` / `spool-pull --json`.
 
 ### Agent-facing: the `anki-memory` MCP server (FUT-014)
 
@@ -101,7 +101,7 @@ Registered in `~/.gemini/config/mcp_config.json` and `~/.claude.json`. 12 tools:
 | `anki_due_summary`, `anki_weakest_concepts`, `anki_search_notes` | read | original telemetry |
 | `anki_stats_summary`, `anki_doctor_report`, `anki_leech_report` | read | Phase 4 telemetry (same as `spool-stats/doctor --json`) |
 | `anki_draft_card`, `anki_capture_text` | **draft-only writes** | append `status: draft` to the inbox; never touch Anki |
-| `anki_list_drafts`, `anki_approve_draft`, `anki_approve_all_drafts`, `anki_delete_draft` | gated writes on md | approval is the explicit human-gate action; Anki sync still happens only via `anki-sync-md` |
+| `anki_list_drafts`, `anki_approve_draft`, `anki_approve_all_drafts`, `anki_delete_draft` | gated writes on md | approval is the explicit human-gate action (`anki_approve_all_drafts` additionally requires `confirm: true` and refuses truncated lists — D-13/D-14); Anki sync still happens only via `spool-sync-md` |
 
 ## 4. How it works
 

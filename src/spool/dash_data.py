@@ -61,9 +61,13 @@ def collect_dashboard(
     lint_issues: int = 15,
 ) -> Dict[str, Any]:
     """One payload for both UIs. Never raises — every section degrades to source:'none'."""
+    try:
+        source = gateway.channel
+    except Exception:  # REV-002: channel detection itself must not break never-raises
+        source = "none"
     out: Dict[str, Any] = {
         "generated_at": int(time.time()),
-        "source": gateway.channel,
+        "source": source,
         "scheduler": "unknown",
         "tiers": {},
     }
@@ -78,7 +82,7 @@ def collect_dashboard(
     try:
         out["nudge"] = nudge.build_nudge(gateway, days=days)
     except Exception as exc:
-        out["nudge"] = {"source": gateway.channel, "due": 0, "leeches": [],
+        out["nudge"] = {"source": source, "due": 0, "leeches": [],
                         "retention_alerts": [], "error": str(exc)}
 
     try:

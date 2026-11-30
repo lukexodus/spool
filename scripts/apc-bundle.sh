@@ -231,8 +231,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ $DISCOVER_ONLY -eq 1 ]]; then
-  echo "Discovered core source files in src/anki_forge:"
-  find "src/anki_forge" -type f \( -name "*.py" -o -name "*.ts" -o -name "*.go" -o -name "*.rs" \) 2>/dev/null | sort -u
+  echo "Discovered core source files in src/spool:"
+  find "src/spool" -type f -name "*.py" 2>/dev/null | sort -u
   exit 0
 fi
 

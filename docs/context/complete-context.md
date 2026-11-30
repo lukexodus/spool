@@ -149,10 +149,10 @@ This project is coordinated by Luke relaying work between two distinct entities:
   dashboard pair: `spool-dashboard` (web, :8090) + `spool-tui` (curses) with
   designer brand art (DASH-001…004). Open: FUT-004 polyglot audio models,
   DASH-004 future asset packs.
-- **Deployment lag:** `~/.local/bin/anki-*` symlinks track the master checkout;
-  new Phase 4 tools are not on PATH until the branches merge and
-  `scripts/install-bin.sh` runs. `pip install -e .` is PEP 668-blocked on this
-  machine.
+- **Deployment:** `~/.local/bin/*` symlinks track the master checkout via
+  `scripts/install-bin.sh` (all task branches are merged; 25 `spool-*` commands
+  + `anki-*` aliases on PATH). `pip install -e .` is PEP 668-blocked on this
+  machine — the symlink installer is the deployment path.
 - **Known drift found by tooling:** `Languages::English-Vocabulary` preset runs
   at 88% vs its 90% tier target (doctor `deck-tiers` WARN); fix via
   `anki-profile` (create `AF: languages-english-vocabulary [90%]`) or

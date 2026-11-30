@@ -217,14 +217,28 @@ def list_drafts(scan_roots: Optional[List[str]] = None, limit: int = 50) -> Dict
 
 
 def _resolve_md_file(file_arg: str, scan_roots: Optional[List[str]]) -> Path:
-    p = Path(file_arg).expanduser()
-    if p.is_file():
-        return p
-    for root in _scan_roots(scan_roots):
-        cand = root / file_arg
-        if cand.is_file():
-            return cand
-    raise ValueError(f".cards.md file not found: {file_arg}")
+    """Resolve a writable target to an EXISTING .cards.md file inside a scan root.
+
+    REV-002 (neon round 2): approve/delete rewrite the file in place, so this
+    must never return an arbitrary path — require the .cards.md suffix AND
+    containment within the effective scan roots.
+    """
+    roots = [r.resolve() for r in _scan_roots(scan_roots)]
+    candidates = [Path(file_arg).expanduser()]
+    candidates += [root / file_arg for root in roots]
+    for p in candidates:
+        try:
+            rp = p.resolve()
+        except OSError:
+            continue
+        if rp.is_file() and rp.name.endswith(".cards.md") and any(
+            rp.is_relative_to(root) for root in roots
+        ):
+            return rp
+    raise ValueError(
+        f".cards.md file not found inside scan roots: {file_arg} "
+        f"(roots: {[str(r) for r in roots]})"
+    )
 
 
 def _rewrite_block(file_path: Path, index: int, transform) -> Dict[str, Any]:
@@ -274,11 +288,15 @@ def approve_all_drafts(scan_roots: Optional[List[str]] = None,
                 "reason": "bulk approval requires confirm=True (LEARNING-CONSTITUTION §1 human gate); "
                           "use spool-triage or approve drafts one by one"}
     out = list_drafts(scan_roots=scan_roots, limit=500)
+    if out.get("truncated"):  # REV-002: never silently cap a bulk approve
+        return {"approved": 0, "refused": True,
+                "reason": f'draft list truncated at {out.get("count")}; bulk-approve capped — '
+                          "use spool-triage or approve per card"}
     n = 0
     for d in out["drafts"]:
         approve_draft(d["file"], d["index"], scan_roots=scan_roots)
         n += 1
-    return {"approved": n}
+    return {"approved": n, "truncated": False}
 
 
 def delete_draft(file: str, index: int, scan_roots: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -533,7 +551,7 @@ def handle_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 out = approve_draft(str(args["file"]), int(args["index"]),
                                     scan_roots=args.get("scan_roots"))
             elif name == "anki_approve_all_drafts":
-                out = approve_all_drafts(scan_roots=args.get("scan_roots"), confirm=bool(args.get("confirm", False)))
+                out = approve_all_drafts(scan_roots=args.get("scan_roots"), confirm=args.get("confirm") is True)  # REV-002: "false" string must not pass
             elif name == "anki_delete_draft":
                 out = delete_draft(str(args["file"]), int(args["index"]),
                                    scan_roots=args.get("scan_roots"))

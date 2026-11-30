@@ -42,7 +42,7 @@ def render_header(d: Dict[str, Any], view: str, width: int) -> List[str]:
     ts = time.strftime("%H:%M:%S", time.localtime(d.get("generated_at", 0)))
     return [
         f"◈ spool-tui  [{view}]  source={d.get('source')} scheduler={d.get('scheduler')}  {ts}",
-        "keys: 1-7 views · Tab next · r refresh · q quit",
+        "keys: 1-7 views · Tab next · r refresh · j/k scroll · q quit",
         "─" * max(20, width - 1),
     ]
 
@@ -178,10 +178,11 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Optional[List[str]] = None, paths: Optional[Any] = None) -> int:
+def main(argv: Optional[List[str]] = None, paths: Optional[Any] = None,
+         gateway_factory: Optional[Any] = None) -> int:
     args = build_parser().parse_args(argv)
     paths = paths or default_paths()  # REV-001: injectable for hermetic tests
-    gw = build_gateway(paths)
+    gw = gateway_factory(paths) if gateway_factory else build_gateway(paths)  # REV-002: dead-end gateway in tests
     data = collect_dashboard(gw, paths, days=args.days)
     if args.print:
         width = 110
@@ -197,7 +198,7 @@ def main(argv: Optional[List[str]] = None, paths: Optional[Any] = None) -> int:
     def run(stdscr):
         import curses as c
         def refresh():
-            gw2 = build_gateway(paths)
+            gw2 = gateway_factory(paths) if gateway_factory else build_gateway(paths)
             state["data"] = collect_dashboard(gw2, paths, days=args.days)
             state["off"] = 0
         state = {"idx": view_idx, "data": data, "off": 0}

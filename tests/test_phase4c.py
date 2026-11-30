@@ -209,7 +209,7 @@ class McpToolTests(unittest.TestCase):
         self.assertEqual(out["count"], 2)
         self.assertEqual(out["drafts"][0]["index"], 0)
 
-        r = self._result(self._call("anki_approve_draft", {"file": str(self.md), "index": 0}))
+        r = self._result(self._call("anki_approve_draft", {"file": str(self.md), "index": 0, "scan_roots": [str(self.scan)]}))
         self.assertEqual(r["status"], "approved")
         meta, body = sync_md.parse_frontmatter(self.md.read_text(encoding="utf-8"))
         blocks = sync_md.split_card_blocks(body)
@@ -218,7 +218,7 @@ class McpToolTests(unittest.TestCase):
         self.assertEqual(c0.status, "approved")
         self.assertEqual(c1.status, "draft")  # block 1 untouched
 
-        r2 = self._result(self._call("anki_delete_draft", {"file": str(self.md), "index": 1}))
+        r2 = self._result(self._call("anki_delete_draft", {"file": str(self.md), "index": 1, "scan_roots": [str(self.scan)]}))
         self.assertEqual(r2["status"], "delete")
         meta, body = sync_md.parse_frontmatter(self.md.read_text(encoding="utf-8"))
         c1b = sync_md.parse_card_block(sync_md.split_card_blocks(body)[1], 1, meta)
@@ -235,6 +235,21 @@ class McpToolTests(unittest.TestCase):
         r3b = self._result(self._call("anki_approve_all_drafts",
                                       {"scan_roots": [str(self.scan)], "confirm": True}))
         self.assertEqual(r3b["approved"], 1)
+        # REV-002: confirm must be JSON-true, not a truthy string
+        self.md.write_text("---\ndeck: Tech::OS\nstatus: draft\n---\n\nQ: s?\nA: y\n", encoding="utf-8")
+        r3c = self._result(self._call("anki_approve_all_drafts",
+                                      {"scan_roots": [str(self.scan)], "confirm": "false"}))
+        self.assertEqual(r3c["approved"], 0)
+        self.assertTrue(r3c["refused"])
+        # REV-002: _resolve_md_file refuses non-.cards.md and out-of-root paths
+        secret = self.tmp / "secret.md"
+        secret.write_text("do not touch", encoding="utf-8")
+        with self.assertRaises(Exception):
+            mcp_server.approve_draft(str(secret), 0, scan_roots=[str(self.scan)])
+        outside = self.tmp / "outside.cards.md"
+        outside.write_text("---\ndeck: X\nstatus: draft\n---\n\nQ: o?\nA: y\n", encoding="utf-8")
+        with self.assertRaises(Exception):
+            mcp_server.approve_draft(str(outside), 0, scan_roots=[str(self.scan)])
 
     def test_leech_report_and_stats_and_doctor_tools(self) -> None:
         out = mcp_server.leech_report(min_lapses=4, limit=5, url="http://127.0.0.1:1", db_path=self.db)

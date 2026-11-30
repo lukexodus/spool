@@ -10,6 +10,7 @@ duplicated SQL in mcp_server.py / profile_adapter.py / anki-due.
 from __future__ import annotations
 
 import sqlite3
+import time
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -141,25 +142,39 @@ def fetch_due_counts(con: sqlite3.Connection, days_since_crt: int) -> dict:
     }
 
 
-def fetch_forecast(con: sqlite3.Connection, days_since_crt: int, horizon_days: int) -> dict:
-    """Per-day-offset (0..horizon) counts of due review + new cards."""
+def fetch_forecast(con: sqlite3.Connection, days_since_crt: int, horizon_days: int,
+                   epoch_now: Optional[int] = None) -> dict:
+    """Per-day-offset (0..horizon) counts of due review + new cards.
+
+    REV-002 (neon round 2): overdue review cards (queue 2/3, due < today) fold
+    into day_offset 0 instead of being dropped; queue=1 learning cards carry
+    epoch-second due values, so they are converted to day offsets explicitly.
+    queue=0 new cards keep the ordinal-vs-today semantics (matches Anki's
+    daily-new accounting — verified against live AnkiConnect: 3082).
+    """
+    epoch_now = epoch_now if epoch_now is not None else int(time.time())
     rows = con.execute(
         """
-        SELECT c.due - ? AS day_off,
-               SUM(CASE WHEN c.queue IN (2, 3) THEN 1 ELSE 0 END) AS reviews,
+        SELECT MAX(0, CASE WHEN c.queue = 1 THEN CAST((c.due - ?) / 86400 AS INTEGER)
+                           ELSE c.due - ? END) AS day_off,
+               SUM(CASE WHEN c.queue IN (1, 2, 3) THEN 1 ELSE 0 END) AS reviews,
                SUM(CASE WHEN c.queue = 0 THEN 1 ELSE 0 END) AS newbies
         FROM cards c
         WHERE c.queue >= 0
-          AND ((c.queue = 1) OR (c.queue = 0 AND c.due <= ? + ?)
-               OR (c.queue IN (2, 3) AND c.due BETWEEN ? AND ? + ?))
+          AND ((c.queue = 1 AND c.due <= ? + 86400 * ?)
+               OR (c.queue = 0 AND c.due <= ? + ?)
+               OR (c.queue IN (2, 3) AND c.due <= ? + ?))
         GROUP BY day_off
         """,
-        (days_since_crt, days_since_crt, horizon_days,
-         days_since_crt, days_since_crt, horizon_days),
+        (epoch_now, days_since_crt,
+         epoch_now, horizon_days,
+         days_since_crt, horizon_days,
+         days_since_crt, horizon_days),
     ).fetchall()
     return {
         int(r[0]): {"reviews": int(r[1] or 0), "new": int(r[2] or 0)}
         for r in rows
+        if 0 <= int(r[0]) <= horizon_days
     }
 
 

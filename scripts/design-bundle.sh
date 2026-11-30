@@ -111,7 +111,9 @@ Everything needed to design spool's dashboard brand assets.
 
 ## What to deliver
 
-Only files in `spool-web/assets/brand/`, replacing the placeholders:
+Per the task prompt: brand files go in `spool-web/assets/brand/` (frozen contract,
+replace placeholders), future icon packs in `spool-web/assets/icons/`. The shipped
+brand art is already real (DASH-002 delivered):
 `logo-dark.svg`, `logo-light.svg`, `favicon-dark.svg`, `favicon-light.svg`,
 `icon-dark.svg`, `icon-light.svg`, `glyphs.svg` (optional: `og-image.svg`,
 `brand-notes.md`). Do not modify `.py` / `.html` / `.css` / `.js`.
@@ -128,9 +130,18 @@ from pathlib import Path
 
 assets, out = Path(sys.argv[1]), Path(sys.argv[2])
 sprites = sorted(assets.rglob("*.svg"))
-# REV-001: any sprite (brand i-*, future icons t-*), hyphenated ids included
-by_file = {f: re.findall(r'<symbol id="([a-z]+-[a-z0-9-]+)"', f.read_text(encoding="utf-8"))
-           for f in sprites if "<symbol" in f.read_text(encoding="utf-8")}
+# REV-001/002: any sprite (brand i-*, future icons t-*); parse real XML so attribute order can't hide ids
+import xml.etree.ElementTree as ET
+NS = "{http://www.w3.org/2000/svg}"
+by_file = {}
+for f in sprites:
+    try:
+        root = ET.fromstring(f.read_text(encoding="utf-8"))
+    except ET.ParseError:
+        continue
+    ids = [s.get("id") for s in root.iter(NS + "symbol") if s.get("id")]
+    if ids:
+        by_file[f] = ids
 
 def glyph_row() -> str:
     cells = "".join(

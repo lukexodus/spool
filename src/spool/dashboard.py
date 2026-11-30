@@ -85,11 +85,13 @@ class PayloadCache:
 
 def make_handler(days: int, paths: Optional[Paths] = None,
                  gateway_factory: Optional[Callable[[], Any]] = None,
-                 cache: Optional[PayloadCache] = None):
-    """Build the request handler. `paths`/`gateway_factory` are injectable so
-    tests can serve /api/data hermetically from fixture DBs (REV-001)."""
+                 cache: Optional[PayloadCache] = None,
+                 web_dir: Optional[_Path] = None):
+    """Build the request handler. `paths`/`gateway_factory`/`web_dir` are injectable
+    so tests can serve /api/data and statics hermetically (REV-001/002)."""
     paths = paths or default_paths()
-    gateway_factory = gateway_factory or build_gateway
+    web = web_dir or WEB_DIR  # REV-002: no module-global mutation in tests
+    gateway_factory = gateway_factory or (lambda: build_gateway(paths))  # REV-002: use injected paths
     cache = cache or PayloadCache()
 
     class Handler(BaseHTTPRequestHandler):
@@ -119,11 +121,11 @@ def make_handler(days: int, paths: Optional[Paths] = None,
             """Serve a file from WEB_DIR with path-traversal guard; 404 otherwise."""
             try:
                 rel = unquote(rel).lstrip("/")
-                if rel == "index.html" and not (WEB_DIR / "index.html").is_file():
+                if rel == "index.html" and not (web / "index.html").is_file():
                     self._file(FALLBACK_HTML.encode("utf-8"), MIME[".html"], no_store=True)
                     return
-                candidate = (WEB_DIR / rel).resolve()
-                if not candidate.is_relative_to(WEB_DIR.resolve()) or not candidate.is_file():
+                candidate = (web / rel).resolve()
+                if not candidate.is_relative_to(web.resolve()) or not candidate.is_file():
                     self._json({"error": "not found"}, 404)
                     return
                 body = candidate.read_bytes()
@@ -166,16 +168,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
-    p.add_argument("--days", type=int, default=30, help="default revlog window for stats (default 30; /api/data?days=N overrides per request)")
+    p.add_argument("--days", type=int, default=30, help="default revlog window for stats, clamped 1..3650 (default 30; /api/data?days=N overrides per request)")
     p.add_argument("--once", action="store_true", help="serve one request then exit (testing)")
     return p
 
 
 def main(argv: Optional[list] = None) -> int:
     args = build_parser().parse_args(argv)
+    args.days = max(1, min(MAX_DAYS, args.days))  # REV-002: clamp CLI default too
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"spool-dashboard: WARNING binding non-loopback {args.host} — the dashboard has no auth", flush=True)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(args.days))
+    server.daemon_threads = True  # REV-002: stalled socket must not block Ctrl-C
     print(f"spool-dashboard on http://{args.host}:{args.port} (Ctrl-C to stop)", flush=True)
     try:
         if args.once:
