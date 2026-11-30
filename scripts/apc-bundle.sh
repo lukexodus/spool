@@ -23,6 +23,7 @@ PROFILE_CORE=(
 
 PROFILE_DEV=(
   "${PROFILE_CORE[@]}"
+  src/spool/cli.py
   src/spool/sync_md.py
   src/spool/capture.py
   src/spool/triage.py

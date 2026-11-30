@@ -74,6 +74,72 @@ class PackagingTests(unittest.TestCase):
             self.assertIn(rel, bundle, f"{rel} missing from apc-bundle.sh")
 
 
+class UmbrellaCliTests(unittest.TestCase):
+    """FUT-016: `spool <command>` umbrella CLI (loom-style) dispatching to the
+    same module main() as the spool-<command> / anki-<command> entrypoints."""
+
+    def test_umbrella_entrypoint_registered_installed_bundled(self) -> None:
+        scripts = _pyproject_scripts()
+        self.assertEqual(scripts.get("spool"), "spool.cli:main")
+        installer = (REPO / "scripts" / "install-bin.sh").read_text(encoding="utf-8")
+        self.assertRegex(installer, r'cli\.py:spool\b')
+        bundle = (REPO / "scripts" / "apc-bundle.sh").read_text(encoding="utf-8")
+        self.assertIn("src/spool/cli.py", bundle)
+
+    def test_commands_match_spool_scripts(self) -> None:
+        from spool import cli
+        scripts = _pyproject_scripts()
+        for name, (mod, _help) in cli.COMMANDS.items():
+            self.assertIn(f"spool-{name}", scripts, f"`spool {name}` has no spool-{name} script")
+            self.assertEqual(scripts[f"spool-{name}"].split(":")[0], mod,
+                             f"`spool {name}` dispatches to {mod} but spool-{name} uses another module")
+
+    def test_help_and_unknown_command(self) -> None:
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from spool import cli
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = cli.main([])
+        self.assertEqual(rc, 0)
+        self.assertIn("spool <command>", buf.getvalue())
+        for cmd in ("tui", "dashboard", "stats", "doctor", "sync-md"):
+            self.assertIn(cmd, buf.getvalue())
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = cli.main(["bogus"])
+        self.assertEqual(rc, 2)
+        self.assertIn("unknown command", err.getvalue())
+
+    def test_dispatch_tui_print_hermetic(self) -> None:
+        # dispatch reaches the real module main(), forwarding injectable hooks
+        import dataclasses
+        import io
+        import tempfile
+        from contextlib import redirect_stdout
+        from pathlib import Path
+        from spool import cli
+        from spool.core.anki_gateway import AnkiGateway
+        from spool.core.paths import default_paths
+        from test_dashboard import build_db
+        with tempfile.TemporaryDirectory() as td:
+            db = Path(td) / "collection.anki2"
+            build_db(db)
+            scan = Path(td) / "scan"
+            scan.mkdir()
+            (scan / "a.cards.md").write_text(
+                "---\ndeck: Tech::OS\nstatus: approved\n---\n\nQ: x?\nA: y\n", encoding="utf-8")
+            paths = dataclasses.replace(default_paths(), scan_roots=[scan],
+                                        flashcards_root=scan, collection_db=db)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = cli.main(["tui", "--print", "--screen", "overview"], paths=paths,
+                              gateway_factory=lambda pp: AnkiGateway(
+                                  paths=pp, base_url="http://127.0.0.1:1", live_timeout=0.2))
+            self.assertEqual(rc, 0)
+            self.assertIn("spool-tui", buf.getvalue())
+
+
 class DueTests(unittest.TestCase):
     def test_due_json_dead_channel(self) -> None:
         import io

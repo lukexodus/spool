@@ -203,7 +203,12 @@ Your `~/.customizations/.config/hypr/bindings.lua` loads [anki-binds.lua](file:/
 
 ## 9. CLI Toolkit Reference
 
-All tools live in `~/projects/spool/` and are symlinked into `~/.local/bin/` (on `$PATH`):
+All tools live in `~/projects/spool/` and are symlinked into `~/.local/bin/` (on `$PATH`).
+There is also a loom-style umbrella CLI: **`spool <command> [args...]`** (e.g.
+`spool tui`, `spool dashboard --port 8091`, `spool stats --json`) — it dispatches to
+the exact same tools as the `spool-*`/`anki-*` binaries below, so flags and exit
+codes are identical (`spool <command> --help` shows a tool's flags; bare `spool`
+lists all commands). See [cli.py](file:///home/lukexodus/projects/spool/src/spool/cli.py).
 
 | Command | Script | Purpose |
 | :--- | :--- | :--- |

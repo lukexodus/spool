@@ -36,7 +36,8 @@ flashcards; Anki is the review runtime, reached strictly through AnkiConnect
 Layered (see `docs/specs/phase4-core-architecture.md` `[D-04]`):
 
 ```text
-CLI layer      spool-hub (fzf palette) + 25 spool-*/anki-* commands (--json)
+CLI layer      `spool <command>` umbrella (src/spool/cli.py, loom-style) over spool-hub
+               (fzf palette) + 25 spool-*/anki-* commands (--json) — same module main()s
 feature layer  pure computations (retention math, merge plans, HTML<->MD)
 core layer     src/spool/core/ — the ONLY place that touches Anki or paths
                  anki_connect.py | sqlite_ro.py | anki_gateway.py
