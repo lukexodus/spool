@@ -345,21 +345,20 @@ class WebAssetTests(unittest.TestCase):
         for f in svgs:
             root = ET.fromstring(f.read_text(encoding="utf-8"))
             self.assertEqual(root.tag, NS + "svg", f.name)
-        # Pack A sprite — ids from docs/specs/brand-assets-roadmap.md. t-wrench is a
-        # known gap (designer delivered 26/27; operator approved proceeding, tracked in
-        # status.md + D-12 addendum); the sprite may only grow by adding roadmap ids.
+        # Pack A sprite — all 27 ids from docs/specs/brand-assets-roadmap.md must exist
+        # (DASH-004: t-wrench was delivered in the round-2 zip; the sprite may only
+        # grow by adding roadmap ids, never rename/remove).
         ROADMAP_T = ["t-capture", "t-triage", "t-sync", "t-conflict", "t-merge",
                      "t-loom", "t-yomitan", "t-shadow", "t-bridge", "t-occlusion",
                      "t-mcp", "t-review", "t-audio", "t-globe", "t-book", "t-wrench",
                      "t-code", "t-bell", "t-calendar", "t-search", "t-refresh",
                      "t-external", "t-hub", "t-gear", "t-plus", "t-trash", "t-edit"]
-        DELIVERED_T = [i for i in ROADMAP_T if i != "t-wrench"]
         tools = assets / "icons" / "tools.svg"
         self.assertLessEqual(tools.stat().st_size, 8 * 1024, "roadmap rule 6: sprite <= 8 KB")
         root = ET.fromstring(tools.read_text(encoding="utf-8"))
         self.assertEqual(root.get("style"), "display:none", "sprite root hidden")
         symbols = {s.get("id"): s for s in root.iter(NS + "symbol")}
-        for tid in DELIVERED_T:
+        for tid in ROADMAP_T:
             self.assertIn(tid, symbols, tid)
             s = symbols[tid]
             self.assertEqual(s.get("viewBox"), "0 0 24 24", tid)
