@@ -22,9 +22,12 @@
 │   │   ├── TWO-WAY-SYNC-GUIDE.md
 │   │   └── USER-GUIDE.md
 │   ├── prompts
+│   │   ├── DASH-002-WEB-ASSETS-PROMPT.md
 │   │   ├── STANDALONE-ADOPTION-PROMPT.md
 │   │   └── STANDALONE-PROMPT-TEMPLATE.md
 │   ├── reports
+│   │   ├── DASH-001-vibe-dashboard-tui.md
+│   │   ├── DASH-002-vibe-asset-prompt.md
 │   │   ├── DOCS-001-vibe-user-guide-context-refresh.md
 │   │   ├── FUT-002-vibe-image-occlusion.md
 │   │   ├── FUT-003-vibe-phase4d-nudges-sweep.md
@@ -52,6 +55,8 @@
 │   └── local.anki
 │       └── BarWidget.qml
 ├── patch
+│   ├── DASH-001-vibe-dashboard-tui.patch
+│   ├── DASH-002-vibe-asset-prompt.patch
 │   ├── DOCS-001-vibe-user-guide-context-refresh.patch
 │   ├── FUT-002-vibe-image-occlusion.patch
 │   ├── FUT-003-vibe-phase4d-nudges-sweep.patch
