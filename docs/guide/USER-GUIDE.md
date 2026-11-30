@@ -45,6 +45,11 @@ read/understand (vault, PDF, loom weave)
 
 Quick start in one command: **`anki-hub`** — a single fzf palette listing all 31 actions (drafting, triage, sync, pull, stats, doctor, profiles, scraping).
 
+Every tool also answers to the loom-style umbrella CLI: **`spool <command> [args...]`**
+(e.g. `spool triage`, `spool sync-md --dry-run`, `spool dashboard`, `spool tui --print`) —
+same tools, same flags, same exit codes as the `spool-*`/`anki-*` binaries; bare `spool`
+lists all commands.
+
 ### Step by step
 
 | Step | Command | What happens |
@@ -60,10 +65,11 @@ Quick start in one command: **`anki-hub`** — a single fzf palette listing all 
 
 Weekly/monthly: `anki-doctor` (stack health), `anki-profile plan` (preset drift), `anki-deck-merge` (tier consolidation plan), `anki-bridge` (cross-domain synthesis cards), `anki-shadow` (speaking drills).
 
-## 3. Command reference (all 25)
+## 3. Command reference (all 25 + umbrella)
 
 | Command | One-liner | Writes? |
 | :--- | :--- | :--- |
+| `spool` | umbrella CLI — `spool <command> [args...]` runs any row below (loom-style); bare `spool` lists commands | via subcommands |
 | `spool-hub` | fzf palette of everything | via subcommands |
 | `spool-capture` | clipboard/stdin/OCR/vault-note → draft `.cards.md` | md (drafts) |
 | `spool-loom-batch` | loom topic dir → deduplicated `.cards.md` | md (drafts) |
@@ -200,5 +206,5 @@ spool-tui --print --screen leeches       # headless frame, for scripts/logs
 ## 6. Testing
 
 ```bash
-python3 -m unittest discover -s tests -v    # 125 tests, hermetic (mock servers + fixture DBs)
+python3 -m unittest discover -s tests -v    # 132 tests, hermetic (mock servers + fixture DBs)
 ```

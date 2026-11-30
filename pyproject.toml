@@ -11,6 +11,9 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
+# Unified umbrella CLI (loom-style): `spool <command> ...` — dispatches to
+# the same module main() as the spool-<command> aliases below.
+spool = "spool.cli:main"
 # Primary Spool CLI aliases
 spool-sync-md = "spool.sync_md:main"
 spool-capture = "spool.capture:main"

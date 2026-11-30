@@ -11,6 +11,7 @@ mkdir -p "$BIN_DIR"
 
 # module file -> list of command names (spool-* primary, anki-* compatibility)
 ENTRIES=(
+  "cli.py:spool"  # umbrella CLI `spool <command>` (no anki- alias); symlink only, never clobbers a real file
   "sync_md.py:anki-sync-md spool-sync-md"
   "capture.py:anki-capture spool-capture"
   "triage.py:anki-triage spool-triage"

@@ -36,7 +36,8 @@ flashcards; Anki is the review runtime, reached strictly through AnkiConnect
 Layered (see `docs/specs/phase4-core-architecture.md` `[D-04]`):
 
 ```text
-CLI layer      spool-hub (fzf palette) + 25 spool-*/anki-* commands (--json)
+CLI layer      `spool <command>` umbrella (src/spool/cli.py, loom-style) over spool-hub
+               (fzf palette) + 25 spool-*/anki-* commands (--json) — same module main()s
 feature layer  pure computations (retention math, merge plans, HTML<->MD)
 core layer     src/spool/core/ — the ONLY place that touches Anki or paths
                  anki_connect.py | sqlite_ro.py | anki_gateway.py
@@ -65,7 +66,7 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
 | `mcp_server.py` | `spool-mcp` | `anki-memory` MCP stdio server (query + draft to inbox) |
 | `hub.py` | `spool-hub` | fzf command palette over all tools |
 
-- **`tests/`**: hermetic unittest suite (125 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
+- **`tests/`**: hermetic unittest suite (132 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
 - **`docs/`**: context, tasks, decisions, reports, guides, specs.
 - **`scripts/`**: `apc-bundle.sh`, `task-worktree.sh`, `validate-report.py`, `install-bin.sh` (symlink entrypoints into `~/.local/bin`).
 
