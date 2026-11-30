@@ -140,6 +140,9 @@ class TiersTests(unittest.TestCase):
         # 0.88 vs 0.90 differs by 0.020000000000000018 in IEEE-754 — must pass
         self.assertTrue(tiers.within_tolerance(0.88, 0.90))
         self.assertFalse(tiers.within_tolerance(0.86, 0.90))
+        # Anki stores desiredRetention as float32: 0.88 -> 0.8799999952316284
+        self.assertTrue(tiers.within_tolerance(0.8799999952316284, 0.90))
+        self.assertFalse(tiers.within_tolerance(0.87999, 0.90))
 
 
 class TriageTombstoneTests(unittest.TestCase):

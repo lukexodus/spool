@@ -23,8 +23,10 @@ DEFAULT_TIER_TARGETS: Dict[str, float] = {
 
 #: tolerance when comparing a preset's desiredRetention against the tier target
 TIER_TOLERANCE = 0.02
-#: float epsilon for retention comparisons (0.88 vs 0.90 differs by 0.020000000000000018 in IEEE-754)
-_EPS = 1e-9
+#: float epsilon for retention comparisons. Anki stores desiredRetention as a
+#: 32-bit float, so 0.88 comes back as 0.8799999952316284 (off by ~5e-9); 1e-6
+#: absorbs both float32 storage rounding and IEEE-754 double noise.
+_EPS = 1e-6
 
 
 def tier_targets() -> Dict[str, float]:
@@ -59,7 +61,8 @@ def target_retention(deck_name: str) -> Optional[float]:
 
 def within_tolerance(actual: float, target: float) -> bool:
     """REV-004: tolerance comparison with float epsilon — 0.88 vs 0.90 is exactly
-    0.02 by intent but 0.020000000000000018 in IEEE-754."""
+    0.02 by intent; float32 storage (0.8799999952316284) and IEEE-754 double noise
+    must not push it outside the band."""
     return abs(float(actual) - float(target)) <= TIER_TOLERANCE + _EPS
 
 
