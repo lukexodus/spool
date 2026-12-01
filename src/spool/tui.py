@@ -338,6 +338,11 @@ def _init_colors(curses) -> None:
 
 def _line_style(line: str) -> int:
     """Pick a curses color pair + attribute for a rendered line (prefix-based)."""
+    # REV-009 (F1): `curses` is imported inside the shell functions, so the old
+    # module-level attribute lookups raised NameError on every styled line — and
+    # the per-line `except Exception: pass` in the draw loop swallowed it, leaving
+    # the interactive view blank.
+    import curses
     s = line.lstrip()
     if s.startswith(("✗", "!")) or "FAIL=" in s or s.startswith("✘"):
         return 4 | curses.A_BOLD

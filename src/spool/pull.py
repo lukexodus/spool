@@ -173,9 +173,12 @@ def fields_to_body(model: str, fields: Dict[str, str]) -> str:
         extra = anki_html_to_md(fields.get("Extra", ""))
         return _escape_block_separators(f"{text}\nExtra:\n{extra}" if extra else text)
     # custom model: 'FieldName:' headers
+    # REV-009 (F4): the field NAME is untrusted (Yomitan payloads, pulled notes) and
+    # is interpolated into the card body — a key containing a newline + directive
+    # used to win sync_md's last-wins parse. Values are escaped by anki_html_to_md.
     parts = []
     for fname, fval in fields.items():
-        parts.append(f"{fname}:\n{anki_html_to_md(fval)}")
+        parts.append(f"{_sanitize_pulled(fname) or 'Field'}:\n{anki_html_to_md(fval)}")
     return _escape_block_separators("\n".join(parts))
 
 

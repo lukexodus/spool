@@ -210,7 +210,10 @@ def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header
                 return out
             out = nxt
         return out
+    # REV-009 (F12): the image filename/stem and media ref land inside the block body —
+    # a file named `x<!-- status: approved -->.png` used to inject a live directive.
     deck, header, extra = _clean(deck), _clean(header), _clean(extra)
+    stem, media_ref = _clean(image.stem), _clean(media_ref)
     lines = [
         f"<!-- model: {IO_MODEL} -->",
         "<!-- status: draft -->",
@@ -219,8 +222,8 @@ def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header
         f"<!-- occlusions: {occlusions_json} -->",
         f"<!-- source: image-occlusion -->",
         "",
-        f"Image: ![{image.stem}]({media_ref})",
-        f"Header: {header or image.stem}",
+        f"Image: ![{stem}]({media_ref})",
+        f"Header: {header or stem}",
         f"Back Extra: {extra or 'Identify the occluded labels.'}",
         "Comments: ",
     ]
@@ -280,13 +283,25 @@ def push_to_anki(gateway: AnkiGateway, deck: str, fields: Dict[str, str],
         note={"deckName": deck, "modelName": IO_MODEL, "fields": fields,
               "options": {"allowDuplicate": False}, "tags": tags + ["ai-draft"]},
     )
-    cids = gateway.invoke("findCards", query=f"nid:{nid}") or []
-    if cids:
-        gateway.invoke("suspend", cards=cids)
-    mod = None
-    info = gateway.invoke("notesInfo", notes=[int(nid)])
-    if info and info[0]:
-        mod = info[0].get("mod")
+    # REV-009 (F7): addNote commits an ACTIVE card; suspend/notesInfo are separate
+    # RPCs. A failure between them used to leave an unreviewable, unsuspended note
+    # with no on-disk record. Roll the note back instead of orphaning it.
+    try:
+        cids = gateway.invoke("findCards", query=f"nid:{nid}") or []
+        if cids:
+            gateway.invoke("suspend", cards=cids)
+        mod = None
+        info = gateway.invoke("notesInfo", notes=[int(nid)])
+        if info and info[0]:
+            mod = info[0].get("mod")
+    except Exception as exc:
+        try:
+            gateway.invoke("deleteNotes", notes=[int(nid)])
+            print(f"[ROLLBACK] note {nid} deleted after: {exc}", file=sys.stderr)
+        except Exception as del_exc:
+            print(f"[ERROR] note {nid} left in Anki (delete failed: {del_exc}); "
+                  f"remove it manually — nothing was written to disk", file=sys.stderr)
+        raise
     return {"note_id": int(nid), "media": media_name, "mod": mod}
 
 

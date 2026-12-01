@@ -215,15 +215,18 @@ function wafer(s) {
 // ---------- views ----------
 function renderOverview(d) {
   const n = d.nudge || {}, s = d.stats || {}, dr = d.drafts || {}, dc = (d.doctor && d.doctor.counts) || {}, li = (d.lint && d.lint.counts) || {};
+  // REV-009 (S1): a pending section has no numbers yet — never print 0 as if measured
+  const pend = pendingSet();
+  const ph = (k, v) => (pend.has(k) ? "—" : v);
   const fc = s.forecast || [];
   return `<div class="kpis">
     <div class="kpi"><div class="v">${fmt(n.due)}</div><div class="k">due now</div></div>
     <div class="kpi"><div class="v">${fmt(s.new_now)}</div><div class="k">new</div></div>
     <div class="kpi"><div class="v">${fmt(s.total_cards)}</div><div class="k">cards</div></div>
-    <div class="kpi"><div class="v">${fmt(dr.drafts ?? 0)}</div><div class="k">drafts</div></div>
+    <div class="kpi"><div class="v">${ph("drafts", fmt(dr.drafts ?? 0))}</div><div class="k">drafts</div></div>
     <div class="kpi ${((n.leeches || []).length) ? "bad" : ""}"><div class="v">${fmt((n.leeches || []).length)}</div><div class="k">leeches</div></div>
-    <div class="kpi ${dc.fail ? "bad" : ""}"><div class="v">${dc.fail ?? 0}</div><div class="k">doctor fail</div></div>
-    <div class="kpi ${li.error ? "bad" : ""}"><div class="v">${li.error ?? 0}<span class="muted" style="font-size:16px">/${li.warn ?? 0}</span></div><div class="k">lint err/warn</div></div>
+    <div class="kpi ${dc.fail ? "bad" : ""}"><div class="v">${ph("doctor", dc.fail ?? 0)}</div><div class="k">doctor fail</div></div>
+    <div class="kpi ${li.error ? "bad" : ""}"><div class="v">${ph("lint", li.error ?? 0)}<span class="muted" style="font-size:16px">/${ph("lint", li.warn ?? 0)}</span></div><div class="k">lint err/warn</div></div>
   </div>
   <div class="card"><h2>Retention vs tier target</h2>${tierLadder(s)}</div>
   <div class="card"><h2>Deck map · ${(s.deck_retention || []).length} of ${fmt(s.deck_retention_total ?? (s.deck_retention || []).length)} decks (top by reviews)</h2>${wafer(s)}</div>
@@ -305,6 +308,8 @@ function renderSkeleton() {
 
 function render() {
   renderChrome();
+  renderRail();   // REV-009 (F9): badges are poll data too — without this they only
+                  // updated on a tab click, so the rail showed stale counts forever
   const view = $("view");
   const pend = pendingSet();
   const needs = VIEW_SECTIONS[tab] || [];
@@ -384,7 +389,9 @@ async function poll(user = false) {
     if (inflight === ac) {
       inflight = null;
       setPending(false);
-      schedule();
+      // REV-009 (S2): the visibility handler clears the timer, but a poll that was
+      // already in flight used to re-arm it inside the hidden tab.
+      if (!document.hidden) schedule();
     }
   }
 }

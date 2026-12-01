@@ -69,6 +69,7 @@ from spool.dash_data import (SECTIONS, SECTION_BY_NAME, Section, build_gateway,
 DEFAULT_PORT = 8090
 MAX_DAYS = 3650
 SOURCE_TTL = 60.0  # gateway.channel() is a probe: cache it
+ERROR_TTL = 5.0    # REV-009 (F10): a degraded section is retried quickly, never pinned
 
 WEB_DIR = _Path(__file__).resolve().parent / "web"
 
@@ -119,6 +120,7 @@ class SectionStore:
         self._values: Dict[str, Any] = {}
         self._ts: Dict[str, float] = {}
         self._days: Dict[str, int] = {}
+        self._ttl: Dict[str, float] = {}   # REV-009 (F10): effective TTL (short for degraded)
         self._locks: Dict[tuple, threading.Lock] = {}
         self._scan: Any = None
         self._scan_paths: Optional[str] = None
@@ -136,7 +138,10 @@ class SectionStore:
 
     def _fresh(self, sec: Section, days: int) -> bool:
         age = self._age(sec.name)
-        return age is not None and age < sec.ttl and self._days.get(sec.name) == days
+        # REV-009 (F10): a degraded payload carries a short TTL — a transient doctor/lint
+        # error used to be cached for the section's full TTL (up to 900s).
+        ttl = self._ttl.get(sec.name, sec.ttl)
+        return age is not None and age < ttl and self._days.get(sec.name) == days
 
     def _vault(self, paths: Any) -> Any:
         """One VaultScan per store: every section reuses its file list and parses.
@@ -178,12 +183,19 @@ class SectionStore:
         key = (sec.name, days)
         with self._key_lock(key):
             if not force and self._fresh(sec, days):
-                return
+                with self._lock:
+                    return self._values.get(sec.name)
             value = self._compute(sec, gateway, paths, days, source or "none")
+            degraded = isinstance(value, dict) and bool(value.get("error"))
             with self._lock:
                 self._values[sec.name] = value
                 self._ts[sec.name] = self._clock()
                 self._days[sec.name] = days
+                self._ttl[sec.name] = min(sec.ttl, ERROR_TTL) if degraded else sec.ttl
+            # REV-009 (F6): hand back OUR value. The store keeps one slot per section
+            # name, so re-reading `_values` after the lock could return another
+            # `days` window that refreshed concurrently.
+            return value
 
     def _refresh_async(self, sec: Section, gateway: Any, paths: Any, days: int,
                        source: Optional[str]) -> None:
@@ -206,7 +218,40 @@ class SectionStore:
                 with self._lock:
                     self._inflight.discard(key)
 
-        self._start_thread(run)
+        try:
+            self._start_thread(run)
+        except Exception as exc:  # e.g. "can't start new thread" under memory pressure
+            # REV-009 (F10): without this the key stayed in _inflight forever, so that
+            # section could never be refreshed again.
+            with self._lock:
+                self._inflight.discard(key)
+            print(f"[dashboard] background refresh skipped: {exc}", file=sys.stderr)
+
+    def _probe_async(self, gateway_factory: Callable[[], Any]) -> None:
+        """Single-flight background refresh of the cached source probe.
+
+        REV-009 (S3): `source()` spawned a thread per request while the probe was
+        expired — a cold dashboard could queue dozens of AnkiConnect probes.
+        """
+        key = ("source", 0)
+        with self._lock:
+            if key in self._inflight:
+                return
+            self._inflight.add(key)
+
+        def run() -> None:
+            try:
+                self.source(gateway_factory, wait=True)
+            finally:
+                with self._lock:
+                    self._inflight.discard(key)
+
+        try:
+            self._start_thread(run)
+        except Exception as exc:
+            with self._lock:
+                self._inflight.discard(key)
+            print(f"[dashboard] source probe skipped: {exc}", file=sys.stderr)
 
     def source(self, gateway_factory: Callable[[], Any], wait: bool = True) -> Optional[str]:
         """Cached gateway.channel() probe.
@@ -218,11 +263,11 @@ class SectionStore:
         age = self._age("source")
         if age is not None and (age < SOURCE_TTL or not wait):
             if age >= SOURCE_TTL:
-                self._start_thread(lambda: self.source(gateway_factory, wait=True))
+                self._probe_async(gateway_factory)
             return self._values["source"]
         if not wait:
             # unknown source on the fast path: answer now, probe in the background
-            self._start_thread(lambda: self.source(gateway_factory, wait=True))
+            self._probe_async(gateway_factory)
             return None
         try:
             value = gateway_factory().channel
@@ -237,7 +282,7 @@ class SectionStore:
     def payload(self, gateway_factory: Callable[[], Any], paths: Any, days: int,
                 wait: bool = True) -> Any:
         t0 = time.perf_counter()
-        out: Dict[str, Any] = {"generated_at": int(time.time())}
+        out: Dict[str, Any] = {}
         timings: Dict[str, float] = {}
         pending = []
         computed: list = []
@@ -266,12 +311,18 @@ class SectionStore:
                 self._refresh_async(sec, gw(), paths, days, source)
                 continue
             sec_t0 = time.perf_counter()
-            self._refresh(sec, gw(), paths, days, source)
+            value = self._refresh(sec, gw(), paths, days, source)
             timings[sec.name] = round((time.perf_counter() - sec_t0) * 1000, 1)
             computed.append(sec.name)
-            out[sec.name] = self._values.get(sec.name)
+            out[sec.name] = value   # REV-009 (F6): never re-read the shared slot
 
         out["pending"] = pending
+        # REV-009 (F5): stamp the moment the DATA was computed, not the moment this
+        # request arrived. A per-second timestamp made every poll a new ETag (no 304)
+        # and defeated the client's no-op render skip.
+        with self._lock:
+            stamps = [ts for ts in self._ts.values() if ts is not None]
+        out["generated_at"] = int(max(stamps)) if stamps else int(time.time())
         timings["total"] = round((time.perf_counter() - t0) * 1000, 1)
         out["_timings"] = timings    # both stripped before serialisation
         out["_computed"] = computed

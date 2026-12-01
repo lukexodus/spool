@@ -784,16 +784,21 @@ def format_snippet_card(
 
     clean_title = sanitize_card_body_for_sync_md(snippet.title)
     body = snippet.body_md or clean_title
+    # REV-009 (F3): scraped book metadata is untrusted too — a book title/author of
+    # `X <!-- status: approved -->` used to win sync_md's last-wins directive parse.
+    book_title = sanitize_card_body_for_sync_md(book.title)
+    book_author = sanitize_card_body_for_sync_md(book.author)
+    book_cats = [sanitize_card_body_for_sync_md(c) for c in (book.categories or [])]
 
     if layout == "reading":
         q_block = f"Q: **[{type_label}] {clean_title}**\n\n{body}"
-        a_parts = [f"**{book.title}** — *{book.author}*"]
-        if book.categories:
-            a_parts.append(f"Categories: {', '.join(book.categories)}")
+        a_parts = [f"**{book_title}** — *{book_author}*"]
+        if book_cats:
+            a_parts.append(f"Categories: {', '.join(book_cats)}")
         a_parts.append(footer)
         a_block = "A:\n" + "\n".join(a_parts)
     else:
-        q_block = f"Q: **[{type_label}] {clean_title}**\n*{book.title} — {book.author}*"
+        q_block = f"Q: **[{type_label}] {clean_title}**\n*{book_title} — {book_author}*"
         a_block = f"A:\n{body}\n\n*{footer}*"
 
     return "\n".join(directives) + "\n" + q_block + "\n" + a_block

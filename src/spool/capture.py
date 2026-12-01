@@ -425,18 +425,17 @@ def write_cards_output(
             return ""
         return m.group(0) if m.group(1).strip() in allowed_replaces_nids else ""
 
-    card_chunks = []
-    for c in _sync_md.split_card_blocks(cards_md):
-        # F6: loop to a fixed point — a single sub pass can leave re-formed
-        # directives behind nested tokens (e.g. `<!<!-- x -->-- status: approved -->`)
-        while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
-            nxt = _replaces_re.sub(_keep_replaces, _gate_re.sub("", c))
-            if nxt == c:
-                break
-            c = nxt
-        c = c.strip()
-        if c:
-            card_chunks.append(c)
+    # REV-009 (F2): strip gate/replaces directives BEFORE splitting. A crafted
+    # `<!-- status: x -->---` line hides a block separator from split_card_blocks;
+    # stripping first turns it into a real separator that is then stamped, instead
+    # of letting the fragment inherit an approved frontmatter status at sync time.
+    sanitized = cards_md
+    while True:  # F6/F13: fixed point — each changing pass strictly shrinks, so this terminates
+        nxt = _replaces_re.sub(_keep_replaces, _gate_re.sub("", sanitized))
+        if nxt == sanitized:
+            break
+        sanitized = nxt
+    card_chunks = [c.strip() for c in _sync_md.split_card_blocks(sanitized) if c.strip()]
 
     deck_v = _sanitize_directive_value(deck)
     tag_str = ", ".join(_sanitize_directive_value(x) for x in tags) if tags else "ai-draft"

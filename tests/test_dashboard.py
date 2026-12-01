@@ -166,8 +166,12 @@ class TuiVisualTests(unittest.TestCase):
             self.assertIn("spool-tui", lines[0], view)
         overview = tui.render_view("overview", d, 110)
         text = "\n".join(overview)
-        self.assertIn("┌", text) and self.assertIn("└", text)   # boxed panels
-        self.assertIn("█", text) and self.assertIn("░", text)   # unicode bars
+        # REV-009 (F11): these were `assertIn(...) and assertIn(...)` — the `and`
+        # short-circuited on the first call's None, so └ and ░ were never checked
+        self.assertIn("┌", text)  # boxed panels
+        self.assertIn("└", text)
+        self.assertIn("█", text)  # unicode bars
+        self.assertIn("░", text)
         self.assertIn("▁", text)                               # sparkline alphabet
         self.assertIn("[1 overview]", text)                    # active tab highlighted
         for v in tui.VIEWS:
@@ -637,18 +641,32 @@ class SectionStoreTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_single_flight_never_computes_twice(self) -> None:
+        """REV-009 (F11): drive REAL threads — the old test injected a no-op thread
+        starter, so no worker ever ran and the assertion only proved that a no-op
+        starter is a no-op."""
+        import time as _time
         from spool.dash_data import Section
         calls = []
+        gate = threading.Event()
+
+        def compute(*_a, **_k):
+            calls.append(1)
+            gate.wait(2)
+            return {"n": len(calls)}
+
         store = dashboard.SectionStore(
-            sections=(Section("stats", 5.0, False, lambda *a: calls.append(1)),),
-            start_thread=lambda f: None)
+            sections=(Section("stats", 5.0, False, compute),))
         store._values["source"] = "none"
         store._ts["source"] = store._clock()
-        store._refresh_async(store.sections["stats"], None, None, 30, "none")
-        store._refresh_async(store.sections["stats"], None, None, 30, "none")
-        # both queued, but the lock admits one worker per (section, days)
-        store._refresh(store.sections["stats"], None, None, 30, "none")
+        for _ in range(5):   # five concurrent requests must spawn ONE worker
+            store._refresh_async(store.sections["stats"], None, None, 30, "none")
+        _time.sleep(0.05)
+        gate.set()
+        deadline = _time.time() + 5
+        while ("stats", 30) in store._inflight and _time.time() < deadline:
+            _time.sleep(0.01)
         self.assertEqual(len(calls), 1)
+        self.assertEqual(store._values["stats"], {"n": 1})
 
     def test_all_brand_svgs_are_valid_xml(self) -> None:
         import xml.etree.ElementTree as ET

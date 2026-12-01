@@ -4,6 +4,12 @@
 
 set -euo pipefail
 
+# REV-009 (F12): every path in the profiles below is repo-relative, so running this
+# from anywhere but the repo root reported "MISSING FILE". Resolve from the script
+# itself and work from the checkout it lives in.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
 # --- Profiles ---
 # Customize or comment out lines inside these arrays to tune your upload set.
 

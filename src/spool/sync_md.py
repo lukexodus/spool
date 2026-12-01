@@ -1172,7 +1172,10 @@ def sync_file(
                                     file=sys.stderr,
                                 )
                                 stats["errors"] += 1
-                                updated_blocks.append(raw_block)
+                                # REV-009 (F8): raw_block may have been rewritten to
+                                # `status: approved` by --auto-approve; a failed block must
+                                # keep its original draft status (never a phantom approval).
+                                updated_blocks.append(orig_block)
 
         except AnkiConnectError as exc:
             # F4: flush what we have (created anki-ids survive), then
