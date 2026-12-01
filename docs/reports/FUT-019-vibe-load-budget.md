@@ -96,10 +96,18 @@ Warm-up (all sections) took 23.5–49.8 s in these runs and happens **off the cr
 - `python3 -m unittest discover -s tests` on `task/FUT-019`: **Ran 199 tests — OK**
   (186 on master `17a66e9` + the 7 budget-gate tests and the `SectionStore` suite that
   replaced the single `PayloadCache` test).
-- Gate proven to bite: pre-fix CLS 0.0246 (> 0.01) and the 105 ms long task (> 100) both
-  fail `perf_budget.rows()`; the "cold fast request does not wait" test fails if the fast
-  path is made to block (verified by flipping `wait=not fast` to `wait=True` locally).
-- Screenshots: `artifacts/fut-019/first-paint-collecting.png`, `warm-overview.png`.
+- **Gate proven to bite** (mutation run on a scratch copy of the worktree): flipping
+  `wait=not fast` to `wait=True` — i.e. making `?fast=1` block on the slow section, the
+  exact regression this task removes — fails two budget tests:
+  `407.3 not less than 300.0 : fast path blocked for 407ms` and
+  `413.9 not less than 50.0 : a stale section must be served, not recomputed inline`.
+  Reverting the line restores green. The pre-fix CLS (0.0246 > 0.01) and long task
+  (105 > 100) likewise fail `perf_budget.rows()`.
+- Screenshot: `artifacts/fut-019/cold-first-paint.png` (fresh server, first page load —
+  every section already resident because the parallel warm finishes in ~1 s on `sqlite-ro`).
+  The *pending* state (skeleton + `◐ collecting …` chip) is asserted by
+  `tests/test_perf_budget.py` and reported by the harness (`cold_first.pending`), not by a
+  screenshot: with a warm local cache it is visible for well under a second.
 
 ## Git diff (verbatim `git diff` of the tracked changes)
 
