@@ -8,7 +8,16 @@ const TABS = [
   ["doctor", "Doctor", "i-doctor", "Stack health — AnkiConnect, DB, FSRS, addons, tiers, MCP…"],
   ["lint", "Lint", "i-lint", "Card quality linter — LEARNING-CONSTITUTION rules L1–L8"],
 ];
-let data = null, lastOkMs = null, pending = false, deckTier = "all", doctorIssues = false;
+let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", doctorIssues = false;
+// FUT-019: the server answers ?fast=1 from cache and names the sections it is still
+// collecting (`pending`). A view whose own sections are all pending shows its skeleton
+// instead of inventing zeros; anything available renders immediately.
+const VIEW_SECTIONS = {
+  overview: ["nudge", "stats", "doctor"],
+  decks: ["stats"], forecast: ["stats"], leeches: ["nudge"],
+  drafts: ["drafts"], doctor: ["doctor"], lint: ["lint"],
+};
+const pendingSet = () => new Set((data && data.pending) || []);
 // deep-linkable views: /#decks, /#doctor …
 let tab = TABS.some((t) => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : "overview";
 const $ = (id) => document.getElementById(id);
@@ -103,6 +112,14 @@ function renderChrome() {
   const bad = ["nudge", "stats", "drafts", "doctor", "lint"].filter((k) => d[k] && d[k].error);
   $("degraded").innerHTML = bad.length
     ? `<div class="degraded">${bad.map((k) => `<span class="chip">⚠ ${esc(k)} degraded</span>`).join("")}</div>` : "";
+  // the collecting chips live in the page-head row: appearing/disappearing there never
+  // moves the cards (measured: a chip above the content cost 0.02 CLS).
+  const collecting = (d.pending || []).filter(Boolean);
+  // one chip, not one per section: the head slot has a reserved width, so the row never
+  // reflows when sections finish (measured: per-section chips cost 0.008 CLS).
+  $("collecting").innerHTML = collecting.length
+    ? `<span class="chip" title="still being computed server-side">◐ collecting ${esc(collecting.slice(0, 2).join(", "))}` +
+      (collecting.length > 2 ? ` +${collecting.length - 2}` : "") + `</span>` : "";
 }
 function tickFresh() {
   if (pending) return;                       // "updating…" owns the chip mid-refresh
@@ -289,12 +306,15 @@ function renderSkeleton() {
 function render() {
   renderChrome();
   const view = $("view");
-  if (!data) {
+  const pend = pendingSet();
+  const needs = VIEW_SECTIONS[tab] || [];
+  const noContent = !data || (needs.length && needs.every((s) => pend.has(s) || data[s] == null));
+  if (noContent) {
     view.setAttribute("aria-busy", "true");
     view.innerHTML = renderSkeleton();
     return;
   }
-  view.setAttribute("aria-busy", "false");
+  view.setAttribute("aria-busy", pend.size ? "true" : "false");
   const d = data;
   let html = errChip(d.nudge, "nudge") + errChip(d.stats, "stats") + errChip(d.drafts, "drafts") + errChip(d.doctor, "doctor") + errChip(d.lint, "lint");
   if (tab === "overview") html += renderOverview(d);
@@ -321,9 +341,12 @@ function showErr(msg) {
   el.textContent = msg || "";
   el.style.display = msg ? "block" : "none";
 }
-function schedule(ms) {
+function schedule() {
   if (timer) clearTimeout(timer);
-  timer = setTimeout(poll, fails ? 5000 : (ms || 10000));
+  // while the server is still collecting sections, poll fast so they appear promptly;
+  // steady state stays at the 10s cadence.
+  const waiting = (data && data.pending || []).length > 0;
+  timer = setTimeout(poll, fails ? 5000 : waiting ? 2000 : 10000);
 }
 async function poll(user = false) {
   if (inflight) inflight.abort();            // newer poll wins: days change, r, refresh
@@ -333,14 +356,21 @@ async function poll(user = false) {
   const cut = setTimeout(() => ac.abort(), 8000);   // a wedged server must not stall the loop
   try {
     const p = new URLSearchParams(location.search);
-    const r = await fetch("/api/data" + (p.get("days") ? `?days=${encodeURIComponent(p.get("days"))}` : ""),
-      { signal: ac.signal, cache: "no-store" });
+    p.set("fast", "1");            // never block on a cold collection (FUT-019)
+    const r = await fetch("/api/data?" + p.toString(), { signal: ac.signal });
     if (!r.ok) throw new Error("HTTP " + r.status);
-    data = await r.json();
+    const fresh = await r.json();
     lastOkMs = Date.now();
     fails = 0;
     showErr(null);
-    render();
+    // same payload (revalidation hit, or nothing changed between polls): re-rendering
+    // would rebuild ~1000 nodes and repaint for nothing — and costs a long task.
+    const digest = JSON.stringify(fresh);
+    if (digest !== lastPayload) {
+      lastPayload = digest;
+      data = fresh;
+      render();
+    }
   } catch (e) {
     if (inflight !== ac) return;             // superseded: the newer poll owns the state
     fails++;

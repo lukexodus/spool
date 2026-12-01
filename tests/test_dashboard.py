@@ -234,9 +234,15 @@ class DashboardServerTests(unittest.TestCase):
             self.assertEqual(json.loads(r.read().decode())["ok"], True)
         # /api/data now served from the fixture (hermetic); assert structure + fixture values
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/data", timeout=10) as r:
-            self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+            # FUT-019: the payload revalidates instead of being uncacheable; the complete
+            # path (no fast=1) still returns every section.
+            self.assertEqual(r.headers.get("Cache-Control"), "no-cache")
             self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertTrue(r.headers.get("ETag"), "ETag missing")
+            self.assertIn("total;dur=", r.headers.get("Server-Timing") or "")
+            self.assertEqual(r.headers.get("X-Cache"), "miss")   # first request computes
             d = json.loads(r.read().decode())
+            self.assertEqual(d["pending"], [])                   # complete payload
         for key in ("source", "nudge", "stats", "doctor", "lint", "drafts", "tiers"):
             self.assertIn(key, d)
         self.assertEqual(d["source"], "sqlite-ro")
@@ -552,24 +558,97 @@ class ServerErrorHandlingTests(unittest.TestCase):
             srv.server_close()
 
 
-class HardeningTests(unittest.TestCase):
-    """REV-002: PayloadCache behavior + whole-brand XML validity."""
+class SectionStoreTests(unittest.TestCase):
+    """FUT-019: SectionStore TTL / stale-while-revalidate / single-flight / fast path."""
 
-    def test_payload_cache_ttl_and_keying(self) -> None:
-        c = dashboard.PayloadCache(ttl=0.2)
+    class Clock:
+        def __init__(self) -> None:
+            self.t = 1000.0
+
+        def __call__(self) -> float:
+            return self.t
+
+    def _store(self, calls, *, ttl=5.0, cheap=False, sync_threads=True):
+        """Store with one fake section; `sync_threads` runs background refreshes inline
+        so the test needs no sleeps (deterministic)."""
+        from spool.dash_data import Section
+        clock = self.Clock()
+
+        def fn(gateway, paths, days, source):
+            calls.append(days)
+            return {"n": len(calls), "days": days}
+
+        def run(fn_):
+            fn_()          # execute the "background" refresh synchronously
+
+        store = dashboard.SectionStore(
+            sections=(Section("stats", ttl, cheap, fn),),
+            clock=clock, start_thread=run if sync_threads else (lambda f: None))
+        store._values["source"] = "ankiconnect"
+        store._ts["source"] = clock()
+        return store, clock
+
+    def test_fresh_within_ttl_is_not_recomputed(self) -> None:
         calls = []
-        def factory():
-            calls.append(1)
-            return {"n": len(calls)}
-        a = c.get(("data", 30), factory)
-        b = c.get(("data", 30), factory)          # same key, within TTL -> cached
-        self.assertIs(a, b)
+        store, clock = self._store(calls)
+        p1 = store.payload(lambda: None, None, 30, wait=True)
+        clock.t += 4
+        p2 = store.payload(lambda: None, None, 30, wait=True)
         self.assertEqual(len(calls), 1)
-        c.get(("data", 60), factory)               # different key -> recompute
-        self.assertEqual(len(calls), 2)
-        time.sleep(0.25)
-        c.get(("data", 30), factory)               # expired -> recompute
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(p1["stats"], p2["stats"])
+
+    def test_expired_serves_stale_and_refreshes(self) -> None:
+        calls = []
+        store, clock = self._store(calls)
+        first = store.payload(lambda: None, None, 30, wait=True)["stats"]
+        clock.t += 6                                    # past TTL
+        stale = store.payload(lambda: None, None, 30, wait=False)["stats"]
+        self.assertEqual(stale, first, "fast path must serve the stale value, not block")
+        self.assertEqual(len(calls), 2, "stale read schedules a refresh")
+        self.assertNotEqual(store.payload(lambda: None, None, 30, wait=False)["stats"], first)
+
+    def test_days_change_is_not_served_from_the_wrong_window(self) -> None:
+        calls = []
+        store, clock = self._store(calls)
+        a = store.payload(lambda: None, None, 30, wait=True)["stats"]
+        b = store.payload(lambda: None, None, 7, wait=True)["stats"]
+        self.assertEqual(len(calls), 2, "a different ?days= must recompute")
+        self.assertNotEqual(a["days"], b["days"])
+
+    def test_cold_fast_path_marks_expensive_section_pending(self) -> None:
+        calls = []
+        store, _ = self._store(calls, cheap=False, sync_threads=False)
+        p = store.payload(lambda: None, None, 30, wait=False)
+        self.assertEqual(p["pending"], ["stats"])
+        self.assertNotIn("stats", {k for k, v in p.items() if k != "pending"})
+
+    def test_cold_fast_path_computes_cheap_section_inline(self) -> None:
+        calls = []
+        store, _ = self._store(calls, cheap=True, sync_threads=False)
+        p = store.payload(lambda: None, None, 30, wait=False)
+        self.assertEqual(p["pending"], [])
+        self.assertEqual(p["stats"]["n"], 1)
+
+    def test_complete_path_computes_everything_even_when_expensive(self) -> None:
+        calls = []
+        store, _ = self._store(calls, cheap=False, sync_threads=False)
+        p = store.payload(lambda: None, None, 30, wait=True)
+        self.assertEqual(p["pending"], [])
+        self.assertEqual(len(calls), 1)
+
+    def test_single_flight_never_computes_twice(self) -> None:
+        from spool.dash_data import Section
+        calls = []
+        store = dashboard.SectionStore(
+            sections=(Section("stats", 5.0, False, lambda *a: calls.append(1)),),
+            start_thread=lambda f: None)
+        store._values["source"] = "none"
+        store._ts["source"] = store._clock()
+        store._refresh_async(store.sections["stats"], None, None, 30, "none")
+        store._refresh_async(store.sections["stats"], None, None, 30, "none")
+        # both queued, but the lock admits one worker per (section, days)
+        store._refresh(store.sections["stats"], None, None, 30, "none")
+        self.assertEqual(len(calls), 1)
 
     def test_all_brand_svgs_are_valid_xml(self) -> None:
         import xml.etree.ElementTree as ET

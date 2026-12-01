@@ -68,7 +68,7 @@ main{grid-area:main;padding:22px 26px 40px;max-width:1280px;width:100%;min-width
 .ph-icon .gi{width:22px;height:22px}
 .pagehead h1{font:600 26px/1.15 var(--display);letter-spacing:.2px}
 .pagehead .sub{color:var(--dim);font-size:13px;margin:3px 0 0}
-.ph-r{display:flex;gap:8px;align-items:center}
+.ph-r{display:flex;gap:8px;align-items:center;justify-content:flex-end;min-width:260px}
 /* ---------- cards + KPI ---------- */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 18px;margin:0 0 16px;min-width:0}
 .card>h2{font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);margin:0 0 12px}
@@ -168,3 +168,11 @@ html[data-theme="dark"]{--bg:#14110f;--panel:#1e1a17;--panel2:#241f1b;--fg:#e8e2
 html[data-theme="light"]{--bg:#f3eee4;--panel:#fbf8f1;--panel2:#f1ebdf;--fg:#14110f;--dim:#6b6258;
   --accent:#b45309;--bad:#dc2626;--ok:#15803d;--warn:#b45309;--line:#cfc6b6;
   --accent-soft:rgba(180,83,9,.10)}
+/* ---------- collecting chips (FUT-019: sections still being computed server-side) ---------- */
+/* always in flow, fixed width: an empty slot costs nothing visually and keeps the head
+   row byte-identical when the chip appears/disappears (last 0.0005 CLS). */
+.collecting{display:inline-flex;gap:8px;align-items:center;justify-content:flex-end;min-width:170px}
+.collecting .chip{color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
+/* the skeleton and the real KPI/card rhythm must match, or the swap moves the page */
+.kpi{min-height:76px}
+.sk-row{min-height:34px}

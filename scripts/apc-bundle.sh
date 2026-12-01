@@ -66,6 +66,8 @@ PROFILE_DEV=(
   src/spool/mcp_server.py
   src/spool/dash_data.py
   src/spool/dashboard.py
+  src/spool/perf_budget.py
+  scripts/perf-dashboard.py
   src/spool/tui.py
   src/spool/web/index.html
   src/spool/web/app.js
