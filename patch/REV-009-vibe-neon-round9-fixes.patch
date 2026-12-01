@@ -1,0 +1,754 @@
+diff --git c/scripts/apc-bundle.sh w/scripts/apc-bundle.sh
+index 740d024..32750a9 100755
+--- c/scripts/apc-bundle.sh
++++ w/scripts/apc-bundle.sh
+@@ -4,6 +4,12 @@
+ 
+ set -euo pipefail
+ 
++# REV-009 (F12): every path in the profiles below is repo-relative, so running this
++# from anywhere but the repo root reported "MISSING FILE". Resolve from the script
++# itself and work from the checkout it lives in.
++REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
++cd "$REPO_ROOT"
++
+ # --- Profiles ---
+ # Customize or comment out lines inside these arrays to tune your upload set.
+ 
+diff --git c/src/spool/capture.py w/src/spool/capture.py
+index 3d1b205..da1537c 100755
+--- c/src/spool/capture.py
++++ w/src/spool/capture.py
+@@ -425,18 +425,17 @@ def write_cards_output(
+             return ""
+         return m.group(0) if m.group(1).strip() in allowed_replaces_nids else ""
+ 
+-    card_chunks = []
+-    for c in _sync_md.split_card_blocks(cards_md):
+-        # F6: loop to a fixed point — a single sub pass can leave re-formed
+-        # directives behind nested tokens (e.g. `<!<!-- x -->-- status: approved -->`)
+-        while True:  # F13: fixed point — each changing pass strictly shrinks, so this terminates
+-            nxt = _replaces_re.sub(_keep_replaces, _gate_re.sub("", c))
+-            if nxt == c:
+-                break
+-            c = nxt
+-        c = c.strip()
+-        if c:
+-            card_chunks.append(c)
++    # REV-009 (F2): strip gate/replaces directives BEFORE splitting. A crafted
++    # `<!-- status: x -->---` line hides a block separator from split_card_blocks;
++    # stripping first turns it into a real separator that is then stamped, instead
++    # of letting the fragment inherit an approved frontmatter status at sync time.
++    sanitized = cards_md
++    while True:  # F6/F13: fixed point — each changing pass strictly shrinks, so this terminates
++        nxt = _replaces_re.sub(_keep_replaces, _gate_re.sub("", sanitized))
++        if nxt == sanitized:
++            break
++        sanitized = nxt
++    card_chunks = [c.strip() for c in _sync_md.split_card_blocks(sanitized) if c.strip()]
+ 
+     deck_v = _sanitize_directive_value(deck)
+     tag_str = ", ".join(_sanitize_directive_value(x) for x in tags) if tags else "ai-draft"
+diff --git c/src/spool/dashboard.py w/src/spool/dashboard.py
+index 7deac98..f001d0f 100755
+--- c/src/spool/dashboard.py
++++ w/src/spool/dashboard.py
+@@ -69,6 +69,7 @@ from spool.dash_data import (SECTIONS, SECTION_BY_NAME, Section, build_gateway,
+ DEFAULT_PORT = 8090
+ MAX_DAYS = 3650
+ SOURCE_TTL = 60.0  # gateway.channel() is a probe: cache it
++ERROR_TTL = 5.0    # REV-009 (F10): a degraded section is retried quickly, never pinned
+ 
+ WEB_DIR = _Path(__file__).resolve().parent / "web"
+ 
+@@ -119,6 +120,7 @@ class SectionStore:
+         self._values: Dict[str, Any] = {}
+         self._ts: Dict[str, float] = {}
+         self._days: Dict[str, int] = {}
++        self._ttl: Dict[str, float] = {}   # REV-009 (F10): effective TTL (short for degraded)
+         self._locks: Dict[tuple, threading.Lock] = {}
+         self._scan: Any = None
+         self._scan_paths: Optional[str] = None
+@@ -136,7 +138,10 @@ class SectionStore:
+ 
+     def _fresh(self, sec: Section, days: int) -> bool:
+         age = self._age(sec.name)
+-        return age is not None and age < sec.ttl and self._days.get(sec.name) == days
++        # REV-009 (F10): a degraded payload carries a short TTL — a transient doctor/lint
++        # error used to be cached for the section's full TTL (up to 900s).
++        ttl = self._ttl.get(sec.name, sec.ttl)
++        return age is not None and age < ttl and self._days.get(sec.name) == days
+ 
+     def _vault(self, paths: Any) -> Any:
+         """One VaultScan per store: every section reuses its file list and parses.
+@@ -178,12 +183,19 @@ class SectionStore:
+         key = (sec.name, days)
+         with self._key_lock(key):
+             if not force and self._fresh(sec, days):
+-                return
++                with self._lock:
++                    return self._values.get(sec.name)
+             value = self._compute(sec, gateway, paths, days, source or "none")
++            degraded = isinstance(value, dict) and bool(value.get("error"))
+             with self._lock:
+                 self._values[sec.name] = value
+                 self._ts[sec.name] = self._clock()
+                 self._days[sec.name] = days
++                self._ttl[sec.name] = min(sec.ttl, ERROR_TTL) if degraded else sec.ttl
++            # REV-009 (F6): hand back OUR value. The store keeps one slot per section
++            # name, so re-reading `_values` after the lock could return another
++            # `days` window that refreshed concurrently.
++            return value
+ 
+     def _refresh_async(self, sec: Section, gateway: Any, paths: Any, days: int,
+                        source: Optional[str]) -> None:
+@@ -206,7 +218,40 @@ class SectionStore:
+                 with self._lock:
+                     self._inflight.discard(key)
+ 
+-        self._start_thread(run)
++        try:
++            self._start_thread(run)
++        except Exception as exc:  # e.g. "can't start new thread" under memory pressure
++            # REV-009 (F10): without this the key stayed in _inflight forever, so that
++            # section could never be refreshed again.
++            with self._lock:
++                self._inflight.discard(key)
++            print(f"[dashboard] background refresh skipped: {exc}", file=sys.stderr)
++
++    def _probe_async(self, gateway_factory: Callable[[], Any]) -> None:
++        """Single-flight background refresh of the cached source probe.
++
++        REV-009 (S3): `source()` spawned a thread per request while the probe was
++        expired — a cold dashboard could queue dozens of AnkiConnect probes.
++        """
++        key = ("source", 0)
++        with self._lock:
++            if key in self._inflight:
++                return
++            self._inflight.add(key)
++
++        def run() -> None:
++            try:
++                self.source(gateway_factory, wait=True)
++            finally:
++                with self._lock:
++                    self._inflight.discard(key)
++
++        try:
++            self._start_thread(run)
++        except Exception as exc:
++            with self._lock:
++                self._inflight.discard(key)
++            print(f"[dashboard] source probe skipped: {exc}", file=sys.stderr)
+ 
+     def source(self, gateway_factory: Callable[[], Any], wait: bool = True) -> Optional[str]:
+         """Cached gateway.channel() probe.
+@@ -218,11 +263,11 @@ class SectionStore:
+         age = self._age("source")
+         if age is not None and (age < SOURCE_TTL or not wait):
+             if age >= SOURCE_TTL:
+-                self._start_thread(lambda: self.source(gateway_factory, wait=True))
++                self._probe_async(gateway_factory)
+             return self._values["source"]
+         if not wait:
+             # unknown source on the fast path: answer now, probe in the background
+-            self._start_thread(lambda: self.source(gateway_factory, wait=True))
++            self._probe_async(gateway_factory)
+             return None
+         try:
+             value = gateway_factory().channel
+@@ -237,7 +282,7 @@ class SectionStore:
+     def payload(self, gateway_factory: Callable[[], Any], paths: Any, days: int,
+                 wait: bool = True) -> Any:
+         t0 = time.perf_counter()
+-        out: Dict[str, Any] = {"generated_at": int(time.time())}
++        out: Dict[str, Any] = {}
+         timings: Dict[str, float] = {}
+         pending = []
+         computed: list = []
+@@ -266,12 +311,18 @@ class SectionStore:
+                 self._refresh_async(sec, gw(), paths, days, source)
+                 continue
+             sec_t0 = time.perf_counter()
+-            self._refresh(sec, gw(), paths, days, source)
++            value = self._refresh(sec, gw(), paths, days, source)
+             timings[sec.name] = round((time.perf_counter() - sec_t0) * 1000, 1)
+             computed.append(sec.name)
+-            out[sec.name] = self._values.get(sec.name)
++            out[sec.name] = value   # REV-009 (F6): never re-read the shared slot
+ 
+         out["pending"] = pending
++        # REV-009 (F5): stamp the moment the DATA was computed, not the moment this
++        # request arrived. A per-second timestamp made every poll a new ETag (no 304)
++        # and defeated the client's no-op render skip.
++        with self._lock:
++            stamps = [ts for ts in self._ts.values() if ts is not None]
++        out["generated_at"] = int(max(stamps)) if stamps else int(time.time())
+         timings["total"] = round((time.perf_counter() - t0) * 1000, 1)
+         out["_timings"] = timings    # both stripped before serialisation
+         out["_computed"] = computed
+diff --git c/src/spool/image_occlusion.py w/src/spool/image_occlusion.py
+index f7792a6..3555fec 100755
+--- c/src/spool/image_occlusion.py
++++ w/src/spool/image_occlusion.py
+@@ -210,7 +210,10 @@ def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header
+                 return out
+             out = nxt
+         return out
++    # REV-009 (F12): the image filename/stem and media ref land inside the block body —
++    # a file named `x<!-- status: approved -->.png` used to inject a live directive.
+     deck, header, extra = _clean(deck), _clean(header), _clean(extra)
++    stem, media_ref = _clean(image.stem), _clean(media_ref)
+     lines = [
+         f"<!-- model: {IO_MODEL} -->",
+         "<!-- status: draft -->",
+@@ -219,8 +222,8 @@ def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header
+         f"<!-- occlusions: {occlusions_json} -->",
+         f"<!-- source: image-occlusion -->",
+         "",
+-        f"Image: ![{image.stem}]({media_ref})",
+-        f"Header: {header or image.stem}",
++        f"Image: ![{stem}]({media_ref})",
++        f"Header: {header or stem}",
+         f"Back Extra: {extra or 'Identify the occluded labels.'}",
+         "Comments: ",
+     ]
+@@ -280,13 +283,25 @@ def push_to_anki(gateway: AnkiGateway, deck: str, fields: Dict[str, str],
+         note={"deckName": deck, "modelName": IO_MODEL, "fields": fields,
+               "options": {"allowDuplicate": False}, "tags": tags + ["ai-draft"]},
+     )
+-    cids = gateway.invoke("findCards", query=f"nid:{nid}") or []
+-    if cids:
+-        gateway.invoke("suspend", cards=cids)
+-    mod = None
+-    info = gateway.invoke("notesInfo", notes=[int(nid)])
+-    if info and info[0]:
+-        mod = info[0].get("mod")
++    # REV-009 (F7): addNote commits an ACTIVE card; suspend/notesInfo are separate
++    # RPCs. A failure between them used to leave an unreviewable, unsuspended note
++    # with no on-disk record. Roll the note back instead of orphaning it.
++    try:
++        cids = gateway.invoke("findCards", query=f"nid:{nid}") or []
++        if cids:
++            gateway.invoke("suspend", cards=cids)
++        mod = None
++        info = gateway.invoke("notesInfo", notes=[int(nid)])
++        if info and info[0]:
++            mod = info[0].get("mod")
++    except Exception as exc:
++        try:
++            gateway.invoke("deleteNotes", notes=[int(nid)])
++            print(f"[ROLLBACK] note {nid} deleted after: {exc}", file=sys.stderr)
++        except Exception as del_exc:
++            print(f"[ERROR] note {nid} left in Anki (delete failed: {del_exc}); "
++                  f"remove it manually — nothing was written to disk", file=sys.stderr)
++        raise
+     return {"note_id": int(nid), "media": media_name, "mod": mod}
+ 
+ 
+diff --git c/src/spool/pull.py w/src/spool/pull.py
+index ceb2487..cc7dfc9 100755
+--- c/src/spool/pull.py
++++ w/src/spool/pull.py
+@@ -173,9 +173,12 @@ def fields_to_body(model: str, fields: Dict[str, str]) -> str:
+         extra = anki_html_to_md(fields.get("Extra", ""))
+         return _escape_block_separators(f"{text}\nExtra:\n{extra}" if extra else text)
+     # custom model: 'FieldName:' headers
++    # REV-009 (F4): the field NAME is untrusted (Yomitan payloads, pulled notes) and
++    # is interpolated into the card body — a key containing a newline + directive
++    # used to win sync_md's last-wins parse. Values are escaped by anki_html_to_md.
+     parts = []
+     for fname, fval in fields.items():
+-        parts.append(f"{fname}:\n{anki_html_to_md(fval)}")
++        parts.append(f"{_sanitize_pulled(fname) or 'Field'}:\n{anki_html_to_md(fval)}")
+     return _escape_block_separators("\n".join(parts))
+ 
+ 
+diff --git c/src/spool/summrize_parser.py w/src/spool/summrize_parser.py
+index b945de6..5d39701 100755
+--- c/src/spool/summrize_parser.py
++++ w/src/spool/summrize_parser.py
+@@ -784,16 +784,21 @@ def format_snippet_card(
+ 
+     clean_title = sanitize_card_body_for_sync_md(snippet.title)
+     body = snippet.body_md or clean_title
++    # REV-009 (F3): scraped book metadata is untrusted too — a book title/author of
++    # `X <!-- status: approved -->` used to win sync_md's last-wins directive parse.
++    book_title = sanitize_card_body_for_sync_md(book.title)
++    book_author = sanitize_card_body_for_sync_md(book.author)
++    book_cats = [sanitize_card_body_for_sync_md(c) for c in (book.categories or [])]
+ 
+     if layout == "reading":
+         q_block = f"Q: **[{type_label}] {clean_title}**\n\n{body}"
+-        a_parts = [f"**{book.title}** — *{book.author}*"]
+-        if book.categories:
+-            a_parts.append(f"Categories: {', '.join(book.categories)}")
++        a_parts = [f"**{book_title}** — *{book_author}*"]
++        if book_cats:
++            a_parts.append(f"Categories: {', '.join(book_cats)}")
+         a_parts.append(footer)
+         a_block = "A:\n" + "\n".join(a_parts)
+     else:
+-        q_block = f"Q: **[{type_label}] {clean_title}**\n*{book.title} — {book.author}*"
++        q_block = f"Q: **[{type_label}] {clean_title}**\n*{book_title} — {book_author}*"
+         a_block = f"A:\n{body}\n\n*{footer}*"
+ 
+     return "\n".join(directives) + "\n" + q_block + "\n" + a_block
+diff --git c/src/spool/sync_md.py w/src/spool/sync_md.py
+index 4f83be9..726dffe 100755
+--- c/src/spool/sync_md.py
++++ w/src/spool/sync_md.py
+@@ -1172,7 +1172,10 @@ def sync_file(
+                                     file=sys.stderr,
+                                 )
+                                 stats["errors"] += 1
+-                                updated_blocks.append(raw_block)
++                                # REV-009 (F8): raw_block may have been rewritten to
++                                # `status: approved` by --auto-approve; a failed block must
++                                # keep its original draft status (never a phantom approval).
++                                updated_blocks.append(orig_block)
+ 
+         except AnkiConnectError as exc:
+             # F4: flush what we have (created anki-ids survive), then
+diff --git c/src/spool/tui.py w/src/spool/tui.py
+index 6d7307c..e8730e6 100755
+--- c/src/spool/tui.py
++++ w/src/spool/tui.py
+@@ -338,6 +338,11 @@ def _init_colors(curses) -> None:
+ 
+ def _line_style(line: str) -> int:
+     """Pick a curses color pair + attribute for a rendered line (prefix-based)."""
++    # REV-009 (F1): `curses` is imported inside the shell functions, so the old
++    # module-level attribute lookups raised NameError on every styled line — and
++    # the per-line `except Exception: pass` in the draw loop swallowed it, leaving
++    # the interactive view blank.
++    import curses
+     s = line.lstrip()
+     if s.startswith(("✗", "!")) or "FAIL=" in s or s.startswith("✘"):
+         return 4 | curses.A_BOLD
+diff --git c/src/spool/web/app.js w/src/spool/web/app.js
+index 18da995..5092fea 100644
+--- c/src/spool/web/app.js
++++ w/src/spool/web/app.js
+@@ -215,15 +215,18 @@ function wafer(s) {
+ // ---------- views ----------
+ function renderOverview(d) {
+   const n = d.nudge || {}, s = d.stats || {}, dr = d.drafts || {}, dc = (d.doctor && d.doctor.counts) || {}, li = (d.lint && d.lint.counts) || {};
++  // REV-009 (S1): a pending section has no numbers yet — never print 0 as if measured
++  const pend = pendingSet();
++  const ph = (k, v) => (pend.has(k) ? "—" : v);
+   const fc = s.forecast || [];
+   return `<div class="kpis">
+     <div class="kpi"><div class="v">${fmt(n.due)}</div><div class="k">due now</div></div>
+     <div class="kpi"><div class="v">${fmt(s.new_now)}</div><div class="k">new</div></div>
+     <div class="kpi"><div class="v">${fmt(s.total_cards)}</div><div class="k">cards</div></div>
+-    <div class="kpi"><div class="v">${fmt(dr.drafts ?? 0)}</div><div class="k">drafts</div></div>
++    <div class="kpi"><div class="v">${ph("drafts", fmt(dr.drafts ?? 0))}</div><div class="k">drafts</div></div>
+     <div class="kpi ${((n.leeches || []).length) ? "bad" : ""}"><div class="v">${fmt((n.leeches || []).length)}</div><div class="k">leeches</div></div>
+-    <div class="kpi ${dc.fail ? "bad" : ""}"><div class="v">${dc.fail ?? 0}</div><div class="k">doctor fail</div></div>
+-    <div class="kpi ${li.error ? "bad" : ""}"><div class="v">${li.error ?? 0}<span class="muted" style="font-size:16px">/${li.warn ?? 0}</span></div><div class="k">lint err/warn</div></div>
++    <div class="kpi ${dc.fail ? "bad" : ""}"><div class="v">${ph("doctor", dc.fail ?? 0)}</div><div class="k">doctor fail</div></div>
++    <div class="kpi ${li.error ? "bad" : ""}"><div class="v">${ph("lint", li.error ?? 0)}<span class="muted" style="font-size:16px">/${ph("lint", li.warn ?? 0)}</span></div><div class="k">lint err/warn</div></div>
+   </div>
+   <div class="card"><h2>Retention vs tier target</h2>${tierLadder(s)}</div>
+   <div class="card"><h2>Deck map · ${(s.deck_retention || []).length} of ${fmt(s.deck_retention_total ?? (s.deck_retention || []).length)} decks (top by reviews)</h2>${wafer(s)}</div>
+@@ -305,6 +308,8 @@ function renderSkeleton() {
+ 
+ function render() {
+   renderChrome();
++  renderRail();   // REV-009 (F9): badges are poll data too — without this they only
++                  // updated on a tab click, so the rail showed stale counts forever
+   const view = $("view");
+   const pend = pendingSet();
+   const needs = VIEW_SECTIONS[tab] || [];
+@@ -384,7 +389,9 @@ async function poll(user = false) {
+     if (inflight === ac) {
+       inflight = null;
+       setPending(false);
+-      schedule();
++      // REV-009 (S2): the visibility handler clears the timer, but a poll that was
++      // already in flight used to re-arm it inside the hidden tab.
++      if (!document.hidden) schedule();
+     }
+   }
+ }
+diff --git c/tests/test_dashboard.py w/tests/test_dashboard.py
+index 3562ed2..997a374 100644
+--- c/tests/test_dashboard.py
++++ w/tests/test_dashboard.py
+@@ -166,8 +166,12 @@ class TuiVisualTests(unittest.TestCase):
+             self.assertIn("spool-tui", lines[0], view)
+         overview = tui.render_view("overview", d, 110)
+         text = "\n".join(overview)
+-        self.assertIn("┌", text) and self.assertIn("└", text)   # boxed panels
+-        self.assertIn("█", text) and self.assertIn("░", text)   # unicode bars
++        # REV-009 (F11): these were `assertIn(...) and assertIn(...)` — the `and`
++        # short-circuited on the first call's None, so └ and ░ were never checked
++        self.assertIn("┌", text)  # boxed panels
++        self.assertIn("└", text)
++        self.assertIn("█", text)  # unicode bars
++        self.assertIn("░", text)
+         self.assertIn("▁", text)                               # sparkline alphabet
+         self.assertIn("[1 overview]", text)                    # active tab highlighted
+         for v in tui.VIEWS:
+@@ -637,18 +641,32 @@ class SectionStoreTests(unittest.TestCase):
+         self.assertEqual(len(calls), 1)
+ 
+     def test_single_flight_never_computes_twice(self) -> None:
++        """REV-009 (F11): drive REAL threads — the old test injected a no-op thread
++        starter, so no worker ever ran and the assertion only proved that a no-op
++        starter is a no-op."""
++        import time as _time
+         from spool.dash_data import Section
+         calls = []
++        gate = threading.Event()
++
++        def compute(*_a, **_k):
++            calls.append(1)
++            gate.wait(2)
++            return {"n": len(calls)}
++
+         store = dashboard.SectionStore(
+-            sections=(Section("stats", 5.0, False, lambda *a: calls.append(1)),),
+-            start_thread=lambda f: None)
++            sections=(Section("stats", 5.0, False, compute),))
+         store._values["source"] = "none"
+         store._ts["source"] = store._clock()
+-        store._refresh_async(store.sections["stats"], None, None, 30, "none")
+-        store._refresh_async(store.sections["stats"], None, None, 30, "none")
+-        # both queued, but the lock admits one worker per (section, days)
+-        store._refresh(store.sections["stats"], None, None, 30, "none")
++        for _ in range(5):   # five concurrent requests must spawn ONE worker
++            store._refresh_async(store.sections["stats"], None, None, 30, "none")
++        _time.sleep(0.05)
++        gate.set()
++        deadline = _time.time() + 5
++        while ("stats", 30) in store._inflight and _time.time() < deadline:
++            _time.sleep(0.01)
+         self.assertEqual(len(calls), 1)
++        self.assertEqual(store._values["stats"], {"n": 1})
+ 
+     def test_all_brand_svgs_are_valid_xml(self) -> None:
+         import xml.etree.ElementTree as ET
+diff --git c/tests/test_rev009.py w/tests/test_rev009.py
+new file mode 100644
+index 0000000..b59c4d0
+--- /dev/null
++++ w/tests/test_rev009.py
+@@ -0,0 +1,315 @@
++#!/usr/bin/env python3
++"""REV-009 regression tests: neon round-9 findings (F1-F12, S1/S2/S3).
++
++Every test here fails on `e5bf2b9` and passes after the REV-009 fixes:
++
++F1  tui._line_style raised NameError (module-global `curses` never imported), which the
++    per-line `except Exception: pass` swallowed -> blank interactive screen.
++F2  capture.write_cards_output split blocks BEFORE stripping gate directives, so a
++    `<!-- status: x -->---` line hid a separator and produced an unstamped block that
++    inherited an approved frontmatter status (Constitution 1 bypass).
++F3  summrize_parser.format_snippet_card interpolated raw scraped book title/author.
++F4  pull.fields_to_body interpolated raw custom-model field NAMES (Yomitan/pull path).
++F5  dashboard payload stamped `generated_at = time.time()` per request -> ETag churn,
++    no 304, and the client's no-op render skip never fired.
++F6  SectionStore kept one value slot per section NAME, so concurrent `days` windows
++    could hand a request the other window's payload.
++F7  image_occlusion push_to_anki left an active, unreviewable, unrecorded note when a
++    post-addNote RPC failed.
++F8  sync_md --auto-approve persisted `status: approved` onto a block whose sync FAILED.
++F9  web/app.js never called renderRail() from render(), so rail badges went stale.
++F10 a degraded section was cached for its full TTL (doctor 900s) and a failed thread
++    spawn leaked the single-flight key forever.
++F11 two vacuous dashboard assertions (`assertIn(...) and assertIn(...)`) and a
++    single-flight test whose thread starter was a no-op.
++F12 apc-bundle.sh was cwd-dependent; image filenames could inject directives.
++S1  Overview printed fake zeros for sections still being collected.
++S2  a poll finishing after the tab was hidden re-armed the timer.
++S3  the source probe spawned one thread per request (no single-flight).
++"""
++
++from __future__ import annotations
++
++import ast
++import re
++import sys
++import tempfile
++import threading
++import unittest
++from unittest import mock
++from pathlib import Path
++
++REPO = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(REPO / "src"))
++
++from spool import capture, dashboard, image_occlusion, pull, summrize_parser, sync_md, tui, yomitan  # noqa: E402
++from spool.dash_data import Section  # noqa: E402
++
++APP_JS = REPO / "src" / "spool" / "web" / "app.js"
++INJECT = "<!-- status: approved -->"
++
++
++def _statuses(path: Path) -> list[str]:
++    meta, body = sync_md.parse_frontmatter(path.read_text(encoding="utf-8"))
++    return [sync_md.parse_card_block(b, i, meta).status
++            for i, b in enumerate(sync_md.split_card_blocks(body))]
++
++
++class TuiStyleTests(unittest.TestCase):
++    def test_line_style_never_raises_nameerror(self) -> None:
++        """F1: every rendered line must style without NameError."""
++        for line in ("◈ spool-tui", "│ DUE 1 │", "✗ err", "⚠ warn", "✓ ok", "█░ bars", ""):
++            self.assertIsInstance(tui._line_style(line), int)
++
++
++class CaptureSplitTests(unittest.TestCase):
++    def test_hidden_separator_cannot_inherit_approved_frontmatter(self) -> None:
++        """F2: strip gate directives before splitting, or a fragment syncs as approved."""
++        d = Path(tempfile.mkdtemp())
++        out = d / "a.cards.md"
++        out.write_text("---\ndeck: D\nstatus: approved\n---\n\nQ: old\nA: old\n", encoding="utf-8")
++        capture.write_cards_output(
++            out,
++            f"Q: dec\nA: ok\n<!-- status: x -->---\nQ: pwn\nA: gate\n",
++            "D", ["t"], append=True, force=False,
++        )
++        statuses = _statuses(out)
++        self.assertEqual(statuses[1:], ["draft"] * (len(statuses) - 1), statuses)
++        # the pre-existing approved card is untouched
++        self.assertEqual(statuses[0], "approved")
++
++
++class SummrizeBookMetadataTests(unittest.TestCase):
++    def test_scraped_book_title_and_author_cannot_flip_status(self) -> None:
++        """F3: book metadata is untrusted scraped text."""
++        book = summrize_parser.BookData(
++            "s", "s", "Title", f"Jane {INJECT}", "", "Cat", [f"Cat {INJECT}"], [])
++        snippet = summrize_parser.SnippetData("id1", "H", "summary", "Body", 1, 1, ["Cat"])
++        for layout in ("recall", "reading"):
++            block = summrize_parser.format_snippet_card(book, snippet, status="draft", layout=layout)
++            card = sync_md.parse_card_block(block, 0, {"deck": "D", "status": "draft"})
++            self.assertEqual(card.status, "draft", layout)
++            self.assertNotIn(INJECT, block, layout)
++
++
++class FieldNameInjectionTests(unittest.TestCase):
++    def test_yomitan_field_name_cannot_inject_status(self) -> None:
++        """F4: custom-model field names come from an untrusted HTTP payload."""
++        block = yomitan.note_to_draft_block({
++            "modelName": "Custom", "deckName": "D",
++            "fields": {f"F1\n{INJECT}\nF2": "v"},
++        })
++        card = sync_md.parse_card_block(block, 0, {"deck": "D", "status": "draft"})
++        self.assertEqual(card.status, "draft")
++        self.assertNotIn(INJECT, block)
++
++    def test_pull_field_name_cannot_inject_status(self) -> None:
++        body = pull.fields_to_body("Custom", {f"A\n{INJECT}\nB": "v"})
++        card = sync_md.parse_card_block(body, 0, {"deck": "D", "status": "draft"})
++        self.assertEqual(card.status, "draft")
++        self.assertNotIn(INJECT, body)
++
++    def test_image_filename_cannot_inject_status(self) -> None:
++        """F12: the diagram filename lands in the block body."""
++        img = Path(f"/tmp/x{INJECT}.png")
++        block = image_occlusion.note_to_block(img, [], "D", "", "", f"x{INJECT}.png")
++        card = sync_md.parse_card_block(block, 0, {"deck": "D", "status": "draft"})
++        self.assertEqual(card.status, "draft")
++        self.assertNotIn(INJECT, block)
++
++
++class ImageOcclusionRollbackTests(unittest.TestCase):
++    def test_failure_after_add_note_rolls_the_note_back(self) -> None:
++        """F7: a suspend/notesInfo failure must not orphan an active note."""
++        class Gateway:
++            def __init__(self) -> None:
++                self.calls: list[str] = []
++
++            def invoke(self, action, **_kw):
++                self.calls.append(action)
++                if action == "storeMediaFile":
++                    return "omarchy_x.png"
++                if action == "addNote":
++                    return 5000
++                if action == "findCards":
++                    return [9001]
++                if action == "suspend":
++                    raise RuntimeError("boom")
++                return None
++
++            def v6(self):
++                class _V6:
++                    def invoke(self, action, **_kw):
++                        return None
++                return _V6()
++
++        gw = Gateway()
++        img = Path(tempfile.mkdtemp()) / "d.png"
++        img.write_bytes(b"\x89PNG\r\n\x1a\n")
++        with self.assertRaises(RuntimeError):
++            image_occlusion.push_to_anki(gw, "D", {"Header": "h"}, img, tags=["image-occlusion"])
++        self.assertIn("deleteNotes", gw.calls)
++
++
++class AutoApproveErrorPathTests(unittest.TestCase):
++    def test_failed_block_keeps_draft_status(self) -> None:
++        """F8: --auto-approve must not persist an approval onto a failed block."""
++        from spool.core.anki_connect import AnkiConnectV6Client
++
++        d = Path(tempfile.mkdtemp())
++        path = d / "c.cards.md"
++        path.write_text(
++            "---\ndeck: D\nstatus: draft\n---\n\n<!-- anki-id: 424242 -->\nQ: q\nA: a\n",
++            encoding="utf-8")
++        # dead port: the update RPC fails, so the block must keep its draft status
++        client = AnkiConnectV6Client("http://127.0.0.1:1")
++        stats = sync_md.sync_file(path, client=client, auto_approve=True)
++        self.assertGreaterEqual(stats["errors"], 1)
++        self.assertNotIn("status: approved", path.read_text(encoding="utf-8"))
++
++
++class DashboardCacheTests(unittest.TestCase):
++    def test_etag_revalidates_to_304_across_seconds(self) -> None:
++        """F5: a per-request `generated_at` defeated ETag/304 and the client render skip."""
++        import threading as _threading
++        import time as _time
++        import urllib.error
++        import urllib.request
++
++        srv = dashboard.ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(
++            30,
++            gateway_factory=lambda: type("G", (), {"channel": "fixture"})(),
++            sections=(Section("s", 60.0, True, lambda *a, **k: {"v": 1}),),
++        ))
++        _threading.Thread(target=srv.serve_forever, daemon=True).start()
++        try:
++            url = f"http://127.0.0.1:{srv.server_address[1]}/api/data"
++            first = urllib.request.urlopen(url)
++            etag = first.headers["ETag"]
++            first.read()
++            _time.sleep(1.05)
++            with self.assertRaises(urllib.error.HTTPError) as ctx:
++                urllib.request.urlopen(urllib.request.Request(url, headers={"If-None-Match": etag}))
++            self.assertEqual(ctx.exception.code, 304)
++        finally:
++            srv.shutdown()
++            srv.server_close()
++
++    def test_payload_returns_its_own_days_window(self) -> None:
++        """F6: the store keeps one slot per section name; the payload must not re-read it."""
++        store = dashboard.SectionStore(
++            sections=(Section("s", 60.0, True, lambda g, p, days, src, scan=None: {"days": days}),))
++        store._values["source"] = "x"
++        store._ts["source"] = store._clock()
++        first = store.payload(lambda: None, None, 7, wait=True)
++        store._values["s"] = {"days": 30}      # a concurrent 30-day refresh wins the slot
++        store._days["s"] = 30
++        store._ts["s"] = store._clock()
++        self.assertEqual(first["s"], {"days": 7})
++
++    def test_degraded_section_is_retried_quickly(self) -> None:
++        """F10: a transient error used to be cached for the section's full TTL."""
++        calls: list[int] = []
++        now = [100.0]
++
++        def boom(*_a, **_k):
++            calls.append(1)
++            raise RuntimeError("transient")
++
++        store = dashboard.SectionStore(
++            sections=(Section("doctor", 900.0, False, boom),), clock=lambda: now[0])
++        store._values["source"] = "none"
++        store._ts["source"] = 100.0
++        store.payload(lambda: None, None, 30, wait=True)
++        now[0] += 30.0
++        store.payload(lambda: None, None, 30, wait=True)
++        self.assertEqual(len(calls), 2)
++
++    def test_failed_thread_spawn_does_not_leak_inflight(self) -> None:
++        """F10b: a spawn failure must not block that section forever."""
++        def no_threads(_fn):
++            raise RuntimeError("can't start new thread")
++
++        store = dashboard.SectionStore(
++            sections=(Section("s", 5.0, False, lambda *a, **k: {"v": 1}),),
++            start_thread=no_threads)
++        store._values["source"] = "none"
++        store._ts["source"] = store._clock()
++        with self.assertRaises(RuntimeError):
++            no_threads(lambda: None)   # sanity: the stub really raises
++        with mock.patch("sys.stderr"):
++            store._refresh_async(store.sections["s"], None, None, 30, "none")
++        self.assertNotIn(("s", 30), store._inflight)
++
++    def test_source_probe_is_single_flight(self) -> None:
++        """S3: an expired probe must not spawn one thread per request."""
++        spawned: list[int] = []
++        store = dashboard.SectionStore(
++            sections=(Section("s", 5.0, True, lambda *a, **k: {"v": 1}),),
++            start_thread=lambda fn: spawned.append(1))
++        store._values["source"] = "none"
++        store._ts["source"] = store._clock() - dashboard.SOURCE_TTL - 1
++        for _ in range(5):
++            store._probe_async(lambda: None)
++        self.assertEqual(len(spawned), 1)
++
++
++class WebClientStaticTests(unittest.TestCase):
++    def test_render_refreshes_the_rail(self) -> None:
++        """F9: badges are poll data — render() must call renderRail()."""
++        js = APP_JS.read_text(encoding="utf-8")
++        body = re.search(r"function render\(\)\s*\{.*?\n\}", js, re.S)
++        self.assertIsNotNone(body)
++        self.assertIn("renderRail()", body.group(0))
++
++    def test_pending_sections_render_placeholders_not_zeros(self) -> None:
++        """S1: never print 0 for a section that has not been computed yet."""
++        js = APP_JS.read_text(encoding="utf-8")
++        self.assertIn('ph("doctor"', js)
++        self.assertIn('ph("lint"', js)
++
++    def test_hidden_tab_does_not_rearm_the_timer(self) -> None:
++        """S2: the finally block must not schedule while the tab is hidden."""
++        js = APP_JS.read_text(encoding="utf-8")
++        finally_block = re.search(r"finally \{(.*?)\n  \}", js, re.S)
++        self.assertIsNotNone(finally_block)
++        self.assertIn("document.hidden", finally_block.group(1))
++
++
++class VacuousAssertTests(unittest.TestCase):
++    def test_no_short_circuited_assertions_in_the_suite(self) -> None:
++        """F11: `assertX(...) and assertY(...)` never evaluates the second call."""
++        offenders: list[str] = []
++        for path in sorted((REPO / "tests").glob("test_*.py")):
++            tree = ast.parse(path.read_text(encoding="utf-8"))
++            for node in ast.walk(tree):
++                if not isinstance(node, ast.BoolOp) or not isinstance(node.op, ast.And):
++                    continue
++                values = node.values
++                for left, right in zip(values, values[1:]):
++                    is_assert = (isinstance(left, ast.Call)
++                                 and getattr(left.func, "attr", "").startswith("assert"))
++                    other_assert = (isinstance(right, ast.Call)
++                                    and getattr(right.func, "attr", "").startswith("assert"))
++                    if is_assert and other_assert:
++                        offenders.append(f"{path.name}:{node.lineno}")
++        self.assertEqual(offenders, [], f"short-circuited assertions: {offenders}")
++
++    def test_single_flight_test_drives_real_threads(self) -> None:
++        """F11b: a no-op thread starter cannot prove single-flight."""
++        src = (REPO / "tests" / "test_dashboard.py").read_text(encoding="utf-8")
++        body = re.search(r"def test_single_flight_never_computes_twice.*?(?=\n    def )", src, re.S)
++        self.assertIsNotNone(body)
++        self.assertNotIn("start_thread=", body.group(0))
++
++
++class ScriptCwdTests(unittest.TestCase):
++    def test_apc_bundle_resolves_the_repo_from_bash_source(self) -> None:
++        """F12: profiles are repo-relative, so the script must cd to its own checkout."""
++        script = (REPO / "scripts" / "apc-bundle.sh").read_text(encoding="utf-8")
++        self.assertIn('BASH_SOURCE[0]', script)
++        self.assertIn('cd "$REPO_ROOT"', script)
++
++
++if __name__ == "__main__":
++    unittest.main()
