@@ -1,7 +1,7 @@
-diff --git c/README.md i/README.md
+diff --git c/README.md w/README.md
 index a601dfc..c56c160 100644
 --- c/README.md
-+++ i/README.md
++++ w/README.md
 @@ -236,7 +236,7 @@ lists all commands). See [cli.py](file:///home/lukexodus/projects/spool/src/spoo
  | `anki-loom-hook` (`spool-loom-hook`) | [loom_hook.py](file:///home/lukexodus/projects/spool/src/spool/loom_hook.py) | FUT-001: hook a `loom weave` topic dir (or `--watch`) into `anki-loom-batch` drafting |
  | `anki-image-occlusion` (`spool-image-occlusion`) | [image_occlusion.py](file:///home/lukexodus/projects/spool/src/spool/image_occlusion.py) | FUT-002: diagram image → native Image Occlusion draft (tesseract auto-masks or `--manual` boxes); `--to-anki` pushes gated (suspended), `--preview` renders an HTML overlay |
@@ -11,10 +11,10 @@ index a601dfc..c56c160 100644
  | `spool-tui` (`anki-tui`) | [tui.py](file:///home/lukexodus/projects/spool/src/spool/tui.py) | Same dashboard as a stdlib curses TUI with loom-grade visuals (FUT-017): boxed panels, `█░` tier bars, `▁▂▃▄▅▆▇` sparklines, `✓/⚠/✗` glyphs, 256-color amber theme with graceful fallback (keys 1–7 views, `r` refresh, `q` quit; `--print` for a headless frame) |
  
  ### Dashboards: web & terminal (live telemetry, read-only)
-diff --git c/docs/context/complete-context.md i/docs/context/complete-context.md
+diff --git c/docs/context/complete-context.md w/docs/context/complete-context.md
 index 7e6cf97..90f0350 100644
 --- c/docs/context/complete-context.md
-+++ i/docs/context/complete-context.md
++++ w/docs/context/complete-context.md
 @@ -66,7 +66,7 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
  | `mcp_server.py` | `spool-mcp` | `anki-memory` MCP stdio server (query + draft to inbox) |
  | `hub.py` | `spool-hub` | fzf command palette over all tools |
@@ -24,10 +24,10 @@ index 7e6cf97..90f0350 100644
  - **`docs/`**: context, tasks, decisions, reports, guides, specs.
  - **`scripts/`**: `apc-bundle.sh`, `task-worktree.sh`, `validate-report.py`, `install-bin.sh` (symlink entrypoints into `~/.local/bin`), `run-tests.sh` (parallel dev-loop test runner — canonical verification stays `python3 -m unittest discover -s tests`).
  
-diff --git c/docs/context/repo-tree.txt i/docs/context/repo-tree.txt
+diff --git c/docs/context/repo-tree.txt w/docs/context/repo-tree.txt
 index 838e6d2..ebe98e9 100644
 --- c/docs/context/repo-tree.txt
-+++ i/docs/context/repo-tree.txt
++++ w/docs/context/repo-tree.txt
 @@ -45,6 +45,7 @@
  │   │   ├── FUT-016-vibe-umbrella-cli.md
  │   │   ├── FUT-017-vibe-visual-tui.md
@@ -60,10 +60,10 @@ index 838e6d2..ebe98e9 100644
  │   ├── test_phase4c.py
  │   ├── test_phase4d.py
  │   ├── test_phase4e.py
-diff --git c/docs/decisions/decision-log.md i/docs/decisions/decision-log.md
+diff --git c/docs/decisions/decision-log.md w/docs/decisions/decision-log.md
 index e0ac02b..915ceda 100644
 --- c/docs/decisions/decision-log.md
-+++ i/docs/decisions/decision-log.md
++++ w/docs/decisions/decision-log.md
 @@ -224,3 +224,12 @@ This file exists so that across API-credit-limited handoffs between APC AI insta
  - **Reasoning:** The leech_doctor fix is structural (second drift of the same raw SQL — one query, one source of truth); the runner sentinel fix answers neon's own F3 against the tool added last round and immediately proved itself by catching the `LeechHotspot(**n)` unpack regression from the `flds` addition during the parallel run; hub pickers answer neon's operator Q1 (fzf picker over removing the actions — consistent with hub's interactive palette and actions 6/15); Q2 is answered by the delegation itself.
  - **Affects:** `src/spool/{leech_doctor,sync_md,pull,summrize,shadow,mcp_server,hub,stats,loom_hook,apkg_export}.py`, `src/spool/core/{sqlite_ro,anki_gateway}.py`, `src/spool/{capture,image_occlusion,summrize_parser,yomitan}.py` (sanitizer loops), `scripts/run-tests.sh`, `scripts/apc-bundle.sh`, `tests/{test_rev008,test_rev007,test_anki_toolkit}.py`, `docs/context/complete-context.md`, `docs/guide/USER-GUIDE.md`, `docs/decisions/decision-log.md`.
@@ -77,10 +77,10 @@ index e0ac02b..915ceda 100644
 +- **Reasoning:** measured baseline was 28,806ms cold for `/api/data` (doctor 11,083ms, drafts 4,727ms, lint 4,008ms) while the page polled every 10s against a 5s whole-payload TTL — the server recomputed the entire collection forever, per tab, and a 29s first paint was being masked by a skeleton. Section caching makes steady state a cache hit (p95 13.7–29.4ms) and the staged `pending` response makes first paint independent of the slowest source (63–140ms) without lying: unavailable sections are named, never rendered as zeros. Numbers, not taste: CLS 0.0246 → 0.000–0.0005 and the 105ms first-render long task → 0–77ms came from moving the collecting chip out of the content flow and skipping identical payloads.
 +- **Affects:** `src/spool/dash_data.py`, `src/spool/dashboard.py`, `src/spool/perf_budget.py` (new), `scripts/perf-dashboard.py` (new), `src/spool/web/{index.html,app.js,styles.css}`, `tests/test_dashboard.py`, `tests/test_perf_budget.py` (new), `scripts/apc-bundle.sh`, `README.md`, `docs/guide/USER-GUIDE.md`, `docs/tasks/status.md`, `docs/tasks/high-level-tasks.md`.
 +- **Note for APC:** ID D-24 was not APC-reserved; renumber at merge if needed.
-diff --git c/docs/guide/USER-GUIDE.md i/docs/guide/USER-GUIDE.md
+diff --git c/docs/guide/USER-GUIDE.md w/docs/guide/USER-GUIDE.md
 index 536b79c..9577c93 100644
 --- c/docs/guide/USER-GUIDE.md
-+++ i/docs/guide/USER-GUIDE.md
++++ w/docs/guide/USER-GUIDE.md
 @@ -180,7 +180,7 @@ spool-tui                                # curses dashboard        (alias: anki-
  spool-tui --print --screen leeches       # headless frame, for scripts/logs
  ```
@@ -97,12 +97,12 @@ index 536b79c..9577c93 100644
 -python3 -m unittest discover -s tests -v    # 186 tests, hermetic (mock servers + fixture DBs)
 +python3 -m unittest discover -s tests -v    # 199 tests, hermetic (mock servers + fixture DBs)
  ```
-diff --git c/docs/reports/FUT-019-vibe-load-budget.md i/docs/reports/FUT-019-vibe-load-budget.md
+diff --git c/docs/reports/FUT-019-vibe-load-budget.md w/docs/reports/FUT-019-vibe-load-budget.md
 new file mode 100644
-index 0000000..0da6106
+index 0000000..a0c535d
 --- /dev/null
-+++ i/docs/reports/FUT-019-vibe-load-budget.md
-@@ -0,0 +1,1585 @@
++++ w/docs/reports/FUT-019-vibe-load-budget.md
+@@ -0,0 +1,1593 @@
 +# FUT-019 — Dashboard load budget: measured, cut, gated
 +
 +- **Task:** FUT-019 (operator request, 2026-12-01) · **Agent:** vibe
@@ -201,10 +201,18 @@ index 0000000..0da6106
 +- `python3 -m unittest discover -s tests` on `task/FUT-019`: **Ran 199 tests — OK**
 +  (186 on master `17a66e9` + the 7 budget-gate tests and the `SectionStore` suite that
 +  replaced the single `PayloadCache` test).
-+- Gate proven to bite: pre-fix CLS 0.0246 (> 0.01) and the 105 ms long task (> 100) both
-+  fail `perf_budget.rows()`; the "cold fast request does not wait" test fails if the fast
-+  path is made to block (verified by flipping `wait=not fast` to `wait=True` locally).
-+- Screenshots: `artifacts/fut-019/first-paint-collecting.png`, `warm-overview.png`.
++- **Gate proven to bite** (mutation run on a scratch copy of the worktree): flipping
++  `wait=not fast` to `wait=True` — i.e. making `?fast=1` block on the slow section, the
++  exact regression this task removes — fails two budget tests:
++  `407.3 not less than 300.0 : fast path blocked for 407ms` and
++  `413.9 not less than 50.0 : a stale section must be served, not recomputed inline`.
++  Reverting the line restores green. The pre-fix CLS (0.0246 > 0.01) and long task
++  (105 > 100) likewise fail `perf_budget.rows()`.
++- Screenshot: `artifacts/fut-019/cold-first-paint.png` (fresh server, first page load —
++  every section already resident because the parallel warm finishes in ~1 s on `sqlite-ro`).
++  The *pending* state (skeleton + `◐ collecting …` chip) is asserted by
++  `tests/test_perf_budget.py` and reported by the harness (`cold_first.pending`), not by a
++  screenshot: with a warm local cache it is visible for well under a second.
 +
 +## Git diff (verbatim `git diff` of the tracked changes)
 +
@@ -1688,19 +1696,19 @@ index 0000000..0da6106
 +   handling first.
 +5. The complete `GET /api/data` path still blocks on doctor (by contract, for the TUI);
 +   the harness therefore measures it only with `--complete`.
-diff --git c/docs/tasks/high-level-tasks.md i/docs/tasks/high-level-tasks.md
+diff --git c/docs/tasks/high-level-tasks.md w/docs/tasks/high-level-tasks.md
 index 6f3118c..b3aa6e0 100644
 --- c/docs/tasks/high-level-tasks.md
-+++ i/docs/tasks/high-level-tasks.md
++++ w/docs/tasks/high-level-tasks.md
 @@ -34,3 +34,4 @@ This document logs **completed architecture** and **future feature ideas / integ
  | `FUT-016` | **Unified `spool` umbrella CLI** | Loom-style `spool <command> [args...]` (`spool tui`, `spool dashboard`, …) dispatching to the existing per-tool `main()`s, alongside the `spool-*`/`anki-*` binaries — stdlib-only, no new deps. |
  | `FUT-017` | **Loom-grade visual `spool-tui`** | Rebuild the curses TUI with loom-TUI-grade visuals — boxed panels, unicode bars/sparklines, status glyphs, 256-color amber theme — while staying stdlib-only (operator decision vs adopting Textual). |
  | `FUT-018` | **Loom-family web dashboard** | Redesign `src/spool/web/` with loom's UI characteristics (icon rail, top bar, cards, tier ladder, deck wafer, segmented filters, deep links) while keeping spool's read-only, telemetry-first flow and zero-dep constraint. |
 +| `FUT-019` | **Dashboard load budget** | Measure `/api/data` against the real collection, cut the dominant cost, and gate it: per-section cache with stale-while-revalidate + single-flight, `?fast=1` non-blocking first paint, `Server-Timing`/`X-Cache`/`ETag`→304, client pending/skeleton state machine, `scripts/perf-dashboard.py` harness and `tests/test_perf_budget.py` budgets. | `done` |
-diff --git c/docs/tasks/status.md i/docs/tasks/status.md
+diff --git c/docs/tasks/status.md w/docs/tasks/status.md
 index c0e4965..c0db6d3 100644
 --- c/docs/tasks/status.md
-+++ i/docs/tasks/status.md
++++ w/docs/tasks/status.md
 @@ -83,6 +83,7 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
  | REV-007 | Apply neon round-7 review (triage ctrl-Y NameError, shadow pw-record double-timeout + whisper lang codes, profile_compiler custom managed_prefix, sync per-block isolation + AnkiConnectError re-raise, pull empty-Back A:/ai-draft hash, fixed-point nested-token sanitizers, prune --json purity, REV-006 patch regen, task-worktree cwd, apkg draft suspension, v1 ping, docs drift) | `done` | 155/157 tests OK; decision **D-20**; see [report](file:///home/lukexodus/projects/spool/docs/reports/REV-007-vibe-neon-round7-fixes.md) |
  | FUT-017 | Loom-grade visual `spool-tui` (rich curses, zero-dep) — operator chose curses over adding Textual | `done` | `src/spool/tui.py` rebuilt: unicode boxed panels + accent titles, view-tab top bar (compact on narrow terminals), `█░` tier bars with ✓/⚠ markers, `▁▂▃▄▅▆▇` sparklines, `✓/⚠/✗` doctor/lint glyphs, Law-5/human-gate note panels, footer keys bar; 256-color amber theme with 16-color/mono fallback; width-adaptive tables (side-by-side overview ≥96 cols, nothing overflows); `--print` stays plain (no ANSI); `render_view`/`VIEWS`/`--print` contracts kept, +3 `TuiVisualTests`; 135/135 tests OK; decision **D-21**; see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-017-vibe-visual-tui.md) |
@@ -1709,10 +1717,10 @@ index c0e4965..c0db6d3 100644
  | REV-008 | Apply neon round-8 review (leech_doctor whole-tag delegation, recreate-missing orphan window, run-tests sentinel semantics, pull --new guard, --auto-approve error-path restoration, snippet_id sanitize, shadow jp/.en/seconds, mcp --help, _mcp_url scheme, hub fzf pickers 27/28, gateway missing-db guards, loom_hook retry cap, unbounded sanitizers, apkg warn, mark_block_deleted tombstone, docs counts) | `done` | 182/182 tests OK; decision **D-23**; see [report](file:///home/lukexodus/projects/spool/docs/reports/REV-008-vibe-neon-round8-fixes.md) |
  
  ### Phase 4 backlog (`open`) — full descriptions in `docs/tasks/high-level-tasks.md`
-diff --git c/scripts/apc-bundle.sh i/scripts/apc-bundle.sh
+diff --git c/scripts/apc-bundle.sh w/scripts/apc-bundle.sh
 index f7a6e41..740d024 100755
 --- c/scripts/apc-bundle.sh
-+++ i/scripts/apc-bundle.sh
++++ w/scripts/apc-bundle.sh
 @@ -66,6 +66,8 @@ PROFILE_DEV=(
    src/spool/mcp_server.py
    src/spool/dash_data.py
@@ -1722,11 +1730,11 @@ index f7a6e41..740d024 100755
    src/spool/tui.py
    src/spool/web/index.html
    src/spool/web/app.js
-diff --git c/scripts/perf-dashboard.py i/scripts/perf-dashboard.py
+diff --git c/scripts/perf-dashboard.py w/scripts/perf-dashboard.py
 new file mode 100644
 index 0000000..2e40899
 --- /dev/null
-+++ i/scripts/perf-dashboard.py
++++ w/scripts/perf-dashboard.py
 @@ -0,0 +1,274 @@
 +#!/usr/bin/env python3
 +"""perf-dashboard.py — FUT-019 load-budget harness for `spool-dashboard`.
@@ -2002,10 +2010,10 @@ index 0000000..2e40899
 +
 +if __name__ == "__main__":
 +    sys.exit(main())
-diff --git c/src/spool/dash_data.py i/src/spool/dash_data.py
+diff --git c/src/spool/dash_data.py w/src/spool/dash_data.py
 index 7be94f4..1933e00 100755
 --- c/src/spool/dash_data.py
-+++ i/src/spool/dash_data.py
++++ w/src/spool/dash_data.py
 @@ -1,11 +1,15 @@
  #!/usr/bin/env python3
 -"""
@@ -2209,10 +2217,10 @@ index 7be94f4..1933e00 100755
      return out
  
  
-diff --git c/src/spool/dashboard.py i/src/spool/dashboard.py
+diff --git c/src/spool/dashboard.py w/src/spool/dashboard.py
 index 7f5dfda..6f3d590 100755
 --- c/src/spool/dashboard.py
-+++ i/src/spool/dashboard.py
++++ w/src/spool/dashboard.py
 @@ -9,6 +9,15 @@ dash_data.collect_dashboard (nudge + stats + doctor + lint + drafts).
  The page polls /api/data every 10s. If `web/` is missing (e.g. a wheel built
  without assets) a tiny inline fallback still exposes the JSON API.
@@ -2566,11 +2574,11 @@ index 7f5dfda..6f3d590 100755
      server.daemon_threads = True  # REV-002: stalled socket must not block Ctrl-C
      print(f"spool-dashboard on http://{args.host}:{args.port} (Ctrl-C to stop)", flush=True)
      try:
-diff --git c/src/spool/perf_budget.py i/src/spool/perf_budget.py
+diff --git c/src/spool/perf_budget.py w/src/spool/perf_budget.py
 new file mode 100644
 index 0000000..ffb1ddf
 --- /dev/null
-+++ i/src/spool/perf_budget.py
++++ w/src/spool/perf_budget.py
 @@ -0,0 +1,63 @@
 +"""perf_budget.py — FUT-019 load budgets for `spool-dashboard`, in one importable place.
 +
@@ -2635,10 +2643,10 @@ index 0000000..ffb1ddf
 +        out.append(("long_task_ms", browser.get("long_task_max", 0), BUDGETS["long_task_ms"],
 +                    (browser.get("long_task_max") or 0) <= BUDGETS["long_task_ms"]))
 +    return out
-diff --git c/src/spool/web/app.js i/src/spool/web/app.js
+diff --git c/src/spool/web/app.js w/src/spool/web/app.js
 index 85bb59e..18da995 100644
 --- c/src/spool/web/app.js
-+++ i/src/spool/web/app.js
++++ w/src/spool/web/app.js
 @@ -8,7 +8,16 @@ const TABS = [
    ["doctor", "Doctor", "i-doctor", "Stack health — AnkiConnect, DB, FSRS, addons, tiers, MCP…"],
    ["lint", "Lint", "i-lint", "Card quality linter — LEARNING-CONSTITUTION rules L1–L8"],
@@ -2731,10 +2739,10 @@ index 85bb59e..18da995 100644
    } catch (e) {
      if (inflight !== ac) return;             // superseded: the newer poll owns the state
      fails++;
-diff --git c/src/spool/web/index.html i/src/spool/web/index.html
+diff --git c/src/spool/web/index.html w/src/spool/web/index.html
 index 295ae5d..786e301 100644
 --- c/src/spool/web/index.html
-+++ i/src/spool/web/index.html
++++ w/src/spool/web/index.html
 @@ -31,7 +31,7 @@
        <span id="ph-icon" class="ph-icon"></span>
        <div><h1 id="ph-title">Overview</h1><p id="ph-sub" class="sub"></p></div>
@@ -2744,10 +2752,10 @@ index 295ae5d..786e301 100644
    </div>
    <div id="degraded"></div>
    <div id="view"></div>
-diff --git c/src/spool/web/styles.css i/src/spool/web/styles.css
+diff --git c/src/spool/web/styles.css w/src/spool/web/styles.css
 index 1670d58..380b641 100644
 --- c/src/spool/web/styles.css
-+++ i/src/spool/web/styles.css
++++ w/src/spool/web/styles.css
 @@ -68,7 +68,7 @@ main{grid-area:main;padding:22px 26px 40px;max-width:1280px;width:100%;min-width
  .ph-icon .gi{width:22px;height:22px}
  .pagehead h1{font:600 26px/1.15 var(--display);letter-spacing:.2px}
@@ -2769,10 +2777,10 @@ index 1670d58..380b641 100644
 +/* the skeleton and the real KPI/card rhythm must match, or the swap moves the page */
 +.kpi{min-height:76px}
 +.sk-row{min-height:34px}
-diff --git c/tests/test_dashboard.py i/tests/test_dashboard.py
+diff --git c/tests/test_dashboard.py w/tests/test_dashboard.py
 index a60026b..a6a2138 100644
 --- c/tests/test_dashboard.py
-+++ i/tests/test_dashboard.py
++++ w/tests/test_dashboard.py
 @@ -234,9 +234,15 @@ class DashboardServerTests(unittest.TestCase):
              self.assertEqual(json.loads(r.read().decode())["ok"], True)
          # /api/data now served from the fixture (hermetic); assert structure + fixture values
@@ -2903,11 +2911,11 @@ index a60026b..a6a2138 100644
  
      def test_all_brand_svgs_are_valid_xml(self) -> None:
          import xml.etree.ElementTree as ET
-diff --git c/tests/test_perf_budget.py i/tests/test_perf_budget.py
+diff --git c/tests/test_perf_budget.py w/tests/test_perf_budget.py
 new file mode 100644
 index 0000000..5a123f7
 --- /dev/null
-+++ i/tests/test_perf_budget.py
++++ w/tests/test_perf_budget.py
 @@ -0,0 +1,176 @@
 +#!/usr/bin/env python3
 +"""FUT-019 gate: the dashboard's load budget, enforced by the test suite.
