@@ -101,6 +101,7 @@
 │   ├── FUT-018-vibe-loom-web-ui.patch
 │   ├── FUT-019-vibe-load-budget.patch
 │   ├── FUT-020-vibe-vault-scan.patch
+│   ├── FUT-021-vibe-tui-first-frame.patch
 │   ├── OPS-001-vibe-merge-readiness-spool-due.patch
 │   ├── OPS-004-vibe-design-bundle.patch
 │   ├── PROF-001-gemini-study-profiles.patch
