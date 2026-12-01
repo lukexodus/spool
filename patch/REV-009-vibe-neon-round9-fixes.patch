@@ -1,7 +1,77 @@
-diff --git c/scripts/apc-bundle.sh w/scripts/apc-bundle.sh
+diff --git a/docs/context/complete-context.md b/docs/context/complete-context.md
+index 4ffd7bd..6d08d0d 100644
+--- a/docs/context/complete-context.md
++++ b/docs/context/complete-context.md
+@@ -66,7 +66,7 @@ Key modules in `src/spool/` (one tool per file, `main(argv) -> int` + `--json`):
+ | `mcp_server.py` | `spool-mcp` | `anki-memory` MCP stdio server (query + draft to inbox) |
+ | `hub.py` | `spool-hub` | fzf command palette over all tools |
+ 
+-- **`tests/`**: hermetic unittest suite (205 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
++- **`tests/`**: hermetic unittest suite (224 tests; mock AnkiConnect v6 + /api/v1 servers, fixture SQLite collections) — `python3 -m unittest discover -s tests -v`.
+ - **`docs/`**: context, tasks, decisions, reports, guides, specs.
+ - **`scripts/`**: `apc-bundle.sh`, `task-worktree.sh`, `validate-report.py`, `install-bin.sh` (symlink entrypoints into `~/.local/bin`), `run-tests.sh` (parallel dev-loop test runner — canonical verification stays `python3 -m unittest discover -s tests`).
+ 
+diff --git a/docs/context/repo-tree.txt b/docs/context/repo-tree.txt
+index 33f0f49..697da80 100644
+--- a/docs/context/repo-tree.txt
++++ b/docs/context/repo-tree.txt
+@@ -58,6 +58,7 @@
+ │   │   ├── REV-006-vibe-neon-round6-fixes.md
+ │   │   ├── REV-007-vibe-neon-round7-fixes.md
+ │   │   ├── REV-008-vibe-neon-round8-fixes.md
++│   │   ├── REV-009-vibe-neon-round9-fixes.md
+ │   │   ├── SCRAPE-001-gemini-summrize-scraper.md
+ │   │   └── TASK-TEMPLATE.md
+ │   ├── specs
+@@ -110,6 +111,7 @@
+ │   ├── REV-006-vibe-neon-round6-fixes.patch
+ │   ├── REV-007-vibe-neon-round7-fixes.patch
+ │   ├── REV-008-vibe-neon-round8-fixes.patch
++│   ├── REV-009-vibe-neon-round9-fixes.patch
+ │   └── SCRAPE-001-gemini-summrize-scraper.patch
+ ├── scripts
+ │   ├── apc-bundle.sh
+@@ -208,6 +210,7 @@
+ │   ├── test_rev006.py
+ │   ├── test_rev007.py
+ │   ├── test_rev008.py
++│   ├── test_rev009.py
+ │   ├── test_stats_doctor.py
+ │   ├── test_summrize.py
+ │   └── test_vault.py
+diff --git a/docs/decisions/decision-log.md b/docs/decisions/decision-log.md
+index 15b3e75..4f0661f 100644
+--- a/docs/decisions/decision-log.md
++++ b/docs/decisions/decision-log.md
+@@ -242,3 +242,12 @@ This file exists so that across API-credit-limited handoffs between APC AI insta
+ - **Reasoning:** FUT-019's profile attributed doctor's 91s not to AnkiConnect but to four independent walks of the same vault — `glob` 30s of CPU and 10,746 `parse_card_block` calls for 3,582 cards. Sharing one scan took the same four consumers from 46.6s to 34.9s with one glob and 3,582 parses, and no behavioural change (asserted on fixtures). The remaining cost is lint rule evaluation and AnkiConnect probes — real work, not duplication, so it is left visible rather than hidden behind a bigger cache.
+ - **Affects:** `src/spool/core/vault.py` (new), `src/spool/sync_md.py`, `src/spool/lint.py`, `src/spool/doctor.py`, `src/spool/dash_data.py`, `src/spool/dashboard.py`, `tests/test_vault.py` (new), `docs/tasks/status.md`, `docs/tasks/high-level-tasks.md`.
+ - **Note for APC:** ID D-25 was not APC-assigned; renumber at merge if needed.
++
++---
++
++**[D-26]** Neon round-9 fixes (REV-009): the §1 gate is enforced on the *whole* payload before it is split, and every field that reaches a card body is sanitized.
++- **Date / Session:** 2026-12-01 (task REV-009, operator relayed neon's round-9 report — 12 repro specs + 4 suspicions, all reproduced locally)
++- **Decision:** (1) `capture.write_cards_output` runs its fixed-point gate/`replaces-nid` strip on the whole `cards_md` *before* `split_card_blocks` — splitting first let a crafted `<!-- status: x -->---` line hide a separator, and the resulting fragment inherited an approved frontmatter status at sync time (Constitution §1). (2) `summrize_parser.format_snippet_card` sanitizes scraped `book.title`/`book.author`/`book.categories` (only the snippet was sanitized before). (3) `pull.fields_to_body` sanitizes custom-model field *names* with `_sanitize_pulled` — values were escaped, names were not (Yomitan payloads and pulled notes both flow through it). (4) `image_occlusion.note_to_block` sanitizes `image.stem`/`media_ref`, and `push_to_anki` rolls the note back with `deleteNotes` when `findCards`/`suspend`/`notesInfo` fails after `addNote` (previously an active, unrecorded note). (5) `sync_md`'s update-branch error path restores `orig_block`, so `--auto-approve` can never persist an approval onto a block that failed to sync. (6) `dashboard.SectionStore`: `payload()["generated_at"]` is the max cached section timestamp (was `time.time()` per request, which churned the ETag, defeated 304 and the client's no-op render skip); `_refresh()` returns the value computed under its own `(name, days)` lock so a concurrent window cannot hand a request the wrong `days` payload; a degraded section gets `ERROR_TTL = 5.0` instead of its full TTL (doctor was pinned for 900s); a failed thread spawn discards the single-flight key; the source probe gains `_probe_async()` with the same spawn guard. (7) `tui._line_style` imports `curses` locally (the module-global never existed → `NameError` swallowed by the per-line `except`, blank interactive screen). (8) `web/app.js`: `render()` refreshes the rail badges; overview renders `—` (never `0`) for sections still `pending`; a poll finishing in a hidden tab no longer re-arms the timer. (9) `scripts/apc-bundle.sh` resolves `REPO_ROOT` from `BASH_SOURCE` and `cd`s (every profile path is repo-relative; running it elsewhere reported MISSING FILE). (10) Test hygiene: `assertIn(...) and assertIn(...)` split into real assertions, and the single-flight test drives real threads instead of a no-op starter. 224/224 tests OK (19 new in `tests/test_rev009.py`).
++- **Reasoning:** Every one of the round-9 repro specs executed and failed at `e5bf2b9` before any edit — this round had no judgement calls about what was real. The three §1 bypasses share one root cause worth institutionalizing: sanitizers were correct but ran on the wrong side of a split or skipped a field, so the guard belongs *before* the parse boundary and every interpolated field needs it, not just the obvious one. The FUT-019 cache bugs (F5/F6/F10) are all "cache metadata describes the request, not the data" — fixed at the store, where that distinction belongs.
++- **Affects:** `src/spool/{tui,capture,summrize_parser,pull,image_occlusion,sync_md,dashboard}.py`, `src/spool/web/app.js`, `scripts/apc-bundle.sh`, `tests/{test_rev009,test_dashboard}.py`, `docs/tasks/status.md`, `docs/decisions/decision-log.md`, `docs/reports/REV-009-vibe-neon-round9-fixes.md`, `patch/REV-009-vibe-neon-round9-fixes.patch`.
++- **Note for APC:** D-26 was not APC-reserved (D-25 is FUT-020's); renumber at merge if needed.
+diff --git a/docs/tasks/status.md b/docs/tasks/status.md
+index 0e76bcc..37aa1c6 100644
+--- a/docs/tasks/status.md
++++ b/docs/tasks/status.md
+@@ -86,6 +86,7 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
+ | FUT-019 | Dashboard load budget: measure the real latency, cut the dominant cost, gate the result | `done` | `GET /api/data` measured at 28.8s cold (doctor 11.1s, drafts 4.7s, lint 4.0s) while the page polled every 10s against a 5s whole-payload TTL. Sections are now cached independently (`SectionStore`, per-section TTL + stale-while-revalidate + single-flight), `?fast=1` never blocks (cold first paint 28.8s → 63–140ms, steady p95 13.7–29.4ms), `Server-Timing`/`X-Cache`/`ETag`→304 on the wire, client polls 2s while `pending` and skips no-op re-renders (CLS 0.0246 → 0.000–0.0005, long task 105ms → 0–77ms); budgets in `src/spool/perf_budget.py`, gate `tests/test_perf_budget.py` (7 tests), harness `scripts/perf-dashboard.py`; 206/206 tests OK; decision **D-24**; see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-019-vibe-load-budget.md) |
+ | FUT-020 | One vault scan for lint, drafts and doctor (FUT-019 follow-up) | `done` | `src/spool/core/vault.py` (`VaultScan`: cached file list, mtime-keyed text/parse/cards, reachable `stats`) shared by `lint.lint_paths`, `collect_drafts`, `DraftsCheck`, `UnsyncedCheck` and `CardQualityCheck`; four consumers on the real vault 46.6s → 34.9s, one glob instead of four, 10,746 → 3,582 `parse_card_block` calls; CLI paths keep exact behaviour (`ttl=0`, no scan); 6 new tests count the work, not the clock; 205/205 tests OK; decision **D-25**; see [report](file:///home/lukexodus/projects/spool/docs/reports/FUT-020-vibe-vault-scan.md) |
+ | REV-008 | Apply neon round-8 review (leech_doctor whole-tag delegation, recreate-missing orphan window, run-tests sentinel semantics, pull --new guard, --auto-approve error-path restoration, snippet_id sanitize, shadow jp/.en/seconds, mcp --help, _mcp_url scheme, hub fzf pickers 27/28, gateway missing-db guards, loom_hook retry cap, unbounded sanitizers, apkg warn, mark_block_deleted tombstone, docs counts) | `done` | 182/182 tests OK; decision **D-23**; see [report](file:///home/lukexodus/projects/spool/docs/reports/REV-008-vibe-neon-round8-fixes.md) |
++| REV-009 | Apply neon round-9 review (F1 `tui._line_style` NameError, F2 `capture` split-before-strip §1 bypass, F3 `summrize_parser` scraped book metadata, F4 `pull.fields_to_body` field-name injection, F5 ETag/304, F6 cross-`days` aliasing, F7 `image_occlusion` rollback, F8 `--auto-approve` phantom approval, F9 `renderRail` on poll, F10 degraded TTL + `_inflight` leak, F11 vacuous tests, F12 `apc-bundle.sh` cwd + image filename injection, S1–S3) | `done` | All 12 repro specs reproduced at `e5bf2b9` and fixed; 19 new regression tests in `tests/test_rev009.py`; 224/224 tests OK; decision **D-26**; see [report](file:///home/lukexodus/projects/spool/docs/reports/REV-009-vibe-neon-round9-fixes.md) |
+ 
+ ### Phase 4 backlog (`open`) — full descriptions in `docs/tasks/high-level-tasks.md`
+ 
+diff --git a/scripts/apc-bundle.sh b/scripts/apc-bundle.sh
 index 740d024..32750a9 100755
---- c/scripts/apc-bundle.sh
-+++ w/scripts/apc-bundle.sh
+--- a/scripts/apc-bundle.sh
++++ b/scripts/apc-bundle.sh
 @@ -4,6 +4,12 @@
  
  set -euo pipefail
@@ -15,10 +85,30 @@ index 740d024..32750a9 100755
  # --- Profiles ---
  # Customize or comment out lines inside these arrays to tune your upload set.
  
-diff --git c/src/spool/capture.py w/src/spool/capture.py
+diff --git a/scripts/task-worktree.sh b/scripts/task-worktree.sh
+index c970b29..f897e93 100755
+--- a/scripts/task-worktree.sh
++++ b/scripts/task-worktree.sh
+@@ -6,6 +6,15 @@ set -euo pipefail
+ 
+ # REV-006: resolve from this script's location, not the caller's cwd
+ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
++# REV-009 (F13): when this script runs from inside a task worktree, REPO_ROOT is
++# `../spool-<TASK-ID>` — deriving REPO_NAME from it produced `<repo>-<ID>-<ID>` and
++# every command reported "worktree does not exist". Always target the MAIN checkout.
++if git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
++  MAIN_ROOT="$(git -C "$REPO_ROOT" worktree list --porcelain | awk 'NR==1{sub(/^worktree /,""); print}')"
++  if [[ -n "$MAIN_ROOT" && -d "$MAIN_ROOT" ]]; then
++    REPO_ROOT="$(cd "$MAIN_ROOT" && pwd)"
++  fi
++fi
+ REPO_NAME="$(basename "$REPO_ROOT")"
+ # REV-007 (F9): git calls below must operate on the checkout this script lives
+ # in, never on the caller's cwd.
+diff --git a/src/spool/capture.py b/src/spool/capture.py
 index 3d1b205..da1537c 100755
---- c/src/spool/capture.py
-+++ w/src/spool/capture.py
+--- a/src/spool/capture.py
++++ b/src/spool/capture.py
 @@ -425,18 +425,17 @@ def write_cards_output(
              return ""
          return m.group(0) if m.group(1).strip() in allowed_replaces_nids else ""
@@ -49,10 +139,10 @@ index 3d1b205..da1537c 100755
  
      deck_v = _sanitize_directive_value(deck)
      tag_str = ", ".join(_sanitize_directive_value(x) for x in tags) if tags else "ai-draft"
-diff --git c/src/spool/dashboard.py w/src/spool/dashboard.py
+diff --git a/src/spool/dashboard.py b/src/spool/dashboard.py
 index 7deac98..f001d0f 100755
---- c/src/spool/dashboard.py
-+++ w/src/spool/dashboard.py
+--- a/src/spool/dashboard.py
++++ b/src/spool/dashboard.py
 @@ -69,6 +69,7 @@ from spool.dash_data import (SECTIONS, SECTION_BY_NAME, Section, build_gateway,
  DEFAULT_PORT = 8090
  MAX_DAYS = 3650
@@ -188,10 +278,10 @@ index 7deac98..f001d0f 100755
          timings["total"] = round((time.perf_counter() - t0) * 1000, 1)
          out["_timings"] = timings    # both stripped before serialisation
          out["_computed"] = computed
-diff --git c/src/spool/image_occlusion.py w/src/spool/image_occlusion.py
+diff --git a/src/spool/image_occlusion.py b/src/spool/image_occlusion.py
 index f7792a6..3555fec 100755
---- c/src/spool/image_occlusion.py
-+++ w/src/spool/image_occlusion.py
+--- a/src/spool/image_occlusion.py
++++ b/src/spool/image_occlusion.py
 @@ -210,7 +210,10 @@ def note_to_block(image: Path, shapes: List[Dict[str, float]], deck: str, header
                  return out
              out = nxt
@@ -247,10 +337,10 @@ index f7792a6..3555fec 100755
      return {"note_id": int(nid), "media": media_name, "mod": mod}
  
  
-diff --git c/src/spool/pull.py w/src/spool/pull.py
+diff --git a/src/spool/pull.py b/src/spool/pull.py
 index ceb2487..cc7dfc9 100755
---- c/src/spool/pull.py
-+++ w/src/spool/pull.py
+--- a/src/spool/pull.py
++++ b/src/spool/pull.py
 @@ -173,9 +173,12 @@ def fields_to_body(model: str, fields: Dict[str, str]) -> str:
          extra = anki_html_to_md(fields.get("Extra", ""))
          return _escape_block_separators(f"{text}\nExtra:\n{extra}" if extra else text)
@@ -265,10 +355,10 @@ index ceb2487..cc7dfc9 100755
      return _escape_block_separators("\n".join(parts))
  
  
-diff --git c/src/spool/summrize_parser.py w/src/spool/summrize_parser.py
+diff --git a/src/spool/summrize_parser.py b/src/spool/summrize_parser.py
 index b945de6..5d39701 100755
---- c/src/spool/summrize_parser.py
-+++ w/src/spool/summrize_parser.py
+--- a/src/spool/summrize_parser.py
++++ b/src/spool/summrize_parser.py
 @@ -784,16 +784,21 @@ def format_snippet_card(
  
      clean_title = sanitize_card_body_for_sync_md(snippet.title)
@@ -295,10 +385,10 @@ index b945de6..5d39701 100755
          a_block = f"A:\n{body}\n\n*{footer}*"
  
      return "\n".join(directives) + "\n" + q_block + "\n" + a_block
-diff --git c/src/spool/sync_md.py w/src/spool/sync_md.py
+diff --git a/src/spool/sync_md.py b/src/spool/sync_md.py
 index 4f83be9..726dffe 100755
---- c/src/spool/sync_md.py
-+++ w/src/spool/sync_md.py
+--- a/src/spool/sync_md.py
++++ b/src/spool/sync_md.py
 @@ -1172,7 +1172,10 @@ def sync_file(
                                      file=sys.stderr,
                                  )
@@ -311,10 +401,10 @@ index 4f83be9..726dffe 100755
  
          except AnkiConnectError as exc:
              # F4: flush what we have (created anki-ids survive), then
-diff --git c/src/spool/tui.py w/src/spool/tui.py
+diff --git a/src/spool/tui.py b/src/spool/tui.py
 index 6d7307c..e8730e6 100755
---- c/src/spool/tui.py
-+++ w/src/spool/tui.py
+--- a/src/spool/tui.py
++++ b/src/spool/tui.py
 @@ -338,6 +338,11 @@ def _init_colors(curses) -> None:
  
  def _line_style(line: str) -> int:
@@ -327,10 +417,10 @@ index 6d7307c..e8730e6 100755
      s = line.lstrip()
      if s.startswith(("✗", "!")) or "FAIL=" in s or s.startswith("✘"):
          return 4 | curses.A_BOLD
-diff --git c/src/spool/web/app.js w/src/spool/web/app.js
+diff --git a/src/spool/web/app.js b/src/spool/web/app.js
 index 18da995..5092fea 100644
---- c/src/spool/web/app.js
-+++ w/src/spool/web/app.js
+--- a/src/spool/web/app.js
++++ b/src/spool/web/app.js
 @@ -215,15 +215,18 @@ function wafer(s) {
  // ---------- views ----------
  function renderOverview(d) {
@@ -373,10 +463,10 @@ index 18da995..5092fea 100644
      }
    }
  }
-diff --git c/tests/test_dashboard.py w/tests/test_dashboard.py
+diff --git a/tests/test_dashboard.py b/tests/test_dashboard.py
 index 3562ed2..997a374 100644
---- c/tests/test_dashboard.py
-+++ w/tests/test_dashboard.py
+--- a/tests/test_dashboard.py
++++ b/tests/test_dashboard.py
 @@ -166,8 +166,12 @@ class TuiVisualTests(unittest.TestCase):
              self.assertIn("spool-tui", lines[0], view)
          overview = tui.render_view("overview", d, 110)
@@ -431,12 +521,12 @@ index 3562ed2..997a374 100644
  
      def test_all_brand_svgs_are_valid_xml(self) -> None:
          import xml.etree.ElementTree as ET
-diff --git c/tests/test_rev009.py w/tests/test_rev009.py
+diff --git a/tests/test_rev009.py b/tests/test_rev009.py
 new file mode 100644
-index 0000000..b59c4d0
+index 0000000..b0e7a6e
 --- /dev/null
-+++ w/tests/test_rev009.py
-@@ -0,0 +1,315 @@
++++ b/tests/test_rev009.py
+@@ -0,0 +1,321 @@
 +#!/usr/bin/env python3
 +"""REV-009 regression tests: neon round-9 findings (F1-F12, S1/S2/S3).
 +
@@ -743,6 +833,12 @@ index 0000000..b59c4d0
 +
 +
 +class ScriptCwdTests(unittest.TestCase):
++    def test_task_worktree_sh_targets_the_main_checkout(self) -> None:
++        """F13: run from inside a task worktree, the script derived `<repo>-<ID>-<ID>`."""
++        script = (REPO / "scripts" / "task-worktree.sh").read_text(encoding="utf-8")
++        self.assertIn("worktree list --porcelain", script)
++        self.assertIn('REPO_ROOT="$(cd "$MAIN_ROOT" && pwd)"', script)
++
 +    def test_apc_bundle_resolves_the_repo_from_bash_source(self) -> None:
 +        """F12: profiles are repo-relative, so the script must cd to its own checkout."""
 +        script = (REPO / "scripts" / "apc-bundle.sh").read_text(encoding="utf-8")
