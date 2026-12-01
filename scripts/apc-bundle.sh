@@ -65,6 +65,7 @@ PROFILE_DEV=(
   omarchy/local.anki/icon-offline.svg
   src/spool/mcp_server.py
   src/spool/dash_data.py
+  src/spool/dash_cache.py
   src/spool/dashboard.py
   src/spool/perf_budget.py
   scripts/perf-dashboard.py

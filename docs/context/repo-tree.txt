@@ -47,6 +47,7 @@
 │   │   ├── FUT-018-vibe-loom-web-ui.md
 │   │   ├── FUT-019-vibe-load-budget.md
 │   │   ├── FUT-020-vibe-vault-scan.md
+│   │   ├── FUT-021-vibe-tui-first-frame.md
 │   │   ├── OPS-001-vibe-merge-readiness-spool-due.md
 │   │   ├── OPS-004-vibe-design-bundle.md
 │   │   ├── PROF-001-gemini-study-profiles.md
@@ -164,6 +165,7 @@
 │       ├── capture.py
 │       ├── cli.py
 │       ├── dashboard.py
+│       ├── dash_cache.py
 │       ├── dash_data.py
 │       ├── deck_merge.py
 │       ├── doctor.py
