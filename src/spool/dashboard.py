@@ -120,6 +120,8 @@ class SectionStore:
         self._ts: Dict[str, float] = {}
         self._days: Dict[str, int] = {}
         self._locks: Dict[tuple, threading.Lock] = {}
+        self._scan: Any = None
+        self._scan_paths: Optional[str] = None
         self._inflight: set = set()   # keys with a worker running or queued
 
     # -- internals -------------------------------------------------------
@@ -136,9 +138,24 @@ class SectionStore:
         age = self._age(sec.name)
         return age is not None and age < sec.ttl and self._days.get(sec.name) == days
 
+    def _vault(self, paths: Any) -> Any:
+        """One VaultScan per store: every section reuses its file list and parses.
+
+        The scan's list TTL (30s) is shorter than the longest section TTL, so a dashboard
+        collection never walks the vault more than once per half minute, while an edited
+        file is still re-read immediately (content cache is keyed by mtime+size).
+        """
+        from spool.core import vault
+        key = "|".join(str(r) for r in getattr(paths, "scan_roots_str", []) or [])
+        with self._lock:
+            if self._scan is None or self._scan_paths != key:
+                self._scan = vault.open_scan(getattr(paths, "scan_roots_str", []) or [], ttl=30.0)
+                self._scan_paths = key
+            return self._scan
+
     def _compute(self, sec: Section, gateway: Any, paths: Any, days: int, source: str) -> Any:
         try:
-            return sec.compute(gateway, paths, days, source)
+            return sec.compute(gateway, paths, days, source, scan=self._vault(paths))
         except Exception as exc:  # never raises: sections degrade independently
             return section_fallback(sec.name, exc, source)
 

@@ -1209,8 +1209,14 @@ def sync_file(
     return stats
 
 
-def collect_target_files(paths: List[str]) -> List[Path]:
-    """Expand files and directories into a sorted list of `.cards.md` paths."""
+def collect_target_files(paths: List[str], scan: "VaultScan | None" = None) -> List[Path]:
+    """Expand files and directories into a sorted list of `.cards.md` paths.
+
+    FUT-020: pass a `VaultScan` to reuse one directory walk across lint, drafts and the
+    doctor checks; without one the behaviour (and the WARN on a missing path) is unchanged.
+    """
+    if scan is not None:
+        return scan.files()
     targets: List[Path] = []
     for p_str in paths:
         p = Path(p_str).expanduser().resolve()

@@ -141,13 +141,20 @@ def lint_block(card: sync_md.CardBlock, file_path: Path, seen_fronts: Dict[str, 
     return out
 
 
-def lint_file(file_path: Path) -> Tuple[List[LintIssue], int]:
-    try:
-        raw = file_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return [], 0
-    meta, body = sync_md.parse_frontmatter(raw)
-    blocks = sync_md.split_card_blocks(body)
+def lint_file(file_path: Path, scan=None) -> Tuple[List[LintIssue], int]:
+    if scan is not None:                       # FUT-020: reuse the shared parse
+        got = scan.parsed(file_path)
+        if got is None:
+            return [], 0
+        meta, body = got
+        blocks = scan.blocks(file_path)
+    else:
+        try:
+            raw = file_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return [], 0
+        meta, body = sync_md.parse_frontmatter(raw)
+        blocks = sync_md.split_card_blocks(body)
     seen: Dict[str, int] = {}
     issues: List[LintIssue] = []
     for i, raw_block in enumerate(blocks):
@@ -158,11 +165,11 @@ def lint_file(file_path: Path) -> Tuple[List[LintIssue], int]:
     return issues, len(blocks)
 
 
-def lint_paths(paths: List[str]) -> LintReport:
-    files = sync_md.collect_target_files(paths)
+def lint_paths(paths: List[str], scan=None) -> LintReport:
+    files = sync_md.collect_target_files(paths, scan=scan)
     report = LintReport(files_scanned=len(files), cards_scanned=0)
     for f in files:
-        issues, n = lint_file(f)
+        issues, n = lint_file(f, scan=scan)
         report.cards_scanned += n
         report.issues.extend(issues)
     return report

@@ -46,6 +46,7 @@
 │   │   ├── FUT-017-vibe-visual-tui.md
 │   │   ├── FUT-018-vibe-loom-web-ui.md
 │   │   ├── FUT-019-vibe-load-budget.md
+│   │   ├── FUT-020-vibe-vault-scan.md
 │   │   ├── OPS-001-vibe-merge-readiness-spool-due.md
 │   │   ├── OPS-004-vibe-design-bundle.md
 │   │   ├── PROF-001-gemini-study-profiles.md
@@ -130,7 +131,8 @@
 │       │   ├── output.py
 │       │   ├── paths.py
 │       │   ├── sqlite_ro.py
-│       │   └── tiers.py
+│       │   ├── tiers.py
+│       │   └── vault.py
 │       ├── web
 │       │   ├── assets
 │       │   │   ├── brand
@@ -206,7 +208,8 @@
 │   ├── test_rev007.py
 │   ├── test_rev008.py
 │   ├── test_stats_doctor.py
-│   └── test_summrize.py
+│   ├── test_summrize.py
+│   └── test_vault.py
 ├── AGENTS.md
 ├── pyproject.toml
 ├── README.md

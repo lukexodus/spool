@@ -574,7 +574,7 @@ class SectionStoreTests(unittest.TestCase):
         from spool.dash_data import Section
         clock = self.Clock()
 
-        def fn(gateway, paths, days, source):
+        def fn(gateway, paths, days, source, scan=None):
             calls.append(days)
             return {"n": len(calls), "days": days}
 

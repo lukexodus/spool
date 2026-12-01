@@ -53,7 +53,7 @@ class SlowCollector:
         self.calls = 0
         self._lock = threading.Lock()
 
-    def __call__(self, gateway, paths, days, source):
+    def __call__(self, gateway, paths, days, source, scan=None):
         with self._lock:
             self.calls += 1
         time.sleep(self.delay)

@@ -215,33 +215,41 @@ class DraftsCheck:
 
     def _scan(self, ctx: CheckContext):
         from spool import sync_md  # existing parser — exact same semantics as triage
-        roots = [Path(r) for r in ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str]
-        files: List[Path] = []
-        for root in roots:
-            if root.is_dir():
-                files.extend(sorted(root.rglob("*.cards.md")))
+        roots = ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str
+        scan = ctx.extra.get("vault")            # FUT-020: one walk for every doctor check
+        files: List[Path] = sync_md.collect_target_files(list(roots), scan=scan)
         draft_blocks = 0
         draft_files = 0
         oldest_age_days: Optional[float] = None
         now = time.time()
         for f in files:
-            try:
-                text = f.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            meta, body = sync_md.parse_frontmatter(text)
-            blocks = sync_md.split_card_blocks(body)
-            file_drafts = 0
-            for i, raw in enumerate(blocks):
-                card = sync_md.parse_card_block(raw, i, meta)
-                if card.status == "draft":
-                    file_drafts += 1
+            if scan is not None:
+                got = scan.parsed(f)
+                if got is None:
+                    continue
+                meta = got[0]
+                blocks = scan.blocks(f)
+                cards = scan.cards(f)
+                file_drafts = sum(1 for c in cards if c.status == "draft")
+            else:
+                try:
+                    raw = f.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    continue
+                meta, body = sync_md.parse_frontmatter(raw)
+                blocks = sync_md.split_card_blocks(body)
+                file_drafts = 0
+                for i, raw_block in enumerate(blocks):
+                    card = sync_md.parse_card_block(raw_block, i, meta)
+                    if card.status == "draft":
+                        file_drafts += 1
             if meta.get("status") == "draft" and not blocks:
                 file_drafts += 1
             if file_drafts:
                 draft_files += 1
                 draft_blocks += file_drafts
-                age_days = (now - f.stat().st_mtime) / 86400
+                mtime = scan.mtime(f) if scan is not None else f.stat().st_mtime
+                age_days = (now - (mtime or now)) / 86400
                 if oldest_age_days is None or age_days > oldest_age_days:
                     oldest_age_days = age_days
         return len(files), draft_files, draft_blocks, oldest_age_days
@@ -268,24 +276,26 @@ class UnsyncedCheck:
 
     def run(self, ctx: CheckContext) -> CheckResult:
         from spool import sync_md
-        roots = [Path(r) for r in ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str]
+        roots = ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str
+        scan = ctx.extra.get("vault")            # FUT-020: shared walk + shared parse
         unsynced = 0
         approved = 0
-        for root in roots:
-            if not root.is_dir():
-                continue
-            for f in sorted(root.rglob("*.cards.md")):
+        for f in sync_md.collect_target_files(list(roots), scan=scan):
+            if scan is not None:
+                cards = scan.cards(f)
+            else:
                 try:
                     text = f.read_text(encoding="utf-8")
                 except (OSError, UnicodeDecodeError):
                     continue
                 meta, body = sync_md.parse_frontmatter(text)
-                for i, raw in enumerate(sync_md.split_card_blocks(body)):
-                    card = sync_md.parse_card_block(raw, i, meta)
-                    if card.status == "approved":
-                        approved += 1
-                        if card.anki_id is None:
-                            unsynced += 1
+                cards = [sync_md.parse_card_block(raw, i, meta)
+                         for i, raw in enumerate(sync_md.split_card_blocks(body))]
+            for card in cards:
+                if card.status == "approved":
+                    approved += 1
+                    if card.anki_id is None:
+                        unsynced += 1
         if unsynced:
             return _result(self, self.default_severity,
                            f"{unsynced}/{approved} approved cards have no anki-id — run anki-sync-md",
@@ -334,7 +344,7 @@ class CardQualityCheck:
     def run(self, ctx: CheckContext) -> CheckResult:
         from spool import lint
         roots = ctx.extra.get("scan_roots") or ctx.paths.scan_roots_str
-        report = lint.lint_paths(list(roots))
+        report = lint.lint_paths(list(roots), scan=ctx.extra.get("vault"))  # FUT-020
         counts = report.counts()
         data = {"files": report.files_scanned, "cards": report.cards_scanned,
                 "errors": counts["error"], "warns": counts["warn"],

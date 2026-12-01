@@ -32,20 +32,27 @@ from spool.core.checks import CheckContext, run_checks
 from spool.core.paths import Paths, default_paths
 
 
-def collect_drafts(paths: Paths, limit: int = 20) -> Dict[str, Any]:
+def collect_drafts(paths: Paths, limit: int = 20, scan=None) -> Dict[str, Any]:
     """md-only draft backlog (cheap; full pull classification is too slow live)."""
     from spool import sync_md
-    files = sync_md.collect_target_files(paths.scan_roots_str)
+    files = sync_md.collect_target_files(paths.scan_roots_str, scan=scan)
     drafts: List[Dict[str, Any]] = []
     unsynced = 0
     approved = 0
     for f in files:
-        try:
-            meta, body = sync_md.parse_frontmatter(f.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError):
-            continue  # REV-001: unreadable/invalid file degrades to skip, not section failure
-        for i, raw in enumerate(sync_md.split_card_blocks(body)):
-            card = sync_md.parse_card_block(raw, i, meta)
+        if scan is not None:                   # FUT-020: reuse the shared parse
+            got = scan.parsed(f)
+            if got is None:
+                continue
+            cards = scan.cards(f)
+        else:
+            try:
+                meta, body = sync_md.parse_frontmatter(f.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError):
+                continue  # REV-001: unreadable/invalid file degrades to skip, not section failure
+            cards = [sync_md.parse_card_block(raw, i, meta)
+                     for i, raw in enumerate(sync_md.split_card_blocks(body))]
+        for i, card in enumerate(cards):
             if card.status == "draft":
                 drafts.append({"file": str(f), "index": i, "deck": card.deck,
                                "preview": card.body[:120].replace("\n", " ")})
@@ -68,26 +75,31 @@ class Section:
     name: str
     ttl: float
     cheap: bool
-    fn: Callable[[AnkiGateway, Paths, int, str], Any]
+    fn: Callable[[AnkiGateway, Paths, int, str, Any], Any]
 
-    def compute(self, gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
-        return self.fn(gateway, paths, days, source)
+    def compute(self, gateway: AnkiGateway, paths: Paths, days: int, source: str,
+                scan: Any = None) -> Any:
+        return self.fn(gateway, paths, days, source, scan)
 
 
-def _sec_tiers(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+def _sec_tiers(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+               scan: Any = None) -> Any:
     from spool.core import tiers
     return tiers.tier_targets()
 
 
-def _sec_scheduler(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+def _sec_scheduler(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+                   scan: Any = None) -> Any:
     return gateway.scheduler()
 
 
-def _sec_nudge(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+def _sec_nudge(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+               scan: Any = None) -> Any:
     return nudge.build_nudge(gateway, days=days)
 
 
-def _sec_stats(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+def _sec_stats(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+               scan: Any = None) -> Any:
     rep = stats.build_report(gateway, days=days, horizon_days=7)
     return {
         "total_cards": rep.total_cards, "due_now": rep.due_now, "new_now": rep.new_now,
@@ -98,22 +110,25 @@ def _sec_stats(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> An
     }
 
 
-def _sec_doctor(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+def _sec_doctor(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+                scan: Any = None) -> Any:
     from spool import doctor
     ctx = CheckContext(paths=paths, gateway=gateway,
-                       extra={"scan_roots": paths.scan_roots_str})
+                       extra={"scan_roots": paths.scan_roots_str, "vault": scan})
     return run_checks(doctor.REGISTRY, ctx).to_dict()
 
 
-def _sec_lint(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
-    lr = lint.lint_paths(paths.scan_roots_str)
+def _sec_lint(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+              scan: Any = None) -> Any:
+    lr = lint.lint_paths(paths.scan_roots_str, scan=scan)
     return {"counts": lr.counts(), "files": lr.files_scanned,
             "cards": lr.cards_scanned,
             "top": [i.to_dict() for i in lr.issues[:15]]}
 
 
-def _sec_drafts(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
-    return collect_drafts(paths)
+def _sec_drafts(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+                scan: Any = None) -> Any:
+    return collect_drafts(paths, scan=scan)
 
 
 SECTIONS: Tuple[Section, ...] = (
@@ -165,9 +180,11 @@ def collect_dashboard(
     except Exception:  # REV-002: channel detection itself must not break never-raises
         source = "none"
     out["source"] = source
+    from spool.core import vault
+    scan = vault.open_scan(paths.scan_roots_str, ttl=0.0)   # fresh file list per collection
     for sec in SECTIONS:
         try:
-            out[sec.name] = sec.compute(gateway, paths, days, source)
+            out[sec.name] = sec.compute(gateway, paths, days, source, scan=scan)
         except Exception as exc:
             out[sec.name] = section_fallback(sec.name, exc, source)
     return out
