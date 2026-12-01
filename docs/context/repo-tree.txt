@@ -45,6 +45,7 @@
 │   │   ├── FUT-016-vibe-umbrella-cli.md
 │   │   ├── FUT-017-vibe-visual-tui.md
 │   │   ├── FUT-018-vibe-loom-web-ui.md
+│   │   ├── FUT-019-vibe-load-budget.md
 │   │   ├── OPS-001-vibe-merge-readiness-spool-due.md
 │   │   ├── OPS-004-vibe-design-bundle.md
 │   │   ├── PROF-001-gemini-study-profiles.md
@@ -112,6 +113,7 @@
 │   ├── design-bundle.sh
 │   ├── install-bin.sh
 │   ├── manage-decisions.py
+│   ├── perf-dashboard.py
 │   ├── README.md
 │   ├── run-tests.sh
 │   ├── task-worktree.sh
@@ -172,6 +174,7 @@
 │       ├── loom_hook.py
 │       ├── mcp_server.py
 │       ├── nudge.py
+│       ├── perf_budget.py
 │       ├── profile_adapter.py
 │       ├── profile_compiler.py
 │       ├── profiles.py
@@ -190,6 +193,7 @@
 │   ├── test_dashboard.py
 │   ├── test_image_occlusion.py
 │   ├── test_packaging.py
+│   ├── test_perf_budget.py
 │   ├── test_phase4c.py
 │   ├── test_phase4d.py
 │   ├── test_phase4e.py

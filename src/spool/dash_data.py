@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""
-dash_data.py - shared data layer for `spool-dashboard` (web) and `spool-tui` (curses).
+"""dash_data.py - shared data layer for `spool-dashboard` (web) and `spool-tui` (curses).
 
 Aggregates every spool telemetry source into ONE JSON-able dict via spool.core:
 nudge (due/leeches/alerts), stats (retention/forecast), doctor checks, lint,
 draft backlog. Pure aggregation over gateway + modules — unit-testable with a
 fixture DB. Both UIs render from this single payload.
+
+FUT-019: the sections are declared once here (name, TTL, cost class) so the
+dashboard can cache each one independently instead of recomputing the whole
+payload — see `SECTIONS`. `collect_dashboard` still builds the complete payload
+in one pass (TUI, CLI, tests, `GET /api/data` without `fast=1`).
 """
 
 from __future__ import annotations
@@ -18,8 +22,9 @@ if _SRC_ROOT not in _sys.path:
 
 
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from spool import lint, nudge, stats
 from spool.core.anki_gateway import AnkiGateway
@@ -52,6 +57,98 @@ def collect_drafts(paths: Paths, limit: int = 20) -> Dict[str, Any]:
             "unsynced_approved": unsynced, "top": drafts[:limit]}
 
 
+# ---------- sections (FUT-019) ----------
+# `ttl` is how long a computed value counts as fresh. Long TTLs belong to sources that
+# are expensive and change slowly (doctor probes AnkiConnect/add-ons, lint + drafts walk
+# every .cards.md); short TTLs to live counts the page polls for.
+# `cheap` sections may be computed inline on a cold fast-path request; expensive ones are
+# returned as `pending` and filled by a background refresh.
+@dataclass(frozen=True)
+class Section:
+    name: str
+    ttl: float
+    cheap: bool
+    fn: Callable[[AnkiGateway, Paths, int, str], Any]
+
+    def compute(self, gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+        return self.fn(gateway, paths, days, source)
+
+
+def _sec_tiers(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+    from spool.core import tiers
+    return tiers.tier_targets()
+
+
+def _sec_scheduler(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+    return gateway.scheduler()
+
+
+def _sec_nudge(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+    return nudge.build_nudge(gateway, days=days)
+
+
+def _sec_stats(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+    rep = stats.build_report(gateway, days=days, horizon_days=7)
+    return {
+        "total_cards": rep.total_cards, "due_now": rep.due_now, "new_now": rep.new_now,
+        "avg_review_ms": round(rep.avg_review_ms, 1),
+        "deck_retention": [d.to_dict() for d in rep.deck_retention[:30]],
+        "deck_retention_total": len(rep.deck_retention),
+        "forecast": [f.to_dict() for f in rep.forecast],
+    }
+
+
+def _sec_doctor(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+    from spool import doctor
+    ctx = CheckContext(paths=paths, gateway=gateway,
+                       extra={"scan_roots": paths.scan_roots_str})
+    return run_checks(doctor.REGISTRY, ctx).to_dict()
+
+
+def _sec_lint(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+    lr = lint.lint_paths(paths.scan_roots_str)
+    return {"counts": lr.counts(), "files": lr.files_scanned,
+            "cards": lr.cards_scanned,
+            "top": [i.to_dict() for i in lr.issues[:15]]}
+
+
+def _sec_drafts(gateway: AnkiGateway, paths: Paths, days: int, source: str) -> Any:
+    return collect_drafts(paths)
+
+
+SECTIONS: Tuple[Section, ...] = (
+    Section("tiers", 3600.0, True, _sec_tiers),
+    Section("scheduler", 60.0, True, _sec_scheduler),
+    Section("nudge", 5.0, False, _sec_nudge),
+    Section("stats", 5.0, False, _sec_stats),
+    Section("doctor", 900.0, False, _sec_doctor),
+    Section("lint", 300.0, False, _sec_lint),
+    Section("drafts", 60.0, False, _sec_drafts),
+)
+SECTION_BY_NAME = {s.name: s for s in SECTIONS}
+
+
+def section_fallback(name: str, exc: Exception, source: str) -> Any:
+    """Per-section degraded value — same shapes the UI already renders."""
+    msg = str(exc)
+    if name == "tiers":
+        return {}
+    if name == "scheduler":
+        return "unknown"
+    if name == "nudge":
+        return {"source": source, "due": 0, "leeches": [],
+                "retention_alerts": [], "error": msg}
+    if name == "stats":
+        return {"error": msg, "deck_retention": [], "forecast": []}
+    if name == "doctor":
+        return {"counts": {}, "results": [], "error": msg}
+    if name == "lint":
+        return {"counts": {"error": 0, "warn": 0}, "top": [], "error": msg}
+    if name == "drafts":
+        return {"drafts": 0, "error": msg}
+    return {"error": msg}
+
+
 def collect_dashboard(
     gateway: AnkiGateway,
     paths: Paths,
@@ -60,65 +157,19 @@ def collect_dashboard(
     top: int = 30,
     lint_issues: int = 15,
 ) -> Dict[str, Any]:
-    """One payload for both UIs. Never raises — every section degrades to source:'none'."""
+    """One complete payload for both UIs. Never raises — every section degrades."""
+    del horizon, top, lint_issues  # kept for call-compatibility; defaults live in SECTIONS
+    out: Dict[str, Any] = {"generated_at": int(time.time())}
     try:
         source = gateway.channel
     except Exception:  # REV-002: channel detection itself must not break never-raises
         source = "none"
-    out: Dict[str, Any] = {
-        "generated_at": int(time.time()),
-        "source": source,
-        "scheduler": "unknown",
-        "tiers": {},
-    }
-    from spool.core import tiers
-    out["tiers"] = tiers.tier_targets()
-
-    try:
-        out["scheduler"] = gateway.scheduler()
-    except Exception:
-        pass
-
-    try:
-        out["nudge"] = nudge.build_nudge(gateway, days=days)
-    except Exception as exc:
-        out["nudge"] = {"source": source, "due": 0, "leeches": [],
-                        "retention_alerts": [], "error": str(exc)}
-
-    try:
-        rep = stats.build_report(gateway, days=days, horizon_days=horizon)
-        out["stats"] = {
-            "total_cards": rep.total_cards, "due_now": rep.due_now, "new_now": rep.new_now,
-            "avg_review_ms": round(rep.avg_review_ms, 1),
-            "deck_retention": [d.to_dict() for d in rep.deck_retention[:top]],
-            "deck_retention_total": len(rep.deck_retention),
-            "forecast": [f.to_dict() for f in rep.forecast],
-        }
-    except Exception as exc:
-        out["stats"] = {"error": str(exc), "deck_retention": [], "forecast": []}
-
-    try:
-        ctx = CheckContext(paths=paths, gateway=gateway,
-                           extra={"scan_roots": paths.scan_roots_str})
-        from spool import doctor
-        rep = run_checks(doctor.REGISTRY, ctx)
-        out["doctor"] = rep.to_dict()
-    except Exception as exc:
-        out["doctor"] = {"counts": {}, "results": [], "error": str(exc)}
-
-    try:
-        lr = lint.lint_paths(paths.scan_roots_str)
-        out["lint"] = {"counts": lr.counts(), "files": lr.files_scanned,
-                       "cards": lr.cards_scanned,
-                       "top": [i.to_dict() for i in lr.issues[:lint_issues]]}
-    except Exception as exc:
-        out["lint"] = {"counts": {"error": 0, "warn": 0}, "top": [], "error": str(exc)}
-
-    try:
-        out["drafts"] = collect_drafts(paths)
-    except Exception as exc:
-        out["drafts"] = {"drafts": 0, "error": str(exc)}
-
+    out["source"] = source
+    for sec in SECTIONS:
+        try:
+            out[sec.name] = sec.compute(gateway, paths, days, source)
+        except Exception as exc:
+            out[sec.name] = section_fallback(sec.name, exc, source)
     return out
 
 

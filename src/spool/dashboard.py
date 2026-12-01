@@ -9,6 +9,15 @@ dash_data.collect_dashboard (nudge + stats + doctor + lint + drafts).
 The page polls /api/data every 10s. If `web/` is missing (e.g. a wheel built
 without assets) a tiny inline fallback still exposes the JSON API.
 
+FUT-019 (load budget): a full collection measured 28.8s cold (doctor 11s, drafts
+4.7s, lint 4.0s), and the old 5s whole-payload TTL was shorter than the 10s poll,
+so the server recomputed everything forever. Sections are now cached
+independently (`SectionStore`): `GET /api/data` stays complete (TUI, curl, tests)
+while `GET /api/data?fast=1` never blocks — it answers from cache, marks
+not-yet-computed sections as `pending`, and refreshes them in background threads
+(single-flight). Responses carry `Server-Timing` per section, `X-Cache`, and an
+`ETag` so unchanged payloads revalidate to `304`.
+
 Hardening (REV-001): query-string `?days=` is honored per request (clamped),
 `/api/*` routes match exactly, path resolution is guarded against null bytes /
 symlink escapes / IO races, API responses are `Cache-Control: no-store`, all
@@ -26,6 +35,7 @@ if _SRC_ROOT not in _sys.path:
 
 
 import argparse
+import hashlib
 import json
 import sys
 import threading
@@ -53,11 +63,12 @@ class ThreadingHTTPServer(ThreadingHTTPServer):  # type: ignore[misc, valid-type
         if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
             return  # client went away mid-response — not a server error
         super().handle_error(request, client_address)
-from spool.dash_data import build_gateway, collect_dashboard
+from spool.dash_data import (SECTIONS, SECTION_BY_NAME, Section, build_gateway,
+                             collect_dashboard, section_fallback)
 
 DEFAULT_PORT = 8090
 MAX_DAYS = 3650
-CACHE_TTL = 5.0  # seconds; the page polls every 10s
+SOURCE_TTL = 60.0  # gateway.channel() is a probe: cache it
 
 WEB_DIR = _Path(__file__).resolve().parent / "web"
 
@@ -82,49 +93,237 @@ FALLBACK_HTML = """<!doctype html><meta charset="utf-8"><title>spool dashboard</
 </body>"""
 
 
-class PayloadCache:
-    """Tiny thread-safe TTL cache for /api/data payloads."""
+class SectionStore:
+    """Per-section payload cache: TTL freshness, stale-while-revalidate,
+    single-flight background refresh, and per-section timings.
 
-    def __init__(self, ttl: float = CACHE_TTL) -> None:
-        self.ttl = ttl
+    Two assembly modes, both from the same cache:
+
+    * `wait=True` (plain `GET /api/data`) — every section is returned; a stale or
+      missing one is computed inline, so the payload is always complete. This is the
+      contract the TUI, curl and the existing tests rely on.
+    * `wait=False` (`GET /api/data?fast=1`) — never blocks: cached values are served at
+      any age, missing cheap sections are computed inline, missing expensive ones are
+      reported in `pending` and filled by daemon threads.
+
+    Single-flight is keyed by (section, days): concurrent requests can never run the
+    same expensive collection twice, and a background refresh never duplicates work.
+    """
+
+    def __init__(self, sections=SECTIONS, clock: Callable[[], float] = time.monotonic,
+                 start_thread: Optional[Callable[[Callable[[], None]], None]] = None) -> None:
+        self.sections = {s.name: s for s in sections}
+        self._clock = clock
+        self._start_thread = start_thread or self._thread_start
         self._lock = threading.Lock()
-        self._key: Optional[tuple] = None
-        self._ts = 0.0
-        self._value: Any = None
+        self._values: Dict[str, Any] = {}
+        self._ts: Dict[str, float] = {}
+        self._days: Dict[str, int] = {}
+        self._locks: Dict[tuple, threading.Lock] = {}
+        self._inflight: set = set()   # keys with a worker running or queued
 
-    def get(self, key: tuple, factory: Callable[[], Any]) -> Any:
+    # -- internals -------------------------------------------------------
+    @staticmethod
+    def _thread_start(fn: Callable[[], None]) -> None:
+        t = threading.Thread(target=fn, daemon=True)
+        t.start()
+
+    def _age(self, name: str) -> Optional[float]:
+        ts = self._ts.get(name)
+        return None if ts is None else self._clock() - ts
+
+    def _fresh(self, sec: Section, days: int) -> bool:
+        age = self._age(sec.name)
+        return age is not None and age < sec.ttl and self._days.get(sec.name) == days
+
+    def _compute(self, sec: Section, gateway: Any, paths: Any, days: int, source: str) -> Any:
+        try:
+            return sec.compute(gateway, paths, days, source)
+        except Exception as exc:  # never raises: sections degrade independently
+            return section_fallback(sec.name, exc, source)
+
+    def _key_lock(self, key: tuple) -> threading.Lock:
         with self._lock:
-            if self._key == key and (time.monotonic() - self._ts) < self.ttl and self._value is not None:
-                return self._value
-            value = factory()
-            self._key, self._ts, self._value = key, time.monotonic(), value
-            return value
+            lock = self._locks.get(key)
+            if lock is None:
+                lock = self._locks[key] = threading.Lock()
+            return lock
+
+    def _refresh(self, sec: Section, gateway: Any, paths: Any, days: int,
+                 source: Optional[str], force: bool = False) -> None:
+        """Compute one section under its single-flight key lock.
+
+        `force=False` (the complete path) re-checks freshness after acquiring the lock, so
+        a concurrent request that just computed the value is not recomputed. A waiter
+        blocks until the in-flight compute finishes — that is what keeps the complete
+        payload complete even when a fast path started the same section first.
+        """
+        key = (sec.name, days)
+        with self._key_lock(key):
+            if not force and self._fresh(sec, days):
+                return
+            value = self._compute(sec, gateway, paths, days, source or "none")
+            with self._lock:
+                self._values[sec.name] = value
+                self._ts[sec.name] = self._clock()
+                self._days[sec.name] = days
+
+    def _refresh_async(self, sec: Section, gateway: Any, paths: Any, days: int,
+                       source: Optional[str]) -> None:
+        """Queue a background refresh unless one is already running for this key.
+
+        The `_inflight` set is the *spawn* guard (40 polls must not mean 40 threads); the
+        per-key lock inside `_refresh` is the *work* guard. `force=False` means a worker
+        that waited on the lock skips the compute when the value just became fresh.
+        """
+        key = (sec.name, days)
+        with self._lock:
+            if key in self._inflight:
+                return
+            self._inflight.add(key)
+
+        def run() -> None:
+            try:
+                self._refresh(sec, gateway, paths, days, source)
+            finally:
+                with self._lock:
+                    self._inflight.discard(key)
+
+        self._start_thread(run)
+
+    def source(self, gateway_factory: Callable[[], Any], wait: bool = True) -> Optional[str]:
+        """Cached gateway.channel() probe.
+
+        The probe talks to AnkiConnect (~50-330ms observed), so a stale-but-known value is
+        served as-is on the fast path and refreshed in the background; only a completely
+        unknown source blocks.
+        """
+        age = self._age("source")
+        if age is not None and (age < SOURCE_TTL or not wait):
+            if age >= SOURCE_TTL:
+                self._start_thread(lambda: self.source(gateway_factory, wait=True))
+            return self._values["source"]
+        if not wait:
+            # unknown source on the fast path: answer now, probe in the background
+            self._start_thread(lambda: self.source(gateway_factory, wait=True))
+            return None
+        try:
+            value = gateway_factory().channel
+        except Exception:
+            value = "none"
+        with self._lock:
+            self._values["source"] = value
+            self._ts["source"] = self._clock()
+        return value
+
+    # -- assembly --------------------------------------------------------
+    def payload(self, gateway_factory: Callable[[], Any], paths: Any, days: int,
+                wait: bool = True) -> Any:
+        t0 = time.perf_counter()
+        out: Dict[str, Any] = {"generated_at": int(time.time())}
+        timings: Dict[str, float] = {}
+        pending = []
+        computed: list = []
+        source = self.source(gateway_factory, wait=wait)
+        if source:
+            out["source"] = source
+        gateway = None
+
+        def gw() -> Any:
+            nonlocal gateway
+            if gateway is None:
+                gateway = gateway_factory()
+            return gateway
+
+        for sec in self.sections.values():
+            hit = self._values.get(sec.name) if self._days.get(sec.name) == days else None
+            fresh = self._fresh(sec, days)
+            if fresh or (hit is not None and not wait):
+                out[sec.name] = hit
+                timings[sec.name] = 0.0
+                if not fresh:
+                    self._refresh_async(sec, gw(), paths, days, source)  # SWR
+                continue
+            if not wait and not sec.cheap:
+                pending.append(sec.name)          # never block the fast path
+                self._refresh_async(sec, gw(), paths, days, source)
+                continue
+            sec_t0 = time.perf_counter()
+            self._refresh(sec, gw(), paths, days, source)
+            timings[sec.name] = round((time.perf_counter() - sec_t0) * 1000, 1)
+            computed.append(sec.name)
+            out[sec.name] = self._values.get(sec.name)
+
+        out["pending"] = pending
+        timings["total"] = round((time.perf_counter() - t0) * 1000, 1)
+        out["_timings"] = timings    # both stripped before serialisation
+        out["_computed"] = computed
+        return out
+
+    def warm(self, gateway_factory: Callable[[], Any], paths: Any, days: int) -> None:
+        """Fire one background refresh per stale/missing section, in parallel.
+
+        Sequential warming let the slowest section (doctor, measured >100s under
+        AnkiConnect contention) delay lint and drafts behind it; one thread per section
+        means every section lands as soon as its own source answers.
+        """
+        gateway = gateway_factory()
+        source = self.source(gateway_factory)
+        for sec in self.sections.values():
+            if not self._fresh(sec, days):
+                self._refresh_async(sec, gateway, paths, days, source)
+
+    def ages(self) -> Dict[str, Any]:
+        with self._lock:
+            return {name: (None if ts is None else round(self._clock() - ts, 1))
+                    for name, ts in self._ts.items()}
 
 
 def make_handler(days: int, paths: Optional[Paths] = None,
                  gateway_factory: Optional[Callable[[], Any]] = None,
-                 cache: Optional[PayloadCache] = None,
-                 web_dir: Optional[_Path] = None):
-    """Build the request handler. `paths`/`gateway_factory`/`web_dir` are injectable
-    so tests can serve /api/data and statics hermetically (REV-001/002)."""
+                 store: Optional[SectionStore] = None,
+                 web_dir: Optional[_Path] = None,
+                 sections: Optional[tuple] = None):
+    """Build the request handler. `paths`/`gateway_factory`/`web_dir`/`store` are
+    injectable so tests can serve /api/data and statics hermetically (REV-001/002)."""
     paths = paths or default_paths()
     web = web_dir or WEB_DIR  # REV-002: no module-global mutation in tests
     gateway_factory = gateway_factory or (lambda: build_gateway(paths))  # REV-002: use injected paths
-    cache = cache or PayloadCache()
+    store = store or SectionStore(sections or SECTIONS)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args) -> None:
             return
 
-        def _json(self, obj: Any, code: int = 200) -> None:
-            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        def _send(self, body: bytes, code: int, ctype: str, cache: str,
+                  extra: Optional[Dict[str, str]] = None) -> None:
             self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
+
+        def _json(self, obj: Any, code: int = 200,
+                  extra: Optional[Dict[str, str]] = None,
+                  cache: str = "no-store") -> None:
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            etag = '"%s"' % hashlib.sha256(body).hexdigest()[:16]
+            headers = dict(extra or {})
+            headers["ETag"] = etag
+            if code == 200 and self.headers.get("If-None-Match") == etag:
+                # FUT-019: unchanged payload -> revalidate to 304, no body on the wire
+                self.send_response(304)
+                self.send_header("Cache-Control", cache)
+                self.send_header("ETag", etag)
+                for k, v in (extra or {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                return
+            self._send(body, code, "application/json; charset=utf-8", cache, headers)
 
         def _file(self, body: bytes, ctype: str, no_store: bool) -> None:
             self.send_response(200)
@@ -162,17 +361,31 @@ def make_handler(days: int, paths: Optional[Paths] = None,
             elif path == "/favicon.ico":
                 self._serve_web("assets/brand/favicon-dark.svg")
             elif path == "/api/health":
-                self._json({"ok": True})
+                self._json({"ok": True, "days": days, "sections": store.ages()})
             elif path == "/api/data":
-                q_days = parse_qs(split.query).get("days")
+                qs = parse_qs(split.query)
+                q_days = qs.get("days")
                 req_days = days
                 if q_days:
                     try:
                         req_days = max(1, min(MAX_DAYS, int(q_days[0])))
                     except (ValueError, IndexError):
                         req_days = days
-                self._json(cache.get(("data", req_days), lambda: collect_dashboard(
-                    gateway_factory(), paths, days=req_days)))
+                fast = (qs.get("fast") or ["0"])[0] not in ("0", "", "false", "no")
+                payload = store.payload(gateway_factory, paths, req_days, wait=not fast)
+                timings = payload.pop("_timings", {})
+                computed = payload.pop("_computed", [])
+                server_timing = ", ".join(f"{name};dur={dur}" for name, dur in timings.items())
+                if computed:
+                    xcache = "miss"
+                elif payload.get("pending"):
+                    xcache = "cold"        # nothing computed inline, but sections are queued
+                else:
+                    xcache = "hit"
+                self._json(payload, extra={
+                    "Server-Timing": server_timing,
+                    "X-Cache": xcache,
+                }, cache="no-cache")
             else:
                 self._serve_web(path)
 
@@ -196,7 +409,15 @@ def main(argv: Optional[list] = None) -> int:
     args.days = max(1, min(MAX_DAYS, args.days))  # REV-002: clamp CLI default too
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"spool-dashboard: WARNING binding non-loopback {args.host} — the dashboard has no auth", flush=True)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(args.days))
+    paths = default_paths()
+    store = SectionStore()
+    if not args.once:
+        # FUT-019: fill every section in the background so the first tab never pays the
+        # cold collection (28.8s measured); requests during warm-up get `pending` instead.
+        threading.Thread(target=lambda: store.warm(lambda: build_gateway(paths), paths, args.days),
+                         daemon=True).start()
+    server = ThreadingHTTPServer((args.host, args.port),
+                                 make_handler(args.days, paths=paths, store=store))
     server.daemon_threads = True  # REV-002: stalled socket must not block Ctrl-C
     print(f"spool-dashboard on http://{args.host}:{args.port} (Ctrl-C to stop)", flush=True)
     try:
