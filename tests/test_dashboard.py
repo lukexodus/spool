@@ -157,6 +157,35 @@ class TuiVisualTests(unittest.TestCase):
         gw = AnkiGateway(paths=self.paths, base_url="http://127.0.0.1:1", live_timeout=0.2)
         return dash_data.collect_dashboard(gw, self.paths, days=30)
 
+    def test_non_blocking_frame_says_collecting(self) -> None:
+        """FUT-021: a cold TUI frame renders from the cache and names what is still coming
+        instead of blocking on the full collection (measured 91s for --print on live Anki)."""
+        import io
+        from contextlib import redirect_stdout
+        gw = AnkiGateway(paths=self.paths, base_url="http://127.0.0.1:1", live_timeout=0.2)
+        buf = io.StringIO()
+        started = time.perf_counter()
+        with redirect_stdout(buf):
+            rc = tui.main(["--print", "--no-wait", "--screen", "leeches"],
+                          paths=self.paths, gateway_factory=lambda paths: gw)
+        first_frame_ms = (time.perf_counter() - started) * 1000
+        out = buf.getvalue()
+        self.assertEqual(rc, 0)
+        self.assertIn("collecting", out)
+        self.assertIn("spool-tui", out.splitlines()[0])
+        self.assertLess(first_frame_ms, 2000, f"first frame took {first_frame_ms:.0f}ms")
+
+    def test_complete_print_frame_never_says_collecting(self) -> None:
+        gw = AnkiGateway(paths=self.paths, base_url="http://127.0.0.1:1", live_timeout=0.2)
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = tui.main(["--print", "--screen", "overview"],
+                          paths=self.paths, gateway_factory=lambda paths: gw)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("collecting", buf.getvalue())
+
     def test_panels_bars_sparklines_tabs_footer(self) -> None:
         d = self._d()
         for view in tui.VIEWS:

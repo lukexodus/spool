@@ -29,11 +29,13 @@ if _SRC_ROOT not in _sys.path:
 
 import argparse
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from spool.core.paths import default_paths
+from spool.dash_cache import SectionStore
 from spool.dash_data import build_gateway, collect_dashboard
 
 VIEWS = ["overview", "decks", "forecast", "leeches", "drafts", "doctor", "lint"]
@@ -101,7 +103,8 @@ def _fits(a: int, b: int, width: int, gap: int = 1) -> bool:
 
 def render_header(d: Dict[str, Any], view: str, width: int) -> List[str]:
     ts = time.strftime("%H:%M:%S", time.localtime(d.get("generated_at", 0)))
-    src = str(d.get("source") or "none")
+    # an unknown source on the non-blocking first frame means "not probed yet", not "dead"
+    src = str(d.get("source") or ("connecting" if d.get("pending") else "none"))
     sched = str(d.get("scheduler") or "?")
     line1 = f"◈ spool-tui — {VIEW_TITLES.get(view, view)} · {src}/{sched} · {ts}"
     # tab bar: active view in brackets, loom-style; compact digits when narrow
@@ -279,9 +282,34 @@ def render_lint_rows(li: Dict[str, Any], width: int) -> List[str]:
     return _panel("LINT · CARD QUALITY (L1–L8)", body, width - 2)
 
 
+VIEW_SECTIONS = {
+    "overview": ("nudge", "stats", "doctor"),
+    "decks": ("stats",),
+    "forecast": ("stats",),
+    "leeches": ("nudge",),
+    "drafts": ("drafts",),
+    "doctor": ("doctor",),
+    "lint": ("lint",),
+}
+
+
+def _pending(d: Dict[str, Any]) -> List[str]:
+    return [p for p in (d.get("pending") or []) if p]
+
+
+def _collecting_line(d: Dict[str, Any]) -> str:
+    pending = _pending(d)
+    return f"  ◐ collecting {', '.join(pending)} — the rest is already live, r refreshes"
+
+
 def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
     header = render_header(d, view, width)
-    if view == "overview":
+    pending = set(_pending(d))
+    needs = VIEW_SECTIONS.get(view, ())
+    if needs and all((s in pending) or (d.get(s) is None) for s in needs):
+        # nothing usable for this view yet: say so instead of drawing zeros
+        body = [_collecting_line(d)]
+    elif view == "overview":
         body = render_overview(d, width)
     elif view == "decks":
         st = d.get("stats") or {}
@@ -304,6 +332,8 @@ def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
         sec = d.get(name)
         if isinstance(sec, dict) and sec.get("error"):
             body = [f"  ! {name}: {sec['error']}"] + body
+    if pending and not (needs and all((s in pending) or (d.get(s) is None) for s in needs)):
+        body = [_collecting_line(d)] + body
     footer = ["─" * max(20, width - 1),
               "keys: 1-7 views · Tab next · r refresh · j/k scroll · q quit"]
     return header + body + footer
@@ -365,6 +395,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--screen", default="overview", choices=VIEWS, help="initial view")
     p.add_argument("--print", action="store_true",
                    help="render one frame to stdout and exit (headless/testing)")
+    p.add_argument("--no-wait", action="store_true",
+                   help="render from the section cache without waiting for slow sections "
+                        "(they show as 'collecting'); interactive mode is always non-blocking")
     return p
 
 
@@ -372,8 +405,23 @@ def main(argv: Optional[list] = None, paths: Optional[Any] = None,
          gateway_factory: Optional[Any] = None) -> int:
     args = build_parser().parse_args(argv)
     paths = paths or default_paths()  # REV-001: injectable for hermetic tests
-    gw = gateway_factory(paths) if gateway_factory else build_gateway(paths)  # REV-002: dead-end gateway in tests
-    data = collect_dashboard(gw, paths, days=args.days)
+
+    def gw() -> Any:
+        # REV-002: tests inject a dead-end gateway; never a module global
+        return gateway_factory(paths) if gateway_factory else build_gateway(paths)
+
+    store = SectionStore()
+
+    def payload(wait: bool) -> Dict[str, Any]:
+        d = store.payload(gw, paths, args.days, wait=wait)
+        d.pop("_timings", None)
+        d.pop("_computed", None)
+        return d
+
+    # FUT-021: --print keeps the complete payload by default (scripts/tests want a full
+    # frame); --no-wait and the interactive TUI answer from the cache immediately and let
+    # the slow sections land in the background.
+    data = payload(wait=args.print and not args.no_wait)
     if args.print:
         width = 110
         for line in render_view(args.screen, data, width):
@@ -384,15 +432,14 @@ def main(argv: Optional[list] = None, paths: Optional[Any] = None,
         return 2
     import curses
     view_idx = VIEWS.index(args.screen) if args.screen in VIEWS else 0
+    threading.Thread(target=lambda: store.warm(gw, paths, args.days), daemon=True).start()
 
     def run(stdscr):
         import curses as c
         _init_colors(c)
 
-        def refresh():
-            gw2 = gateway_factory(paths) if gateway_factory else build_gateway(paths)
-            state["data"] = collect_dashboard(gw2, paths, days=args.days)
-            state["off"] = 0
+        def refresh() -> None:
+            state["data"] = payload(wait=False)   # never blocks: cache + pending
 
         state = {"idx": view_idx, "data": data, "off": 0}
         try:
@@ -418,7 +465,15 @@ def main(argv: Optional[list] = None, paths: Optional[Any] = None,
             except Exception:
                 pass
             stdscr.refresh()
+            pending_now = bool(_pending(state["data"]))
+            try:
+                stdscr.timeout(2000 if pending_now else 10000)
+            except Exception:
+                pass
             ch = stdscr.getch()
+            if ch == -1:            # tick: nothing pressed, just re-read the cache
+                state["data"] = payload(wait=False)
+                continue
             if ch in (ord("q"), 27):
                 break
             elif ch == ord("r"):

@@ -177,6 +177,7 @@ spool-dashboard                          # http://127.0.0.1:8090   (alias: anki-
 spool-dashboard --port 8091 --days 60    # different port / revlog window
 spool-dashboard --once                   # serve a single request, then exit (smoke test)
 spool-tui                                # curses dashboard        (alias: anki-tui)
+spool-tui --no-wait                      # first frame from cache, no blocking (FUT-021)
 spool-tui --print --screen leeches       # headless frame, for scripts/logs
 ```
 
@@ -206,5 +207,5 @@ spool-tui --print --screen leeches       # headless frame, for scripts/logs
 ## 6. Testing
 
 ```bash
-python3 -m unittest discover -s tests -v    # 205 tests, hermetic (mock servers + fixture DBs)
+python3 -m unittest discover -s tests -v    # 207 tests, hermetic (mock servers + fixture DBs)
 ```
