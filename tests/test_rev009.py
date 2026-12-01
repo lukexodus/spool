@@ -304,6 +304,12 @@ class VacuousAssertTests(unittest.TestCase):
 
 
 class ScriptCwdTests(unittest.TestCase):
+    def test_task_worktree_sh_targets_the_main_checkout(self) -> None:
+        """F13: run from inside a task worktree, the script derived `<repo>-<ID>-<ID>`."""
+        script = (REPO / "scripts" / "task-worktree.sh").read_text(encoding="utf-8")
+        self.assertIn("worktree list --porcelain", script)
+        self.assertIn('REPO_ROOT="$(cd "$MAIN_ROOT" && pwd)"', script)
+
     def test_apc_bundle_resolves_the_repo_from_bash_source(self) -> None:
         """F12: profiles are repo-relative, so the script must cd to its own checkout."""
         script = (REPO / "scripts" / "apc-bundle.sh").read_text(encoding="utf-8")

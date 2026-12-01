@@ -6,6 +6,15 @@ set -euo pipefail
 
 # REV-006: resolve from this script's location, not the caller's cwd
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# REV-009 (F13): when this script runs from inside a task worktree, REPO_ROOT is
+# `../spool-<TASK-ID>` — deriving REPO_NAME from it produced `<repo>-<ID>-<ID>` and
+# every command reported "worktree does not exist". Always target the MAIN checkout.
+if git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  MAIN_ROOT="$(git -C "$REPO_ROOT" worktree list --porcelain | awk 'NR==1{sub(/^worktree /,""); print}')"
+  if [[ -n "$MAIN_ROOT" && -d "$MAIN_ROOT" ]]; then
+    REPO_ROOT="$(cd "$MAIN_ROOT" && pwd)"
+  fi
+fi
 REPO_NAME="$(basename "$REPO_ROOT")"
 # REV-007 (F9): git calls below must operate on the checkout this script lives
 # in, never on the caller's cwd.
