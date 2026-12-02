@@ -104,7 +104,7 @@ def _sec_stats(gateway: AnkiGateway, paths: Paths, days: int, source: str,
     return {
         "total_cards": rep.total_cards, "due_now": rep.due_now, "new_now": rep.new_now,
         "avg_review_ms": round(rep.avg_review_ms, 1),
-        "deck_retention": [d.to_dict() for d in rep.deck_retention[:30]],
+        "deck_retention": [d.to_dict() for d in rep.deck_retention],
         "deck_retention_total": len(rep.deck_retention),
         "forecast": [f.to_dict() for f in rep.forecast],
     }
@@ -121,9 +121,13 @@ def _sec_doctor(gateway: AnkiGateway, paths: Paths, days: int, source: str,
 def _sec_lint(gateway: AnkiGateway, paths: Paths, days: int, source: str,
               scan: Any = None) -> Any:
     lr = lint.lint_paths(paths.scan_roots_str, scan=scan)
-    return {"counts": lr.counts(), "files": lr.files_scanned,
+    rule_counts: Dict[str, int] = {}
+    for issue in lr.issues:
+        rule_counts[issue.rule] = rule_counts.get(issue.rule, 0) + 1
+    ordered = sorted(lr.issues, key=lambda i: 0 if str(i.severity).lower() == "error" else 1)
+    return {"counts": lr.counts(), "rule_counts": rule_counts, "files": lr.files_scanned,
             "cards": lr.cards_scanned,
-            "top": [i.to_dict() for i in lr.issues[:15]]}
+            "top": [i.to_dict() for i in ordered[:200]]}
 
 
 def _sec_drafts(gateway: AnkiGateway, paths: Paths, days: int, source: str,
@@ -158,7 +162,7 @@ def section_fallback(name: str, exc: Exception, source: str) -> Any:
     if name == "doctor":
         return {"counts": {}, "results": [], "error": msg}
     if name == "lint":
-        return {"counts": {"error": 0, "warn": 0}, "top": [], "error": msg}
+        return {"counts": {"error": 0, "warn": 0}, "rule_counts": {}, "top": [], "error": msg}
     if name == "drafts":
         return {"drafts": 0, "error": msg}
     return {"error": msg}

@@ -704,6 +704,153 @@ class SectionStoreTests(unittest.TestCase):
             root = ET.fromstring(f.read_text(encoding="utf-8"))  # must parse
             self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg", f.name)
 
+    def test_dash002_logos_spacing_and_soft_tokens(self) -> None:
+        for name in ("logo-dark.svg", "logo-light.svg"):
+            svg = (dashboard.WEB_DIR / "assets" / "brand" / name).read_text(encoding="utf-8")
+            self.assertIn('viewBox="0 0 124.4 32"', svg, name)
+            self.assertIn('transform="translate(4.4 0)"', svg, name)
+            self.assertNotIn("#e2552d", svg.lower(), name)
+
+        css = (dashboard.WEB_DIR / "styles.css").read_text(encoding="utf-8")
+        dark_block = css.split('html[data-theme="dark"]{')[1].split("}")[0]
+        light_block = css.split('html[data-theme="light"]{')[1].split("}")[0]
+        self.assertIn("--bad-soft", dark_block)
+        self.assertIn("--ok-soft", dark_block)
+        self.assertIn("--bad-soft", light_block)
+        self.assertIn("--ok-soft", light_block)
+        self.assertIn(".ill-dark", css)
+        self.assertIn(".ill-light", css)
+
+    def test_dash002_web_ux_filters_icons_and_formatters(self) -> None:
+        js = (dashboard.WEB_DIR / "app.js").read_text(encoding="utf-8")
+        for token in (
+            "fmtMinutes",
+            "copy-btn",
+            "selectionStart",
+            "deck-q",
+            "lint-q",
+            "lint-sev",
+            "lint-rule",
+            "empty-drafts",
+            "empty-leeches",
+            "error",
+            "offline",
+            "today (incl. backlog)",
+        ):
+            self.assertIn(token, js, token)
+
+    def test_dash002_data_unbounded_decks_and_errors_first_lint(self) -> None:
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from spool import dash_data
+
+        fake_decks = [
+            SimpleNamespace(to_dict=lambda i=i: {"deck": f"Deck::{i}", "reviews": i, "retention": 0.9})
+            for i in range(45)
+        ]
+        fake_rep = SimpleNamespace(
+            total_cards=100, due_now=5, new_now=2, avg_review_ms=100.0,
+            deck_retention=fake_decks, forecast=[],
+        )
+        with patch.object(dash_data.stats, "build_report", return_value=fake_rep):
+            res = dash_data._sec_stats(None, SimpleNamespace(), 30, "sqlite-ro")  # type: ignore[arg-type]
+        self.assertEqual(len(res["deck_retention"]), 45)
+        self.assertEqual(res["deck_retention_total"], 45)
+
+        fake_issues = [
+            SimpleNamespace(rule="L2", severity="warn", to_dict=lambda idx=i: {"rule": "L2", "severity": "warn", "file": f"w{idx}.md", "index": idx, "message": "w"})
+            for i in range(210)
+        ] + [
+            SimpleNamespace(rule="L1", severity="error", to_dict=lambda idx=i: {"rule": "L1", "severity": "error", "file": f"e{idx}.md", "index": idx, "message": "e"})
+            for i in range(3)
+        ]
+        fake_lr = SimpleNamespace(
+            issues=fake_issues,
+            counts=lambda: {"error": 3, "warn": 210},
+            files_scanned=10,
+            cards_scanned=50,
+        )
+        fake_paths = SimpleNamespace(scan_roots_str=[])
+        with patch.object(dash_data.lint, "lint_paths", return_value=fake_lr):
+            lint_res = dash_data._sec_lint(None, fake_paths, 30, "sqlite-ro")  # type: ignore[arg-type]
+        self.assertEqual(lint_res["rule_counts"], {"L2": 210, "L1": 3})
+        self.assertEqual(len(lint_res["top"]), 200)
+        self.assertEqual([x["severity"] for x in lint_res["top"][:3]], ["error", "error", "error"])
+
+    def test_dash002_tui_leech_typo_coloring_pinning_and_filters(self) -> None:
+        from spool import tui
+
+        d = {
+            "source": "sqlite-ro",
+            "scheduler": "fsrs",
+            "generated_at": 1700000000,
+            "stats": {
+                "due_now": 12,
+                "new_now": 5,
+                "total_cards": 100,
+                "deck_retention": [
+                    {"deck": "Languages::Spanish", "tier": "Languages", "target_retention": 0.9, "retention": 0.92, "again_rate": 0.05, "reviews": 40, "due_now": 4},
+                    {"deck": "Tech::Python", "tier": "Tech", "target_retention": 0.85, "retention": 0.75, "again_rate": 0.12, "reviews": 20, "due_now": 8},
+                ] + [
+                    {"deck": f"Tech::Extra{i}", "tier": "Tech", "target_retention": 0.85, "retention": 0.88, "again_rate": 0.04, "reviews": 10, "due_now": 1}
+                    for i in range(15)
+                ],
+                "deck_retention_total": 17,
+                "forecast": [{"day_offset": 0, "due_reviews": 10, "due_new": 2, "est_minutes": 15.0}],
+            },
+            "nudge": {
+                "due": 12,
+                "leeches": [{"note_id": 1234567890, "deck": "Languages::Spanish", "lapses": 5, "preview": "hablar"}],
+                "retention_alerts": [],
+            },
+            "drafts": {"drafts": 0, "unsynced_approved": 0, "files": 1, "top": []},
+            "doctor": {"counts": {"pass": 10, "warn": 0, "fail": 0, "skip": 0}, "results": []},
+            "lint": {
+                "counts": {"error": 1, "warn": 1},
+                "cards": 50,
+                "files": 3,
+                "top": [
+                    {"severity": "error", "rule": "L1", "file": "es.cards.md", "index": 0, "message": "Missing answer"},
+                    {"severity": "warn", "rule": "L3", "file": "py.cards.md", "index": 1, "message": "Long cloze"},
+                ],
+            },
+        }
+        leeches_txt = "\n".join(tui.render_view("leeches", d, 100))
+        self.assertIn("LAW 5 · LEECH REPAIR", leeches_txt)
+        self.assertNotIn("LEACH REPAIR", leeches_txt)
+
+        # FAIL=0 must NOT highlight as bad (4), and inner box row text must not dim (5)
+        ok_row = "│ ✓ PASS=10  ⚠ WARN=0  ✗ FAIL=0   │"
+        spans_ok = tui.style_line_spans(ok_row)
+        self.assertFalse(any(st == tui.STYLE_BAD_BOLD for _, st in spans_ok), spans_ok)
+        self.assertTrue(any(st == tui.STYLE_DIM and "│" in seg for seg, st in spans_ok))
+        normal_row = "│ normal metric text              │"
+        self.assertTrue(
+            any(st == tui.STYLE_NORMAL and "normal metric text" in seg for seg, st in tui.style_line_spans(normal_row))
+        )
+
+        bad_row = "│ ✗ FAIL=2   ✗ errors=3           │"
+        self.assertTrue(any(st == tui.STYLE_BAD_BOLD for _, st in tui.style_line_spans(bad_row)))
+
+        # Pinned 3-line header and 2-line footer + narrow width=70 safety + filters & overlay
+        st = tui.TuiState(filter_query="spanish", tier_filter="Languages")
+        deck_lines = tui.render_view("decks", d, 70, state=st)
+        for ln in deck_lines:
+            self.assertLessEqual(len(ln.rstrip()), 70)
+        hdr, body, ftr, clamped_off = tui.layout_frame(deck_lines, 12, 70, 99)
+        self.assertEqual(len(hdr), 3)
+        self.assertEqual(len(ftr), 2)
+        self.assertGreaterEqual(len(body), 1)
+        self.assertLessEqual(clamped_off, max(0, len(deck_lines) - 5))
+
+        lint_st = tui.TuiState(lint_errors_only=True)
+        lint_filt = tui.apply_view_filters("lint", d, lint_st)
+        self.assertTrue(all(x["severity"] == "error" for x in lint_filt["lint"]["top"]))
+
+        ov = tui.build_detail_overlay("Lint finding", "Line 1 details\nLine 2 details", 70)
+        self.assertIn("DETAIL", ov[0])
+        self.assertIn("Esc: close detail", "\n".join(ov))
+
 
 if __name__ == "__main__":
     unittest.main()

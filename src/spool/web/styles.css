@@ -74,11 +74,29 @@ main{grid-area:main;padding:22px 26px 40px;max-width:1280px;width:100%;min-width
 .card>h2{font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);margin:0 0 12px}
 .card-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;flex-wrap:wrap}
 .card-h>h2{margin:0}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:14px 16px;min-width:0}
-.kpi .v{font:600 26px/1.1 var(--mono);color:var(--accent)}
+.kpi .v{font:600 24px/1.1 var(--mono);color:var(--accent);white-space:nowrap}
 .kpi .k{color:var(--dim);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-top:4px}
+.kpi .kpi-sub{color:var(--dim);font-size:11px;margin-top:3px;font-variant-numeric:tabular-nums}
 .kpi.bad .v{color:var(--bad)}
+.filter-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
+.search-in{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-sm);
+  padding:5px 10px;font:13px var(--font);min-width:190px;max-width:100%}
+.search-in:focus,select.search-in:focus{outline:1.5px solid var(--accent);border-color:var(--accent)}
+.note-id{font:12px var(--mono);color:var(--fg);margin-right:6px}
+.copy-btn{border:1px solid var(--line);background:var(--panel2);color:var(--dim);border-radius:6px;
+  padding:2px 7px;font:11px var(--font);cursor:pointer}
+.copy-btn:hover{color:var(--fg);border-color:var(--accent)}
+.ill-wrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+.ill{width:84px;height:84px;display:block}
+.ill-sm{width:28px;height:28px;flex:none}
+.ill-light{display:none}
+@media (prefers-color-scheme:light){.ill-dark{display:none}.ill-light{display:block}}
+html[data-theme="dark"] .ill-dark{display:block}
+html[data-theme="dark"] .ill-light{display:none}
+html[data-theme="light"] .ill-dark{display:none}
+html[data-theme="light"] .ill-light{display:block}
 /* ---------- tier ladder + wafer (spool signature: retention vs target) ---------- */
 .ladder{display:grid;gap:12px}
 .lrow{display:grid;grid-template-columns:minmax(84px,120px) minmax(0,1fr) minmax(78px,auto);gap:12px;align-items:center}
@@ -142,8 +160,12 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
   max-width:calc(100vw - 32px);text-align:center}
 .muted{color:var(--dim)}
 /* ---------- responsive: rail collapses to a top strip ---------- */
+@media (max-width:1100px){
+  .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
 @media (max-width:900px){
-  body{grid-template-columns:1fr;grid-template-areas:"top" "rail" "main"}
+  body{grid-template-columns:1fr;grid-template-rows:auto 1fr;grid-template-areas:"top" "rail" "main"}
+  #topbar{flex-wrap:wrap;padding:8px 12px;gap:8px;min-height:56px}
   #rail{flex-direction:row;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);
     padding:8px 12px;overflow-x:auto}
   #rail button{width:42px;height:38px}
@@ -151,7 +173,7 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
   .pagehead h1{font-size:22px}
 }
 @media (max-width:640px){
-  .kpis{grid-template-columns:repeat(2,1fr)}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .lrow{grid-template-columns:1fr;gap:4px}
   .lrow .meta{text-align:left}
 }
@@ -164,10 +186,10 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
 /* explicit theme override (toggle cycles auto→dark→light) */
 html[data-theme="dark"]{--bg:#14110f;--panel:#1e1a17;--panel2:#241f1b;--fg:#e8e2d9;--dim:#9a917f;
   --accent:#e0a458;--bad:#e06c5b;--ok:#7fb069;--warn:#d9b44a;--line:#332c26;
-  --accent-soft:rgba(224,164,88,.14)}
+  --accent-soft:rgba(224,164,88,.14);--bad-soft:rgba(224,108,91,.12);--ok-soft:rgba(127,176,105,.12)}
 html[data-theme="light"]{--bg:#f3eee4;--panel:#fbf8f1;--panel2:#f1ebdf;--fg:#14110f;--dim:#6b6258;
   --accent:#b45309;--bad:#dc2626;--ok:#15803d;--warn:#b45309;--line:#cfc6b6;
-  --accent-soft:rgba(180,83,9,.10)}
+  --accent-soft:rgba(180,83,9,.10);--bad-soft:rgba(220,38,38,.08);--ok-soft:rgba(21,128,61,.10)}
 /* ---------- collecting chips (FUT-019: sections still being computed server-side) ---------- */
 /* always in flow, fixed width: an empty slot costs nothing visually and keeps the head
    row byte-identical when the chip appears/disappears (last 0.0005 CLS). */

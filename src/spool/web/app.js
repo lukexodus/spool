@@ -8,7 +8,7 @@ const TABS = [
   ["doctor", "Doctor", "i-doctor", "Stack health — AnkiConnect, DB, FSRS, addons, tiers, MCP…"],
   ["lint", "Lint", "i-lint", "Card quality linter — LEARNING-CONSTITUTION rules L1–L8"],
 ];
-let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", doctorIssues = false;
+let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", deckQuery = "", doctorIssues = false, lintSev = "all", lintRule = "all", lintQuery = "";
 // FUT-019: the server answers ?fast=1 from cache and names the sections it is still
 // collecting (`pending`). A view whose own sections are all pending shows its skeleton
 // instead of inventing zeros; anything available renders immediately.
@@ -24,8 +24,19 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = (x) => (x == null ? "-" : (x * 100).toFixed(1) + "%");
 const fmt = (n) => (n == null ? "-" : Number(n).toLocaleString());
+function fmtMinutes(m) {
+  if (m == null || Number.isNaN(Number(m))) return "-";
+  const total = Math.round(Number(m));
+  if (total < 60) return `${total}m`;
+  const h = Math.floor(total / 60), rm = total % 60;
+  return rm ? `${h}h ${rm}m` : `${h}h`;
+}
 const glyph = (id) => `<svg class="gi" aria-hidden="true"><use href="/assets/brand/glyphs.svg#${esc(id)}"/></svg>`;
-const errChip = (sec, name) => (sec && sec.error ? `<p class="error">${esc(name)}: ${esc(sec.error)}</p>` : "");
+const ill = (name, alt, extra = "") =>
+  `<img class="ill ill-dark ${extra}" src="/assets/icons/${esc(name)}-dark.svg" alt="${esc(alt)}">` +
+  `<img class="ill ill-light ${extra}" src="/assets/icons/${esc(name)}-light.svg" alt="${esc(alt)}">`;
+const errChip = (sec, name) => (sec && sec.error
+  ? `<p class="error" style="display:flex;align-items:center;gap:8px">${ill("error", "error", "ill-sm")}<span>${esc(name)}: ${esc(sec.error)}</span></p>` : "");
 const note = (html) => `<div class="note">${html}</div>`;
 // Anki field text keeps entity references even once tags are stripped upstream, so
 // previews read "way;&nbsp;" — decode the few that occur, then collapse whitespace.
@@ -160,8 +171,17 @@ function deckTable(rows) {
 }
 function forecastTable(fc) {
   const mx = Math.max(...fc.map((f) => f.due_reviews + f.due_new), 1);
-  return `<div class="tbl-wrap"><table><thead><tr><th>day</th><th class="num">reviews</th><th class="num">new</th><th class="num">est min</th><th style="width:220px"></th></tr></thead><tbody>` +
-    fc.map((f) => `<tr><td>${f.day_offset === 0 ? "today" : "+" + f.day_offset + "d"}</td><td class="num">${fmt(f.due_reviews)}</td><td class="num">${fmt(f.due_new)}</td><td class="num">${Math.round(f.est_minutes)}</td><td><div class="bar"><i style="width:${Math.round(Math.sqrt((f.due_reviews + f.due_new) / mx) * 100)}%"></i></div></td></tr>`).join("") + `</tbody></table></div>`;
+  const rest = fc.slice(1);
+  const avgRest = rest.length ? rest.reduce((a, f) => a + (f.due_reviews || 0), 0) / rest.length : 0;
+  const hasBacklog = fc.length > 1 && (fc[0].due_reviews || 0) > 3 * Math.max(1, avgRest);
+  const banner = hasBacklog
+    ? `<p class="muted" style="margin:0 0 8px;font-size:12px">Overdue split: today includes ${fmt(fc[0].due_reviews)} due (${fmtMinutes(fc[0].est_minutes)}) vs ~${fmt(Math.round(avgRest))}/day upcoming steady-state.</p>`
+    : "";
+  return banner + `<div class="tbl-wrap"><table><thead><tr><th>day</th><th class="num">reviews</th><th class="num">new</th><th class="num">est time</th><th style="width:220px"></th></tr></thead><tbody>` +
+    fc.map((f) => {
+      const lbl = f.day_offset === 0 ? (hasBacklog ? "today (incl. backlog)" : "today") : "+" + f.day_offset + "d";
+      return `<tr><td>${lbl}</td><td class="num">${fmt(f.due_reviews)}</td><td class="num">${fmt(f.due_new)}</td><td class="num">${fmtMinutes(f.est_minutes)}</td><td><div class="bar"><i style="width:${Math.round(Math.sqrt((f.due_reviews + f.due_new) / mx) * 100)}%"></i></div></td></tr>`;
+    }).join("") + `</tbody></table></div>`;
 }
 function sparkline(fc, key) {
   const vals = fc.map((f) => f[key] || 0);
@@ -219,17 +239,22 @@ function renderOverview(d) {
   const pend = pendingSet();
   const ph = (k, v) => (pend.has(k) ? "—" : v);
   const fc = s.forecast || [];
-  return `<div class="kpis">
+  const docFail = pend.has("doctor") ? 0 : (dc.fail ?? 0);
+  const liErr = pend.has("lint") ? 0 : (li.error ?? 0);
+  const badHealth = docFail > 0 || liErr > 0;
+  const offlineBanner = d.source === "none"
+    ? `<div class="card"><div class="empty"><div class="ill-wrap">${ill("offline", "Anki offline — no active data channel")}<span>No active Anki connection or local SQLite DB found.</span></div></div></div>`
+    : "";
+  return offlineBanner + `<div class="kpis">
     <div class="kpi"><div class="v">${fmt(n.due)}</div><div class="k">due now</div></div>
     <div class="kpi"><div class="v">${fmt(s.new_now)}</div><div class="k">new</div></div>
     <div class="kpi"><div class="v">${fmt(s.total_cards)}</div><div class="k">cards</div></div>
     <div class="kpi"><div class="v">${ph("drafts", fmt(dr.drafts ?? 0))}</div><div class="k">drafts</div></div>
     <div class="kpi ${((n.leeches || []).length) ? "bad" : ""}"><div class="v">${fmt((n.leeches || []).length)}</div><div class="k">leeches</div></div>
-    <div class="kpi ${dc.fail ? "bad" : ""}"><div class="v">${ph("doctor", dc.fail ?? 0)}</div><div class="k">doctor fail</div></div>
-    <div class="kpi ${li.error ? "bad" : ""}"><div class="v">${ph("lint", li.error ?? 0)}<span class="muted" style="font-size:16px">/${ph("lint", li.warn ?? 0)}</span></div><div class="k">lint err/warn</div></div>
+    <div class="kpi ${badHealth ? "bad" : ""}"><div class="v">${ph("doctor", docFail)}<span class="muted" style="font-size:16px">/${ph("lint", liErr)}</span></div><div class="k">doc fail / lint err</div><div class="kpi-sub">${ph("lint", (li.warn ?? 0) + " warns")}</div></div>
   </div>
   <div class="card"><h2>Retention vs tier target</h2>${tierLadder(s)}</div>
-  <div class="card"><h2>Deck map · ${(s.deck_retention || []).length} of ${fmt(s.deck_retention_total ?? (s.deck_retention || []).length)} decks (top by reviews)</h2>${wafer(s)}</div>
+  <div class="card"><h2>Deck map · ${Math.min(120, (s.deck_retention || []).length)} of ${fmt(s.deck_retention_total ?? (s.deck_retention || []).length)} decks (top by reviews)</h2>${wafer(s)}</div>
   <div class="card"><h2>Workload forecast</h2>${fc.length ? sparkline(fc, "est_minutes") + forecastTable(fc) : `<div class="empty">no forecast</div>`}</div>
   <div class="card"><h2>Top decks by reviews</h2>${deckTable((s.deck_retention || []).slice(0, 10))}</div>
   <div class="card"><h2>Doctor</h2>${doctorTable(d.doctor)}</div>`;
@@ -237,12 +262,18 @@ function renderOverview(d) {
 function renderDecks(d) {
   const s = d.stats || {}, rows = s.deck_retention || [];
   const tiers = [...new Set(rows.map((r) => tierOf(r)))].sort();
-  const filt = deckTier === "all" ? rows : rows.filter((r) => tierOf(r) === deckTier);
-  const tot = s.deck_retention_total;
-  const noteTxt = tot != null && tot > rows.length ? `showing ${rows.length} of ${tot}` : `all ${rows.length}`;
+  const ql = deckQuery.trim().toLowerCase();
+  const filt = rows.filter((r) =>
+    (deckTier === "all" || tierOf(r) === deckTier) &&
+    (!ql || String(r.deck || "").toLowerCase().includes(ql)));
+  const tot = s.deck_retention_total ?? rows.length;
+  const noteTxt = filt.length < tot ? `showing ${filt.length} of ${tot}` : `all ${rows.length}`;
   return `<div class="card"><h2>Decks · ${noteTxt}</h2>
-    <div class="seg" id="tier-filter" style="margin-bottom:12px">${["all", ...tiers].map((t) => `<button data-tier="${esc(t)}" class="${deckTier === t ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
-    ${deckTable(filt)}</div>`;
+    <div class="filter-bar">
+      <div class="seg" id="tier-filter">${["all", ...tiers].map((t) => `<button data-tier="${esc(t)}" class="${deckTier === t ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
+      <input type="search" id="deck-q" class="search-in" placeholder="Filter decks…" value="${esc(deckQuery)}" aria-label="Filter decks">
+    </div>
+    ${filt.length ? deckTable(filt) : `<div class="empty">no decks match filter</div>`}</div>`;
 }
 function renderForecast(d) {
   const fc = (d.stats || {}).forecast || [];
@@ -251,8 +282,8 @@ function renderForecast(d) {
 }
 function renderLeeches(d) {
   const n = d.nudge || {}, l = n.leeches || [];
-  return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th class="num">note</th><th>deck</th><th class="num">lapses</th><th>preview</th></tr></thead><tbody>` +
-    l.map((x) => `<tr><td class="num">${fmt(x.note_id)}</td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">no leeches — nothing is eating the thread ✨</div>`}
+  return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th>note id</th><th>deck</th><th class="num">lapses</th><th>preview</th></tr></thead><tbody>` +
+    l.map((x) => `<tr><td><code class="note-id">${esc(x.note_id)}</code><button type="button" class="copy-btn" data-copy="${esc(x.note_id)}" title="Copy Note ID">Copy</button></td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-leeches", "No leeches detected")}<span>no leeches — nothing is eating the thread ✨</span></div></div>`}
     ${note(`<b>Law 5</b> — leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5). Diagnose &amp; repair: split · re-cue · contrast card · dual-coding · delete via <code>spool-leech-doctor</code>.`)}</div>
     <div class="card"><h2>Retention alerts</h2>${alertsTable(n.retention_alerts || [])}</div>`;
 }
@@ -260,7 +291,7 @@ function renderDrafts(d) {
   const dr = d.drafts || {};
   return `<div class="card"><h2>Draft backlog · ${dr.drafts ?? 0} drafts · ${dr.unsynced_approved ?? 0} approved-unsynced · ${dr.files ?? 0} files</h2>
     ${(dr.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>file</th><th class="num">#</th><th>deck</th><th>preview</th></tr></thead><tbody>` +
-      dr.top.map((x) => `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">inbox clear — no drafts waiting</div>`}
+      dr.top.map((x) => `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-drafts", "No pending drafts")}<span>inbox clear — no drafts waiting</span></div></div>`}
     ${note(`Human approval gate (constitution §1): approve via <code>spool-triage</code> · sync via <code>spool-sync-md</code> — nothing enters Anki without your review.`)}</div>`;
 }
 function renderDoctor(d) {
@@ -270,10 +301,25 @@ function renderDoctor(d) {
     ${doctorTable(d.doctor)}</div>`;
 }
 function renderLint(d) {
-  const li = d.lint || {}, c = li.counts || {};
-  return `<div class="card"><h2>Lint · ${c.error ?? 0} errors · ${c.warn ?? 0} warns over ${fmt(li.cards)} cards in ${li.files} files</h2>
-    ${(li.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th></tr></thead><tbody>` +
-      li.top.map((x) => `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">clean — no findings 🎉</div>`}</div>`;
+  const li = d.lint || {}, c = li.counts || {}, top = li.top || [];
+  const rc = li.rule_counts || {};
+  const rules = Object.keys(rc).length ? Object.keys(rc).sort() : [...new Set(top.map((i) => i.rule).filter(Boolean))].sort();
+  const ql = lintQuery.trim().toLowerCase();
+  const filt = top.filter((x) =>
+    (lintSev === "all" || String(x.severity || "").toLowerCase() === lintSev) &&
+    (lintRule === "all" || x.rule === lintRule) &&
+    (!ql || String(x.message || "").toLowerCase().includes(ql) || String(x.file || "").toLowerCase().includes(ql) || String(x.rule || "").toLowerCase().includes(ql)));
+  return `<div class="card"><h2>Lint · ${c.error ?? 0} errors · ${c.warn ?? 0} warns over ${fmt(li.cards)} cards in ${li.files} files (showing ${filt.length} of ${top.length})</h2>
+    <div class="filter-bar">
+      <div class="seg" id="lint-sev">${["all", "error", "warn"].map((sv) => `<button data-sev="${sv}" class="${lintSev === sv ? "on" : ""}">${sv}</button>`).join("")}</div>
+      <select id="lint-rule" class="search-in" style="min-width:120px" aria-label="Filter by lint rule">
+        <option value="all" ${lintRule === "all" ? "selected" : ""}>all rules</option>
+        ${rules.map((r) => `<option value="${esc(r)}" ${lintRule === r ? "selected" : ""}>${esc(r)}${rc[r] ? ` (${rc[r]})` : ""}</option>`).join("")}
+      </select>
+      <input type="search" id="lint-q" class="search-in" placeholder="Filter findings…" value="${esc(lintQuery)}" aria-label="Filter lint findings">
+    </div>
+    ${filt.length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th></tr></thead><tbody>` +
+      filt.map((x) => `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">clean — no matching findings 🎉</div>`}</div>`;
 }
 
 // ---------- loading skeleton (first paint, before /api/data answers) ----------
@@ -296,7 +342,7 @@ function renderSkeleton() {
   if (tab === "doctor") return skCard("Health checks", skRows(8, "1.2fr 2fr 5fr"));
   if (tab === "lint") return skCard("Lint", skRows(8, "0.8fr 0.8fr 2.2fr 0.6fr 5fr"));
   // overview
-  return `<div class="kpis">${kpi().repeat(7)}</div>` +
+  return `<div class="kpis">${kpi().repeat(6)}</div>` +
     skCard("Retention vs tier target", `<div class="sk-ladder" aria-hidden="true">` +
       [0, 1, 2].map(() => `<div class="sk-row">${sk("62%", "14px")}${sk("100%", "8px")}${sk("78%")}</div>`).join("") +
       `</div>`) +
@@ -311,6 +357,10 @@ function render() {
   renderRail();   // REV-009 (F9): badges are poll data too — without this they only
                   // updated on a tab click, so the rail showed stale counts forever
   const view = $("view");
+  const act = document.activeElement;
+  const focusId = act && view.contains(act) && act.id ? act.id : "";
+  const selStart = focusId && typeof act.selectionStart === "number" ? act.selectionStart : null;
+  const selEnd = focusId && typeof act.selectionEnd === "number" ? act.selectionEnd : null;
   const pend = pendingSet();
   const needs = VIEW_SECTIONS[tab] || [];
   const noContent = !data || (needs.length && needs.every((s) => pend.has(s) || data[s] == null));
@@ -330,9 +380,33 @@ function render() {
   else if (tab === "doctor") html += renderDoctor(d);
   else if (tab === "lint") html += renderLint(d);
   view.innerHTML = html;
-  // wire per-view filters (re-render on click)
+  if (focusId) {
+    const target = $(focusId);
+    if (target) {
+      target.focus();
+      if (selStart != null && typeof target.setSelectionRange === "function") {
+        target.setSelectionRange(selStart, selEnd ?? selStart);
+      }
+    }
+  }
+  // wire per-view filters (re-render on click / input preserving focus)
   document.querySelectorAll("#tier-filter button").forEach((b) => (b.onclick = () => { deckTier = b.dataset.tier; render(); }));
   document.querySelectorAll("#doc-filter button").forEach((b) => (b.onclick = () => { doctorIssues = b.dataset.only === "1"; render(); }));
+  document.querySelectorAll("#lint-sev button").forEach((b) => (b.onclick = () => { lintSev = b.dataset.sev; render(); }));
+  const dq = $("deck-q");
+  if (dq) dq.oninput = () => { deckQuery = dq.value; render(); };
+  const lq = $("lint-q");
+  if (lq) lq.oninput = () => { lintQuery = lq.value; render(); };
+  const lr = $("lint-rule");
+  if (lr) lr.onchange = () => { lintRule = lr.value; render(); };
+  document.querySelectorAll(".copy-btn").forEach((b) => (b.onclick = () => {
+    const val = b.dataset.copy || "";
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(val).catch(() => {});
+    }
+    b.textContent = "Copied";
+    setTimeout(() => { b.textContent = "Copy"; }, 1200);
+  }));
 }
 
 // ---------- polling (single timer, ?days= passthrough) ----------

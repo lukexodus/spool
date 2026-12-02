@@ -28,11 +28,13 @@ if _SRC_ROOT not in _sys.path:
 
 
 import argparse
+import re
 import sys
 import threading
 import time
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from spool.core.paths import default_paths
 from spool.dash_cache import SectionStore
@@ -234,7 +236,7 @@ def render_leech_rows(leeches: List[Dict[str, Any]], alerts: List[Dict[str, Any]
             body.append(f"⚠ {str(a.get('deck', ''))[:40]:<40} ret={_pct(a.get('retention'))} "
                         f"target={_pct(a.get('target'))} ({a.get('reviews')} reviews)")
     lines = _panel("LEECH HOTSPOTS", body, width - 2)
-    note = _panel("LAW 5 · LEACH REPAIR",
+    note = _panel("LAW 5 · LEECH REPAIR",
                   ["leech = card-design/comprehension bug, not learner failure",
                    "(LEARNING-CONSTITUTION Law 5)",
                    "diagnose & repair — split / re-cue / contrast card /",
@@ -302,41 +304,221 @@ def _collecting_line(d: Dict[str, Any]) -> str:
     return f"  ◐ collecting {', '.join(pending)} — the rest is already live, r refreshes"
 
 
-def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
-    header = render_header(d, view, width)
-    pending = set(_pending(d))
+@dataclass(frozen=True)
+class TuiState:
+    """Interactive filter, tier, detail-overlay, and scroll state for spool-tui."""
+
+    view_idx: int = 0
+    off: int = 0
+    filter_query: str = ""
+    filter_active: bool = False
+    lint_errors_only: bool = False
+    tier_filter: str = "all"
+    detail_idx: int = 0
+    detail_open: bool = False
+
+
+def available_tiers(data: Dict[str, Any]) -> List[str]:
+    """Return sorted distinct tier labels present in deck retention rows."""
+    rows = ((data.get("stats") or {}).get("deck_retention")) or []
+    tiers = sorted({str(r.get("tier") or "") for r in rows if r.get("tier")})
+    return ["all"] + tiers
+
+
+def cycle_tier(data: Dict[str, Any], current: str) -> str:
+    """Advance ``t`` tier filter through ``all`` and discovered tier names."""
+    opts = available_tiers(data)
+    if current not in opts:
+        return "all"
+    return opts[(opts.index(current) + 1) % len(opts)]
+
+
+def apply_view_filters(view: str, d: Dict[str, Any], state: TuiState) -> Dict[str, Any]:
+    """Return a filtered shallow copy of ``d`` tailored for ``view`` and ``state``."""
+    out = dict(d)
+    q = state.filter_query.strip().lower()
+    if view in ("overview", "decks"):
+        st = dict(d.get("stats") or {})
+        rows = list(st.get("deck_retention") or [])
+        if state.tier_filter != "all":
+            rows = [r for r in rows if str(r.get("tier") or "") == state.tier_filter]
+        if q and view == "decks":
+            rows = [r for r in rows if q in str(r.get("deck") or "").lower()]
+        st["deck_retention"] = rows
+        out["stats"] = st
+    elif view == "lint":
+        li = dict(d.get("lint") or {})
+        issues = list(li.get("top") or [])
+        if state.lint_errors_only:
+            issues = [i for i in issues if str(i.get("severity") or "").lower() == "error"]
+        if q:
+            issues = [
+                i
+                for i in issues
+                if q in str(i.get("message") or "").lower()
+                or q in str(i.get("file") or "").lower()
+                or q in str(i.get("rule") or "").lower()
+            ]
+        li["top"] = issues
+        out["lint"] = li
+    elif view == "doctor" and q:
+        doc = dict(d.get("doctor") or {})
+        doc["results"] = [
+            r
+            for r in (doc.get("results") or [])
+            if q in str(r.get("check_id") or "").lower()
+            or q in str(r.get("detail") or "").lower()
+        ]
+        out["doctor"] = doc
+    elif view == "leeches" and q:
+        nu = dict(d.get("nudge") or {})
+        nu["leeches"] = [
+            x
+            for x in (nu.get("leeches") or [])
+            if q in str(x.get("deck") or "").lower()
+            or q in str(x.get("preview") or "").lower()
+            or q in str(x.get("note_id") or "").lower()
+        ]
+        out["nudge"] = nu
+    elif view == "drafts" and q:
+        dr = dict(d.get("drafts") or {})
+        dr["top"] = [
+            x
+            for x in (dr.get("top") or [])
+            if q in str(x.get("deck") or "").lower()
+            or q in str(x.get("preview") or "").lower()
+            or q in str(x.get("file") or "").lower()
+        ]
+        out["drafts"] = dr
+    return out
+
+
+def detail_candidates(view: str, d: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """Return ``(title, detail_text)`` items selectable by ``Enter`` on ``view``."""
+    if view == "decks":
+        rows = ((d.get("stats") or {}).get("deck_retention")) or []
+        return [
+            (
+                str(r.get("deck") or "Deck"),
+                f"tier={r.get('tier') or '-'} target={_pct(r.get('target_retention'))} "
+                f"retention={_pct(r.get('retention'))} reviews={r.get('reviews', 0)} due={r.get('due_now', 0)}",
+            )
+            for r in rows
+        ]
+    if view == "leeches":
+        rows = ((d.get("nudge") or {}).get("leeches")) or []
+        return [
+            (f"Note {x.get('note_id')} · {x.get('deck')}", f"lapses={x.get('lapses', 0)}\n{x.get('preview', '')}")
+            for x in rows
+        ]
+    if view == "drafts":
+        rows = ((d.get("drafts") or {}).get("top")) or []
+        return [
+            (f"{Path(str(x.get('file', ''))).name} #{x.get('index', 0) + 1}", f"deck={x.get('deck')}\n{x.get('preview', '')}")
+            for x in rows
+        ]
+    if view == "doctor":
+        rows = ((d.get("doctor") or {}).get("results")) or []
+        return [
+            (f"{r.get('check_id')} [{str(r.get('status', '')).upper()}]", str(r.get("detail") or ""))
+            for r in rows
+        ]
+    if view == "lint":
+        rows = ((d.get("lint") or {}).get("top")) or []
+        return [
+            (
+                f"{r.get('rule')} [{str(r.get('severity', '')).upper()}] {Path(str(r.get('file', ''))).name}:{r.get('index', 0) + 1}",
+                str(r.get("message") or ""),
+            )
+            for r in rows
+        ]
+    return []
+
+
+def build_detail_overlay(title: str, text: str, width: int) -> List[str]:
+    """Render a bordered detail modal panel clamped cleanly to ``width``."""
+    max_w = max(24, width - 6)
+    wrapped: List[str] = []
+    for raw_line in text.splitlines() or [""]:
+        s = raw_line
+        while len(s) > max_w:
+            wrapped.append(s[:max_w])
+            s = s[max_w:]
+        wrapped.append(s)
+    wrapped.extend(["", "Esc: close detail"])
+    return _panel(f"DETAIL · {title[: max(8, max_w - 10)]}", wrapped, max(28, width - 2))
+
+
+def render_view(view: str, d: Dict[str, Any], width: int, state: Optional[TuiState] = None) -> List[str]:
+    eff = apply_view_filters(view, d, state) if state is not None else d
+    header = render_header(eff, view, width)
+    pending = set(_pending(eff))
     needs = VIEW_SECTIONS.get(view, ())
-    if needs and all((s in pending) or (d.get(s) is None) for s in needs):
+    if needs and all((s in pending) or (eff.get(s) is None) for s in needs):
         # nothing usable for this view yet: say so instead of drawing zeros
-        body = [_collecting_line(d)]
+        body = [_collecting_line(eff)]
     elif view == "overview":
-        body = render_overview(d, width)
+        body = render_overview(eff, width)
     elif view == "decks":
-        st = d.get("stats") or {}
+        st = eff.get("stats") or {}
         body = render_deck_rows(st.get("deck_retention") or [], width, total=st.get("deck_retention_total"))
     elif view == "forecast":
-        body = render_forecast_rows(d.get("stats", {}).get("forecast") or [], width)
+        body = render_forecast_rows(eff.get("stats", {}).get("forecast") or [], width)
     elif view == "leeches":
-        n = d.get("nudge") or {}
+        n = eff.get("nudge") or {}
         body = render_leech_rows(n.get("leeches") or [], n.get("retention_alerts") or [], width)
     elif view == "drafts":
-        body = render_draft_rows(d.get("drafts") or {}, width)
+        body = render_draft_rows(eff.get("drafts") or {}, width)
     elif view == "doctor":
-        body = render_doctor_rows(d.get("doctor") or {}, width)
+        body = render_doctor_rows(eff.get("doctor") or {}, width)
     elif view == "lint":
-        body = render_lint_rows(d.get("lint") or {}, width)
+        body = render_lint_rows(eff.get("lint") or {}, width)
     else:
         body = ["unknown view"]
     # REV-001: surface per-section degradation (dash_data emits {\"error\": ...})
     for name in ("nudge", "stats", "doctor", "lint", "drafts"):
-        sec = d.get(name)
+        sec = eff.get(name)
         if isinstance(sec, dict) and sec.get("error"):
             body = [f"  ! {name}: {sec['error']}"] + body
-    if pending and not (needs and all((s in pending) or (d.get(s) is None) for s in needs)):
-        body = [_collecting_line(d)] + body
-    footer = ["─" * max(20, width - 1),
-              "keys: 1-7 views · Tab next · r refresh · j/k scroll · q quit"]
-    return header + body + footer
+    if state is not None:
+        tags: List[str] = []
+        if state.filter_active:
+            tags.append(f"filter=/{state.filter_query}_")
+        elif state.filter_query:
+            tags.append(f"filter={state.filter_query}")
+        if view in ("overview", "decks") and state.tier_filter != "all":
+            tags.append(f"tier={state.tier_filter}")
+        if view == "lint" and state.lint_errors_only:
+            tags.append("errors-only")
+        if tags:
+            body = [f"  [{' · '.join(tags)}]"[: max(20, width - 1)]] + body
+    if pending and not (needs and all((s in pending) or (eff.get(s) is None) for s in needs)):
+        body = [_collecting_line(eff)] + body
+    full_keys = "keys: 1-7 views · Tab next · / filter · e err · t tier · Enter detail · r refresh · q quit"
+    short_keys = "keys: 1-7 views · Tab · / · e · t · Enter · q"
+    keys_line = full_keys if len(full_keys) <= max(20, width - 1) else short_keys[: max(20, width - 1)]
+    footer = ["─" * max(20, width - 1), keys_line]
+    clamped = [ln.rstrip()[: max(1, width)] for ln in header + body + footer]
+    return clamped
+
+
+def layout_frame(
+    lines: List[str],
+    height: int,
+    width: int,
+    off: int,
+    overlay: Optional[List[str]] = None,
+) -> Tuple[List[str], List[str], List[str], int]:
+    """Pin 3-line header and 2-line footer while scrolling only the body slice."""
+    del width
+    header = lines[:3] if len(lines) >= 3 else lines
+    footer = lines[-2:] if len(lines) >= 5 else []
+    body = overlay if overlay is not None else (lines[3:-2] if len(lines) >= 5 else lines[3:])
+    avail = max(1, height - len(header) - len(footer))
+    max_off = max(0, len(body) - avail)
+    clamped_off = max(0, min(off, max_off))
+    vis_body = body[clamped_off : clamped_off + avail]
+    return header, vis_body, footer, clamped_off
 
 
 # ---------------------------------------------------------------------------
@@ -344,44 +526,78 @@ def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
 # ---------------------------------------------------------------------------
 
 ACCENT, OK, WARN, BAD, DIM = 214, 114, 221, 203, 245  # xterm-256 palette
+STYLE_NORMAL, STYLE_ACCENT_BOLD, STYLE_OK, STYLE_WARN, STYLE_BAD_BOLD, STYLE_DIM = range(6)
+
+_OK_TOKEN_RE = re.compile(
+    r"(?:✗\s*)?\b(?:FAIL|errors)=0\b|(?:⚠\s*)?\b(?:WARN|warns)=0\b|\bPASS\b|✓"
+)
+_NONZERO_BAD_RE = re.compile(
+    r"(?:✗\s*)?\b(?:FAIL|errors)=[1-9]\d*\b|✗(?!\s*(?:FAIL|errors)=0\b)(?:\s*[1-9]\d*)?"
+)
+_NONZERO_WARN_RE = re.compile(
+    r"(?:⚠\s*)?\b(?:WARN|warns)=[1-9]\d*\b|⚠(?!\s*(?:WARN|warns)=0\b)(?:\s*[1-9]\d*)?"
+)
 
 
-def _init_colors(curses) -> None:
-    """Set up color pairs with graceful degradation (256 -> 16 -> mono)."""
-    if not curses.has_colors():
-        return
-    curses.start_color()
-    try:
-        curses.use_default_colors()
-        bg = -1
-    except Exception:
-        bg = curses.COLOR_BLACK
-    if curses.COLORS >= 256:
-        pairs = [(1, ACCENT, bg), (2, OK, bg), (3, WARN, bg), (4, BAD, bg), (5, DIM, bg)]
-    else:  # 16-color fallback: amber->yellow, soft green->green, red stays red
-        pairs = [(1, curses.COLOR_YELLOW, bg), (2, curses.COLOR_GREEN, bg),
-                 (3, curses.COLOR_YELLOW, bg), (4, curses.COLOR_RED, bg),
-                 (5, curses.COLOR_WHITE, bg)]
-    for idx, fg, b in pairs:
-        curses.init_pair(idx, fg, b)
+def _token_style(text: str) -> List[Tuple[str, int]]:
+    """Colorize semantic status tokens inside a single line slice without false positives."""
+    spans: List[Tuple[str, int]] = []
+    pos = 0
+    combined = re.compile(f"({_OK_TOKEN_RE.pattern})|({_NONZERO_BAD_RE.pattern})|({_NONZERO_WARN_RE.pattern})")
+    for m in combined.finditer(text):
+        if m.start() > pos:
+            spans.append((text[pos : m.start()], STYLE_NORMAL))
+        if m.group(1):
+            spans.append((m.group(0), STYLE_OK))
+        elif m.group(2):
+            spans.append((m.group(0), STYLE_BAD_BOLD))
+        else:
+            spans.append((m.group(0), STYLE_WARN))
+        pos = m.end()
+    if pos < len(text):
+        spans.append((text[pos:], STYLE_NORMAL))
+    return spans or [("", STYLE_NORMAL)]
+
+
+def style_line_spans(line: str) -> List[Tuple[str, int]]:
+    """Split a rendered TUI line into ``(segment, style_id)`` spans for curses drawing."""
+    if not line:
+        return [("", STYLE_NORMAL)]
+    s = line.lstrip()
+    if s.startswith("┌─"):
+        end_title = line.find("─┐")
+        split_at = line.find(" ", 3)
+        if split_at != -1:
+            return [("┌─ ", STYLE_DIM), (line[3:].rstrip("─┐ "), STYLE_ACCENT_BOLD), (" " + line[len(line.rstrip("─┐ ")):], STYLE_DIM)] if end_title != -1 else [(line, STYLE_ACCENT_BOLD)]
+        return [(line, STYLE_DIM)]
+    if s.startswith(("└", "─")) or s.startswith("▁"):
+        return [(line, STYLE_DIM)]
+    if line.startswith("│ ") and line.endswith(" │"):
+        inner = line[2:-2]
+        return [("│ ", STYLE_DIM)] + _token_style(inner) + [(" │", STYLE_DIM)]
+    if "◈" in line or (line.startswith(" [") and "]" in line):
+        return [(line, STYLE_ACCENT_BOLD)]
+    if s.startswith(("!", "✗", "✘")) or (s.startswith("  !")):
+        return [(line, STYLE_BAD_BOLD)]
+    if s.startswith(("clean", "inbox clear")):
+        return [(line, STYLE_OK)]
+    if s.startswith(("▁", "▂", "▃", "▄", "▅", "▆", "▇", "█")):
+        return [(line, STYLE_ACCENT_BOLD)]
+    return _token_style(line)
 
 
 def _line_style(line: str) -> int:
-    """Pick a curses color pair + attribute for a rendered line (prefix-based)."""
-    # REV-009 (F1): `curses` is imported inside the shell functions, so the old
-    # module-level attribute lookups raised NameError on every styled line — and
-    # the per-line `except Exception: pass` in the draw loop swallowed it, leaving
-    # the interactive view blank.
+    """Pick a single curses color pair + attribute for a rendered line cleanly."""
     import curses
     s = line.lstrip()
-    if s.startswith(("✗", "!")) or "FAIL=" in s or s.startswith("✘"):
+    if s.startswith(("✗", "!", "✘")) or _NONZERO_BAD_RE.search(s):
         return 4 | curses.A_BOLD
-    if s.startswith("⚠"):
+    if s.startswith("⚠") or _NONZERO_WARN_RE.search(s):
         return 3
     if s.startswith("✓") or s.startswith("clean") or s.startswith("inbox clear"):
         return 2
-    if s.startswith(("┌", "└", "│", "─")) or s.startswith("▁") or s == "":
-        return 5 | curses.A_DIM if s.startswith(("│",)) else 5
+    if s.startswith(("┌", "└", "─")) or s.startswith("▁") or s == "":
+        return 5
     if "◈" in line or (line.startswith(" [") and "]" in line):
         return 1 | curses.A_BOLD
     if s.startswith(("▁", "▂", "▃", "▄", "▅", "▆", "▇", "█")):
@@ -438,10 +654,35 @@ def main(argv: Optional[list] = None, paths: Optional[Any] = None,
         import curses as c
         _init_colors(c)
 
-        def refresh() -> None:
-            state["data"] = payload(wait=False)   # never blocks: cache + pending
+        style_attrs = {
+            STYLE_NORMAL: c.A_NORMAL,
+            STYLE_ACCENT_BOLD: c.color_pair(1) | c.A_BOLD,
+            STYLE_OK: c.color_pair(2),
+            STYLE_WARN: c.color_pair(3),
+            STYLE_BAD_BOLD: c.color_pair(4) | c.A_BOLD,
+            STYLE_DIM: c.color_pair(5),
+        }
 
-        state = {"idx": view_idx, "data": data, "off": 0}
+        def refresh() -> None:
+            nonlocal live_data
+            live_data = payload(wait=False)   # never blocks: cache + pending
+
+        def draw_line(row: int, text: str, max_w: int) -> None:
+            col = 0
+            for seg, st_id in style_line_spans(text):
+                if col >= max_w:
+                    break
+                piece = seg[: max_w - col]
+                if not piece:
+                    continue
+                try:
+                    stdscr.addnstr(row, col, piece, max_w - col, style_attrs.get(st_id, c.A_NORMAL))
+                except Exception:
+                    pass
+                col += len(piece)
+
+        live_data = data
+        tui_state = TuiState(view_idx=view_idx)
         try:
             c.curs_set(0)  # REV-001: not all terminals support cursor visibility
         except Exception:
@@ -449,47 +690,87 @@ def main(argv: Optional[list] = None, paths: Optional[Any] = None,
         while True:
             stdscr.erase()
             h, w = stdscr.getmaxyx()
-            lines = render_view(VIEWS[state["idx"]], state["data"], w)
-            vis = lines[state["off"]: max(state["off"], h - 2 + state["off"])]  # leave footer row
-            for i, line in enumerate(vis[: h - 2]):
-                try:
-                    attr = _line_style(line)
-                    stdscr.addnstr(i, 0, line, w - 1,
-                                   c.color_pair(attr & 0xF) | (attr & ~0xF) if attr else c.A_NORMAL)
-                except Exception:
-                    pass
-            # bottom status row: scroll position + total lines
-            pos = f" {state['off'] + 1}/{len(lines)} lines · {VIEWS[state['idx']]} "
+            active_view = VIEWS[tui_state.view_idx]
+            lines = render_view(active_view, live_data, w, state=tui_state)
+            overlay: Optional[List[str]] = None
+            if tui_state.detail_open:
+                cands = detail_candidates(active_view, apply_view_filters(active_view, live_data, tui_state))
+                if cands:
+                    title, body_txt = cands[min(tui_state.detail_idx, len(cands) - 1)]
+                    overlay = build_detail_overlay(title, body_txt, w)
+                else:
+                    overlay = build_detail_overlay(active_view, "No detail rows under current filter.", w)
+            hdr, vis_body, ftr, new_off = layout_frame(lines, h, w, tui_state.off, overlay=overlay)
+            tui_state = replace(tui_state, off=new_off)
+
+            row_idx = 0
+            for ln in hdr:
+                draw_line(row_idx, ln, w - 1)
+                row_idx += 1
+            for ln in vis_body:
+                if row_idx >= h - len(ftr):
+                    break
+                draw_line(row_idx, ln, w - 1)
+                row_idx += 1
+            for idx, ln in enumerate(ftr):
+                draw_line(max(0, h - len(ftr) + idx), ln, w - 1)
+
+            pos = f" {tui_state.off + 1}/{max(1, len(lines))} · {active_view} "
             try:
-                stdscr.addnstr(h - 1, max(0, w - 1 - len(pos)), pos[: w - 1], c.color_pair(5))
+                stdscr.addnstr(h - 1, max(0, w - 1 - len(pos)), pos[: max(1, w - 1)], c.color_pair(5))
             except Exception:
                 pass
             stdscr.refresh()
-            pending_now = bool(_pending(state["data"]))
+            pending_now = bool(_pending(live_data))
             try:
                 stdscr.timeout(2000 if pending_now else 10000)
             except Exception:
                 pass
             ch = stdscr.getch()
             if ch == -1:            # tick: nothing pressed, just re-read the cache
-                state["data"] = payload(wait=False)
+                live_data = payload(wait=False)
                 continue
-            if ch in (ord("q"), 27):
+            if tui_state.filter_active:
+                if ch in (27,):
+                    tui_state = replace(tui_state, filter_active=False, filter_query="", off=0)
+                elif ch in (10, 13, c.KEY_ENTER):
+                    tui_state = replace(tui_state, filter_active=False)
+                elif ch in (c.KEY_BACKSPACE, 127, 8):
+                    tui_state = replace(tui_state, filter_query=tui_state.filter_query[:-1], off=0)
+                elif 32 <= ch <= 126:
+                    tui_state = replace(tui_state, filter_query=tui_state.filter_query + chr(ch), off=0)
+                continue
+            if ch in (10, 13, c.KEY_ENTER):
+                tui_state = replace(tui_state, detail_open=not tui_state.detail_open, detail_idx=tui_state.off)
+            elif ch == 27:
+                if tui_state.detail_open:
+                    tui_state = replace(tui_state, detail_open=False)
+                elif tui_state.filter_query:
+                    tui_state = replace(tui_state, filter_query="", off=0)
+                else:
+                    break
+            elif ch == ord("q"):
                 break
+            elif ch == ord("/"):
+                tui_state = replace(tui_state, filter_active=True, off=0)
+            elif ch == ord("e"):
+                tui_state = replace(tui_state, lint_errors_only=not tui_state.lint_errors_only, off=0)
+            elif ch == ord("t"):
+                tui_state = replace(tui_state, tier_filter=cycle_tier(live_data, tui_state.tier_filter), off=0)
             elif ch == ord("r"):
                 refresh()
             elif ch == ord("\t") or ch == c.KEY_RIGHT:
-                state["idx"] = (state["idx"] + 1) % len(VIEWS); state["off"] = 0
+                tui_state = replace(tui_state, view_idx=(tui_state.view_idx + 1) % len(VIEWS), off=0, detail_open=False)
             elif ch == c.KEY_LEFT:
-                state["idx"] = (state["idx"] - 1) % len(VIEWS); state["off"] = 0
+                tui_state = replace(tui_state, view_idx=(tui_state.view_idx - 1) % len(VIEWS), off=0, detail_open=False)
             elif ch in (c.KEY_DOWN, ord("j")):
-                state["off"] = min(max(0, len(lines) - (h - 2)), state["off"] + 1)
+                tui_state = replace(tui_state, off=tui_state.off + 1)
             elif ch in (c.KEY_UP, ord("k")):
-                state["off"] = max(0, state["off"] - 1)
+                tui_state = replace(tui_state, off=max(0, tui_state.off - 1))
             elif ord("1") <= ch <= ord("9"):
                 i = ch - ord("1")
                 if i < len(VIEWS):
-                    state["idx"] = i; state["off"] = 0
+                    tui_state = replace(tui_state, view_idx=i, off=0, detail_open=False)
 
     curses.wrapper(run)
     return 0
