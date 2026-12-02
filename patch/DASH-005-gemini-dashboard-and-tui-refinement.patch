@@ -1,0 +1,1032 @@
+From 74f3284762b279c731f4ca9700a82c3a5d3052b0 Mon Sep 17 00:00:00 2001
+From: Adrian Luke Labasan <zionexodus7@protonmail.com>
+Date: Thu, 3 Dec 2026 07:27:15 +0800
+Subject: [PATCH] feat(DASH-002): refine spool web dashboard, logo spacing &
+ curses TUI ergonomics
+
+---
+ src/spool/dash_data.py                    |  12 +-
+ src/spool/tui.py                          | 421 ++++++++++++++++++----
+ src/spool/web/app.js                      | 118 ++++--
+ src/spool/web/assets/brand/logo-dark.svg  |   2 +-
+ src/spool/web/assets/brand/logo-light.svg |   2 +-
+ src/spool/web/styles.css                  |  34 +-
+ tests/test_dashboard.py                   | 147 ++++++++
+ 7 files changed, 632 insertions(+), 104 deletions(-)
+
+diff --git a/src/spool/dash_data.py b/src/spool/dash_data.py
+index 64e0768..b3c12f3 100755
+--- a/src/spool/dash_data.py
++++ b/src/spool/dash_data.py
+@@ -104,7 +104,7 @@ def _sec_stats(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+     return {
+         "total_cards": rep.total_cards, "due_now": rep.due_now, "new_now": rep.new_now,
+         "avg_review_ms": round(rep.avg_review_ms, 1),
+-        "deck_retention": [d.to_dict() for d in rep.deck_retention[:30]],
++        "deck_retention": [d.to_dict() for d in rep.deck_retention],
+         "deck_retention_total": len(rep.deck_retention),
+         "forecast": [f.to_dict() for f in rep.forecast],
+     }
+@@ -121,9 +121,13 @@ def _sec_doctor(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+ def _sec_lint(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+               scan: Any = None) -> Any:
+     lr = lint.lint_paths(paths.scan_roots_str, scan=scan)
+-    return {"counts": lr.counts(), "files": lr.files_scanned,
++    rule_counts: Dict[str, int] = {}
++    for issue in lr.issues:
++        rule_counts[issue.rule] = rule_counts.get(issue.rule, 0) + 1
++    ordered = sorted(lr.issues, key=lambda i: 0 if str(i.severity).lower() == "error" else 1)
++    return {"counts": lr.counts(), "rule_counts": rule_counts, "files": lr.files_scanned,
+             "cards": lr.cards_scanned,
+-            "top": [i.to_dict() for i in lr.issues[:15]]}
++            "top": [i.to_dict() for i in ordered[:200]]}
+ 
+ 
+ def _sec_drafts(gateway: AnkiGateway, paths: Paths, days: int, source: str,
+@@ -158,7 +162,7 @@ def section_fallback(name: str, exc: Exception, source: str) -> Any:
+     if name == "doctor":
+         return {"counts": {}, "results": [], "error": msg}
+     if name == "lint":
+-        return {"counts": {"error": 0, "warn": 0}, "top": [], "error": msg}
++        return {"counts": {"error": 0, "warn": 0}, "rule_counts": {}, "top": [], "error": msg}
+     if name == "drafts":
+         return {"drafts": 0, "error": msg}
+     return {"error": msg}
+diff --git a/src/spool/tui.py b/src/spool/tui.py
+index a68e65c..c406d1a 100755
+--- a/src/spool/tui.py
++++ b/src/spool/tui.py
+@@ -28,11 +28,13 @@ if _SRC_ROOT not in _sys.path:
+ 
+ 
+ import argparse
++import re
+ import sys
+ import threading
+ import time
++from dataclasses import dataclass, replace
+ from pathlib import Path
+-from typing import Any, Dict, List, Optional
++from typing import Any, Dict, List, Optional, Tuple
+ 
+ from spool.core.paths import default_paths
+ from spool.dash_cache import SectionStore
+@@ -234,7 +236,7 @@ def render_leech_rows(leeches: List[Dict[str, Any]], alerts: List[Dict[str, Any]
+             body.append(f"⚠ {str(a.get('deck', ''))[:40]:<40} ret={_pct(a.get('retention'))} "
+                         f"target={_pct(a.get('target'))} ({a.get('reviews')} reviews)")
+     lines = _panel("LEECH HOTSPOTS", body, width - 2)
+-    note = _panel("LAW 5 · LEACH REPAIR",
++    note = _panel("LAW 5 · LEECH REPAIR",
+                   ["leech = card-design/comprehension bug, not learner failure",
+                    "(LEARNING-CONSTITUTION Law 5)",
+                    "diagnose & repair — split / re-cue / contrast card /",
+@@ -302,41 +304,221 @@ def _collecting_line(d: Dict[str, Any]) -> str:
+     return f"  ◐ collecting {', '.join(pending)} — the rest is already live, r refreshes"
+ 
+ 
+-def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
+-    header = render_header(d, view, width)
+-    pending = set(_pending(d))
++@dataclass(frozen=True)
++class TuiState:
++    """Interactive filter, tier, detail-overlay, and scroll state for spool-tui."""
++
++    view_idx: int = 0
++    off: int = 0
++    filter_query: str = ""
++    filter_active: bool = False
++    lint_errors_only: bool = False
++    tier_filter: str = "all"
++    detail_idx: int = 0
++    detail_open: bool = False
++
++
++def available_tiers(data: Dict[str, Any]) -> List[str]:
++    """Return sorted distinct tier labels present in deck retention rows."""
++    rows = ((data.get("stats") or {}).get("deck_retention")) or []
++    tiers = sorted({str(r.get("tier") or "") for r in rows if r.get("tier")})
++    return ["all"] + tiers
++
++
++def cycle_tier(data: Dict[str, Any], current: str) -> str:
++    """Advance ``t`` tier filter through ``all`` and discovered tier names."""
++    opts = available_tiers(data)
++    if current not in opts:
++        return "all"
++    return opts[(opts.index(current) + 1) % len(opts)]
++
++
++def apply_view_filters(view: str, d: Dict[str, Any], state: TuiState) -> Dict[str, Any]:
++    """Return a filtered shallow copy of ``d`` tailored for ``view`` and ``state``."""
++    out = dict(d)
++    q = state.filter_query.strip().lower()
++    if view in ("overview", "decks"):
++        st = dict(d.get("stats") or {})
++        rows = list(st.get("deck_retention") or [])
++        if state.tier_filter != "all":
++            rows = [r for r in rows if str(r.get("tier") or "") == state.tier_filter]
++        if q and view == "decks":
++            rows = [r for r in rows if q in str(r.get("deck") or "").lower()]
++        st["deck_retention"] = rows
++        out["stats"] = st
++    elif view == "lint":
++        li = dict(d.get("lint") or {})
++        issues = list(li.get("top") or [])
++        if state.lint_errors_only:
++            issues = [i for i in issues if str(i.get("severity") or "").lower() == "error"]
++        if q:
++            issues = [
++                i
++                for i in issues
++                if q in str(i.get("message") or "").lower()
++                or q in str(i.get("file") or "").lower()
++                or q in str(i.get("rule") or "").lower()
++            ]
++        li["top"] = issues
++        out["lint"] = li
++    elif view == "doctor" and q:
++        doc = dict(d.get("doctor") or {})
++        doc["results"] = [
++            r
++            for r in (doc.get("results") or [])
++            if q in str(r.get("check_id") or "").lower()
++            or q in str(r.get("detail") or "").lower()
++        ]
++        out["doctor"] = doc
++    elif view == "leeches" and q:
++        nu = dict(d.get("nudge") or {})
++        nu["leeches"] = [
++            x
++            for x in (nu.get("leeches") or [])
++            if q in str(x.get("deck") or "").lower()
++            or q in str(x.get("preview") or "").lower()
++            or q in str(x.get("note_id") or "").lower()
++        ]
++        out["nudge"] = nu
++    elif view == "drafts" and q:
++        dr = dict(d.get("drafts") or {})
++        dr["top"] = [
++            x
++            for x in (dr.get("top") or [])
++            if q in str(x.get("deck") or "").lower()
++            or q in str(x.get("preview") or "").lower()
++            or q in str(x.get("file") or "").lower()
++        ]
++        out["drafts"] = dr
++    return out
++
++
++def detail_candidates(view: str, d: Dict[str, Any]) -> List[Tuple[str, str]]:
++    """Return ``(title, detail_text)`` items selectable by ``Enter`` on ``view``."""
++    if view == "decks":
++        rows = ((d.get("stats") or {}).get("deck_retention")) or []
++        return [
++            (
++                str(r.get("deck") or "Deck"),
++                f"tier={r.get('tier') or '-'} target={_pct(r.get('target_retention'))} "
++                f"retention={_pct(r.get('retention'))} reviews={r.get('reviews', 0)} due={r.get('due_now', 0)}",
++            )
++            for r in rows
++        ]
++    if view == "leeches":
++        rows = ((d.get("nudge") or {}).get("leeches")) or []
++        return [
++            (f"Note {x.get('note_id')} · {x.get('deck')}", f"lapses={x.get('lapses', 0)}\n{x.get('preview', '')}")
++            for x in rows
++        ]
++    if view == "drafts":
++        rows = ((d.get("drafts") or {}).get("top")) or []
++        return [
++            (f"{Path(str(x.get('file', ''))).name} #{x.get('index', 0) + 1}", f"deck={x.get('deck')}\n{x.get('preview', '')}")
++            for x in rows
++        ]
++    if view == "doctor":
++        rows = ((d.get("doctor") or {}).get("results")) or []
++        return [
++            (f"{r.get('check_id')} [{str(r.get('status', '')).upper()}]", str(r.get("detail") or ""))
++            for r in rows
++        ]
++    if view == "lint":
++        rows = ((d.get("lint") or {}).get("top")) or []
++        return [
++            (
++                f"{r.get('rule')} [{str(r.get('severity', '')).upper()}] {Path(str(r.get('file', ''))).name}:{r.get('index', 0) + 1}",
++                str(r.get("message") or ""),
++            )
++            for r in rows
++        ]
++    return []
++
++
++def build_detail_overlay(title: str, text: str, width: int) -> List[str]:
++    """Render a bordered detail modal panel clamped cleanly to ``width``."""
++    max_w = max(24, width - 6)
++    wrapped: List[str] = []
++    for raw_line in text.splitlines() or [""]:
++        s = raw_line
++        while len(s) > max_w:
++            wrapped.append(s[:max_w])
++            s = s[max_w:]
++        wrapped.append(s)
++    wrapped.extend(["", "Esc: close detail"])
++    return _panel(f"DETAIL · {title[: max(8, max_w - 10)]}", wrapped, max(28, width - 2))
++
++
++def render_view(view: str, d: Dict[str, Any], width: int, state: Optional[TuiState] = None) -> List[str]:
++    eff = apply_view_filters(view, d, state) if state is not None else d
++    header = render_header(eff, view, width)
++    pending = set(_pending(eff))
+     needs = VIEW_SECTIONS.get(view, ())
+-    if needs and all((s in pending) or (d.get(s) is None) for s in needs):
++    if needs and all((s in pending) or (eff.get(s) is None) for s in needs):
+         # nothing usable for this view yet: say so instead of drawing zeros
+-        body = [_collecting_line(d)]
++        body = [_collecting_line(eff)]
+     elif view == "overview":
+-        body = render_overview(d, width)
++        body = render_overview(eff, width)
+     elif view == "decks":
+-        st = d.get("stats") or {}
++        st = eff.get("stats") or {}
+         body = render_deck_rows(st.get("deck_retention") or [], width, total=st.get("deck_retention_total"))
+     elif view == "forecast":
+-        body = render_forecast_rows(d.get("stats", {}).get("forecast") or [], width)
++        body = render_forecast_rows(eff.get("stats", {}).get("forecast") or [], width)
+     elif view == "leeches":
+-        n = d.get("nudge") or {}
++        n = eff.get("nudge") or {}
+         body = render_leech_rows(n.get("leeches") or [], n.get("retention_alerts") or [], width)
+     elif view == "drafts":
+-        body = render_draft_rows(d.get("drafts") or {}, width)
++        body = render_draft_rows(eff.get("drafts") or {}, width)
+     elif view == "doctor":
+-        body = render_doctor_rows(d.get("doctor") or {}, width)
++        body = render_doctor_rows(eff.get("doctor") or {}, width)
+     elif view == "lint":
+-        body = render_lint_rows(d.get("lint") or {}, width)
++        body = render_lint_rows(eff.get("lint") or {}, width)
+     else:
+         body = ["unknown view"]
+     # REV-001: surface per-section degradation (dash_data emits {\"error\": ...})
+     for name in ("nudge", "stats", "doctor", "lint", "drafts"):
+-        sec = d.get(name)
++        sec = eff.get(name)
+         if isinstance(sec, dict) and sec.get("error"):
+             body = [f"  ! {name}: {sec['error']}"] + body
+-    if pending and not (needs and all((s in pending) or (d.get(s) is None) for s in needs)):
+-        body = [_collecting_line(d)] + body
+-    footer = ["─" * max(20, width - 1),
+-              "keys: 1-7 views · Tab next · r refresh · j/k scroll · q quit"]
+-    return header + body + footer
++    if state is not None:
++        tags: List[str] = []
++        if state.filter_active:
++            tags.append(f"filter=/{state.filter_query}_")
++        elif state.filter_query:
++            tags.append(f"filter={state.filter_query}")
++        if view in ("overview", "decks") and state.tier_filter != "all":
++            tags.append(f"tier={state.tier_filter}")
++        if view == "lint" and state.lint_errors_only:
++            tags.append("errors-only")
++        if tags:
++            body = [f"  [{' · '.join(tags)}]"[: max(20, width - 1)]] + body
++    if pending and not (needs and all((s in pending) or (eff.get(s) is None) for s in needs)):
++        body = [_collecting_line(eff)] + body
++    full_keys = "keys: 1-7 views · Tab next · / filter · e err · t tier · Enter detail · r refresh · q quit"
++    short_keys = "keys: 1-7 views · Tab · / · e · t · Enter · q"
++    keys_line = full_keys if len(full_keys) <= max(20, width - 1) else short_keys[: max(20, width - 1)]
++    footer = ["─" * max(20, width - 1), keys_line]
++    clamped = [ln.rstrip()[: max(1, width)] for ln in header + body + footer]
++    return clamped
++
++
++def layout_frame(
++    lines: List[str],
++    height: int,
++    width: int,
++    off: int,
++    overlay: Optional[List[str]] = None,
++) -> Tuple[List[str], List[str], List[str], int]:
++    """Pin 3-line header and 2-line footer while scrolling only the body slice."""
++    del width
++    header = lines[:3] if len(lines) >= 3 else lines
++    footer = lines[-2:] if len(lines) >= 5 else []
++    body = overlay if overlay is not None else (lines[3:-2] if len(lines) >= 5 else lines[3:])
++    avail = max(1, height - len(header) - len(footer))
++    max_off = max(0, len(body) - avail)
++    clamped_off = max(0, min(off, max_off))
++    vis_body = body[clamped_off : clamped_off + avail]
++    return header, vis_body, footer, clamped_off
+ 
+ 
+ # ---------------------------------------------------------------------------
+@@ -344,44 +526,78 @@ def render_view(view: str, d: Dict[str, Any], width: int) -> List[str]:
+ # ---------------------------------------------------------------------------
+ 
+ ACCENT, OK, WARN, BAD, DIM = 214, 114, 221, 203, 245  # xterm-256 palette
++STYLE_NORMAL, STYLE_ACCENT_BOLD, STYLE_OK, STYLE_WARN, STYLE_BAD_BOLD, STYLE_DIM = range(6)
++
++_OK_TOKEN_RE = re.compile(
++    r"(?:✗\s*)?\b(?:FAIL|errors)=0\b|(?:⚠\s*)?\b(?:WARN|warns)=0\b|\bPASS\b|✓"
++)
++_NONZERO_BAD_RE = re.compile(
++    r"(?:✗\s*)?\b(?:FAIL|errors)=[1-9]\d*\b|✗(?!\s*(?:FAIL|errors)=0\b)(?:\s*[1-9]\d*)?"
++)
++_NONZERO_WARN_RE = re.compile(
++    r"(?:⚠\s*)?\b(?:WARN|warns)=[1-9]\d*\b|⚠(?!\s*(?:WARN|warns)=0\b)(?:\s*[1-9]\d*)?"
++)
+ 
+ 
+-def _init_colors(curses) -> None:
+-    """Set up color pairs with graceful degradation (256 -> 16 -> mono)."""
+-    if not curses.has_colors():
+-        return
+-    curses.start_color()
+-    try:
+-        curses.use_default_colors()
+-        bg = -1
+-    except Exception:
+-        bg = curses.COLOR_BLACK
+-    if curses.COLORS >= 256:
+-        pairs = [(1, ACCENT, bg), (2, OK, bg), (3, WARN, bg), (4, BAD, bg), (5, DIM, bg)]
+-    else:  # 16-color fallback: amber->yellow, soft green->green, red stays red
+-        pairs = [(1, curses.COLOR_YELLOW, bg), (2, curses.COLOR_GREEN, bg),
+-                 (3, curses.COLOR_YELLOW, bg), (4, curses.COLOR_RED, bg),
+-                 (5, curses.COLOR_WHITE, bg)]
+-    for idx, fg, b in pairs:
+-        curses.init_pair(idx, fg, b)
++def _token_style(text: str) -> List[Tuple[str, int]]:
++    """Colorize semantic status tokens inside a single line slice without false positives."""
++    spans: List[Tuple[str, int]] = []
++    pos = 0
++    combined = re.compile(f"({_OK_TOKEN_RE.pattern})|({_NONZERO_BAD_RE.pattern})|({_NONZERO_WARN_RE.pattern})")
++    for m in combined.finditer(text):
++        if m.start() > pos:
++            spans.append((text[pos : m.start()], STYLE_NORMAL))
++        if m.group(1):
++            spans.append((m.group(0), STYLE_OK))
++        elif m.group(2):
++            spans.append((m.group(0), STYLE_BAD_BOLD))
++        else:
++            spans.append((m.group(0), STYLE_WARN))
++        pos = m.end()
++    if pos < len(text):
++        spans.append((text[pos:], STYLE_NORMAL))
++    return spans or [("", STYLE_NORMAL)]
++
++
++def style_line_spans(line: str) -> List[Tuple[str, int]]:
++    """Split a rendered TUI line into ``(segment, style_id)`` spans for curses drawing."""
++    if not line:
++        return [("", STYLE_NORMAL)]
++    s = line.lstrip()
++    if s.startswith("┌─"):
++        end_title = line.find("─┐")
++        split_at = line.find(" ", 3)
++        if split_at != -1:
++            return [("┌─ ", STYLE_DIM), (line[3:].rstrip("─┐ "), STYLE_ACCENT_BOLD), (" " + line[len(line.rstrip("─┐ ")):], STYLE_DIM)] if end_title != -1 else [(line, STYLE_ACCENT_BOLD)]
++        return [(line, STYLE_DIM)]
++    if s.startswith(("└", "─")) or s.startswith("▁"):
++        return [(line, STYLE_DIM)]
++    if line.startswith("│ ") and line.endswith(" │"):
++        inner = line[2:-2]
++        return [("│ ", STYLE_DIM)] + _token_style(inner) + [(" │", STYLE_DIM)]
++    if "◈" in line or (line.startswith(" [") and "]" in line):
++        return [(line, STYLE_ACCENT_BOLD)]
++    if s.startswith(("!", "✗", "✘")) or (s.startswith("  !")):
++        return [(line, STYLE_BAD_BOLD)]
++    if s.startswith(("clean", "inbox clear")):
++        return [(line, STYLE_OK)]
++    if s.startswith(("▁", "▂", "▃", "▄", "▅", "▆", "▇", "█")):
++        return [(line, STYLE_ACCENT_BOLD)]
++    return _token_style(line)
+ 
+ 
+ def _line_style(line: str) -> int:
+-    """Pick a curses color pair + attribute for a rendered line (prefix-based)."""
+-    # REV-009 (F1): `curses` is imported inside the shell functions, so the old
+-    # module-level attribute lookups raised NameError on every styled line — and
+-    # the per-line `except Exception: pass` in the draw loop swallowed it, leaving
+-    # the interactive view blank.
++    """Pick a single curses color pair + attribute for a rendered line cleanly."""
+     import curses
+     s = line.lstrip()
+-    if s.startswith(("✗", "!")) or "FAIL=" in s or s.startswith("✘"):
++    if s.startswith(("✗", "!", "✘")) or _NONZERO_BAD_RE.search(s):
+         return 4 | curses.A_BOLD
+-    if s.startswith("⚠"):
++    if s.startswith("⚠") or _NONZERO_WARN_RE.search(s):
+         return 3
+     if s.startswith("✓") or s.startswith("clean") or s.startswith("inbox clear"):
+         return 2
+-    if s.startswith(("┌", "└", "│", "─")) or s.startswith("▁") or s == "":
+-        return 5 | curses.A_DIM if s.startswith(("│",)) else 5
++    if s.startswith(("┌", "└", "─")) or s.startswith("▁") or s == "":
++        return 5
+     if "◈" in line or (line.startswith(" [") and "]" in line):
+         return 1 | curses.A_BOLD
+     if s.startswith(("▁", "▂", "▃", "▄", "▅", "▆", "▇", "█")):
+@@ -438,10 +654,35 @@ def main(argv: Optional[list] = None, paths: Optional[Any] = None,
+         import curses as c
+         _init_colors(c)
+ 
+-        def refresh() -> None:
+-            state["data"] = payload(wait=False)   # never blocks: cache + pending
++        style_attrs = {
++            STYLE_NORMAL: c.A_NORMAL,
++            STYLE_ACCENT_BOLD: c.color_pair(1) | c.A_BOLD,
++            STYLE_OK: c.color_pair(2),
++            STYLE_WARN: c.color_pair(3),
++            STYLE_BAD_BOLD: c.color_pair(4) | c.A_BOLD,
++            STYLE_DIM: c.color_pair(5),
++        }
+ 
+-        state = {"idx": view_idx, "data": data, "off": 0}
++        def refresh() -> None:
++            nonlocal live_data
++            live_data = payload(wait=False)   # never blocks: cache + pending
++
++        def draw_line(row: int, text: str, max_w: int) -> None:
++            col = 0
++            for seg, st_id in style_line_spans(text):
++                if col >= max_w:
++                    break
++                piece = seg[: max_w - col]
++                if not piece:
++                    continue
++                try:
++                    stdscr.addnstr(row, col, piece, max_w - col, style_attrs.get(st_id, c.A_NORMAL))
++                except Exception:
++                    pass
++                col += len(piece)
++
++        live_data = data
++        tui_state = TuiState(view_idx=view_idx)
+         try:
+             c.curs_set(0)  # REV-001: not all terminals support cursor visibility
+         except Exception:
+@@ -449,47 +690,87 @@ def main(argv: Optional[list] = None, paths: Optional[Any] = None,
+         while True:
+             stdscr.erase()
+             h, w = stdscr.getmaxyx()
+-            lines = render_view(VIEWS[state["idx"]], state["data"], w)
+-            vis = lines[state["off"]: max(state["off"], h - 2 + state["off"])]  # leave footer row
+-            for i, line in enumerate(vis[: h - 2]):
+-                try:
+-                    attr = _line_style(line)
+-                    stdscr.addnstr(i, 0, line, w - 1,
+-                                   c.color_pair(attr & 0xF) | (attr & ~0xF) if attr else c.A_NORMAL)
+-                except Exception:
+-                    pass
+-            # bottom status row: scroll position + total lines
+-            pos = f" {state['off'] + 1}/{len(lines)} lines · {VIEWS[state['idx']]} "
++            active_view = VIEWS[tui_state.view_idx]
++            lines = render_view(active_view, live_data, w, state=tui_state)
++            overlay: Optional[List[str]] = None
++            if tui_state.detail_open:
++                cands = detail_candidates(active_view, apply_view_filters(active_view, live_data, tui_state))
++                if cands:
++                    title, body_txt = cands[min(tui_state.detail_idx, len(cands) - 1)]
++                    overlay = build_detail_overlay(title, body_txt, w)
++                else:
++                    overlay = build_detail_overlay(active_view, "No detail rows under current filter.", w)
++            hdr, vis_body, ftr, new_off = layout_frame(lines, h, w, tui_state.off, overlay=overlay)
++            tui_state = replace(tui_state, off=new_off)
++
++            row_idx = 0
++            for ln in hdr:
++                draw_line(row_idx, ln, w - 1)
++                row_idx += 1
++            for ln in vis_body:
++                if row_idx >= h - len(ftr):
++                    break
++                draw_line(row_idx, ln, w - 1)
++                row_idx += 1
++            for idx, ln in enumerate(ftr):
++                draw_line(max(0, h - len(ftr) + idx), ln, w - 1)
++
++            pos = f" {tui_state.off + 1}/{max(1, len(lines))} · {active_view} "
+             try:
+-                stdscr.addnstr(h - 1, max(0, w - 1 - len(pos)), pos[: w - 1], c.color_pair(5))
++                stdscr.addnstr(h - 1, max(0, w - 1 - len(pos)), pos[: max(1, w - 1)], c.color_pair(5))
+             except Exception:
+                 pass
+             stdscr.refresh()
+-            pending_now = bool(_pending(state["data"]))
++            pending_now = bool(_pending(live_data))
+             try:
+                 stdscr.timeout(2000 if pending_now else 10000)
+             except Exception:
+                 pass
+             ch = stdscr.getch()
+             if ch == -1:            # tick: nothing pressed, just re-read the cache
+-                state["data"] = payload(wait=False)
++                live_data = payload(wait=False)
+                 continue
+-            if ch in (ord("q"), 27):
++            if tui_state.filter_active:
++                if ch in (27,):
++                    tui_state = replace(tui_state, filter_active=False, filter_query="", off=0)
++                elif ch in (10, 13, c.KEY_ENTER):
++                    tui_state = replace(tui_state, filter_active=False)
++                elif ch in (c.KEY_BACKSPACE, 127, 8):
++                    tui_state = replace(tui_state, filter_query=tui_state.filter_query[:-1], off=0)
++                elif 32 <= ch <= 126:
++                    tui_state = replace(tui_state, filter_query=tui_state.filter_query + chr(ch), off=0)
++                continue
++            if ch in (10, 13, c.KEY_ENTER):
++                tui_state = replace(tui_state, detail_open=not tui_state.detail_open, detail_idx=tui_state.off)
++            elif ch == 27:
++                if tui_state.detail_open:
++                    tui_state = replace(tui_state, detail_open=False)
++                elif tui_state.filter_query:
++                    tui_state = replace(tui_state, filter_query="", off=0)
++                else:
++                    break
++            elif ch == ord("q"):
+                 break
++            elif ch == ord("/"):
++                tui_state = replace(tui_state, filter_active=True, off=0)
++            elif ch == ord("e"):
++                tui_state = replace(tui_state, lint_errors_only=not tui_state.lint_errors_only, off=0)
++            elif ch == ord("t"):
++                tui_state = replace(tui_state, tier_filter=cycle_tier(live_data, tui_state.tier_filter), off=0)
+             elif ch == ord("r"):
+                 refresh()
+             elif ch == ord("\t") or ch == c.KEY_RIGHT:
+-                state["idx"] = (state["idx"] + 1) % len(VIEWS); state["off"] = 0
++                tui_state = replace(tui_state, view_idx=(tui_state.view_idx + 1) % len(VIEWS), off=0, detail_open=False)
+             elif ch == c.KEY_LEFT:
+-                state["idx"] = (state["idx"] - 1) % len(VIEWS); state["off"] = 0
++                tui_state = replace(tui_state, view_idx=(tui_state.view_idx - 1) % len(VIEWS), off=0, detail_open=False)
+             elif ch in (c.KEY_DOWN, ord("j")):
+-                state["off"] = min(max(0, len(lines) - (h - 2)), state["off"] + 1)
++                tui_state = replace(tui_state, off=tui_state.off + 1)
+             elif ch in (c.KEY_UP, ord("k")):
+-                state["off"] = max(0, state["off"] - 1)
++                tui_state = replace(tui_state, off=max(0, tui_state.off - 1))
+             elif ord("1") <= ch <= ord("9"):
+                 i = ch - ord("1")
+                 if i < len(VIEWS):
+-                    state["idx"] = i; state["off"] = 0
++                    tui_state = replace(tui_state, view_idx=i, off=0, detail_open=False)
+ 
+     curses.wrapper(run)
+     return 0
+diff --git a/src/spool/web/app.js b/src/spool/web/app.js
+index 5092fea..3242def 100644
+--- a/src/spool/web/app.js
++++ b/src/spool/web/app.js
+@@ -8,7 +8,7 @@ const TABS = [
+   ["doctor", "Doctor", "i-doctor", "Stack health — AnkiConnect, DB, FSRS, addons, tiers, MCP…"],
+   ["lint", "Lint", "i-lint", "Card quality linter — LEARNING-CONSTITUTION rules L1–L8"],
+ ];
+-let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", doctorIssues = false;
++let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", deckQuery = "", doctorIssues = false, lintSev = "all", lintRule = "all", lintQuery = "";
+ // FUT-019: the server answers ?fast=1 from cache and names the sections it is still
+ // collecting (`pending`). A view whose own sections are all pending shows its skeleton
+ // instead of inventing zeros; anything available renders immediately.
+@@ -24,8 +24,19 @@ const $ = (id) => document.getElementById(id);
+ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+ const pct = (x) => (x == null ? "-" : (x * 100).toFixed(1) + "%");
+ const fmt = (n) => (n == null ? "-" : Number(n).toLocaleString());
++function fmtMinutes(m) {
++  if (m == null || Number.isNaN(Number(m))) return "-";
++  const total = Math.round(Number(m));
++  if (total < 60) return `${total}m`;
++  const h = Math.floor(total / 60), rm = total % 60;
++  return rm ? `${h}h ${rm}m` : `${h}h`;
++}
+ const glyph = (id) => `<svg class="gi" aria-hidden="true"><use href="/assets/brand/glyphs.svg#${esc(id)}"/></svg>`;
+-const errChip = (sec, name) => (sec && sec.error ? `<p class="error">${esc(name)}: ${esc(sec.error)}</p>` : "");
++const ill = (name, alt, extra = "") =>
++  `<img class="ill ill-dark ${extra}" src="/assets/icons/${esc(name)}-dark.svg" alt="${esc(alt)}">` +
++  `<img class="ill ill-light ${extra}" src="/assets/icons/${esc(name)}-light.svg" alt="${esc(alt)}">`;
++const errChip = (sec, name) => (sec && sec.error
++  ? `<p class="error" style="display:flex;align-items:center;gap:8px">${ill("error", "error", "ill-sm")}<span>${esc(name)}: ${esc(sec.error)}</span></p>` : "");
+ const note = (html) => `<div class="note">${html}</div>`;
+ // Anki field text keeps entity references even once tags are stripped upstream, so
+ // previews read "way;&nbsp;" — decode the few that occur, then collapse whitespace.
+@@ -160,8 +171,17 @@ function deckTable(rows) {
+ }
+ function forecastTable(fc) {
+   const mx = Math.max(...fc.map((f) => f.due_reviews + f.due_new), 1);
+-  return `<div class="tbl-wrap"><table><thead><tr><th>day</th><th class="num">reviews</th><th class="num">new</th><th class="num">est min</th><th style="width:220px"></th></tr></thead><tbody>` +
+-    fc.map((f) => `<tr><td>${f.day_offset === 0 ? "today" : "+" + f.day_offset + "d"}</td><td class="num">${fmt(f.due_reviews)}</td><td class="num">${fmt(f.due_new)}</td><td class="num">${Math.round(f.est_minutes)}</td><td><div class="bar"><i style="width:${Math.round(Math.sqrt((f.due_reviews + f.due_new) / mx) * 100)}%"></i></div></td></tr>`).join("") + `</tbody></table></div>`;
++  const rest = fc.slice(1);
++  const avgRest = rest.length ? rest.reduce((a, f) => a + (f.due_reviews || 0), 0) / rest.length : 0;
++  const hasBacklog = fc.length > 1 && (fc[0].due_reviews || 0) > 3 * Math.max(1, avgRest);
++  const banner = hasBacklog
++    ? `<p class="muted" style="margin:0 0 8px;font-size:12px">Overdue split: today includes ${fmt(fc[0].due_reviews)} due (${fmtMinutes(fc[0].est_minutes)}) vs ~${fmt(Math.round(avgRest))}/day upcoming steady-state.</p>`
++    : "";
++  return banner + `<div class="tbl-wrap"><table><thead><tr><th>day</th><th class="num">reviews</th><th class="num">new</th><th class="num">est time</th><th style="width:220px"></th></tr></thead><tbody>` +
++    fc.map((f) => {
++      const lbl = f.day_offset === 0 ? (hasBacklog ? "today (incl. backlog)" : "today") : "+" + f.day_offset + "d";
++      return `<tr><td>${lbl}</td><td class="num">${fmt(f.due_reviews)}</td><td class="num">${fmt(f.due_new)}</td><td class="num">${fmtMinutes(f.est_minutes)}</td><td><div class="bar"><i style="width:${Math.round(Math.sqrt((f.due_reviews + f.due_new) / mx) * 100)}%"></i></div></td></tr>`;
++    }).join("") + `</tbody></table></div>`;
+ }
+ function sparkline(fc, key) {
+   const vals = fc.map((f) => f[key] || 0);
+@@ -219,17 +239,22 @@ function renderOverview(d) {
+   const pend = pendingSet();
+   const ph = (k, v) => (pend.has(k) ? "—" : v);
+   const fc = s.forecast || [];
+-  return `<div class="kpis">
++  const docFail = pend.has("doctor") ? 0 : (dc.fail ?? 0);
++  const liErr = pend.has("lint") ? 0 : (li.error ?? 0);
++  const badHealth = docFail > 0 || liErr > 0;
++  const offlineBanner = d.source === "none"
++    ? `<div class="card"><div class="empty"><div class="ill-wrap">${ill("offline", "Anki offline — no active data channel")}<span>No active Anki connection or local SQLite DB found.</span></div></div></div>`
++    : "";
++  return offlineBanner + `<div class="kpis">
+     <div class="kpi"><div class="v">${fmt(n.due)}</div><div class="k">due now</div></div>
+     <div class="kpi"><div class="v">${fmt(s.new_now)}</div><div class="k">new</div></div>
+     <div class="kpi"><div class="v">${fmt(s.total_cards)}</div><div class="k">cards</div></div>
+     <div class="kpi"><div class="v">${ph("drafts", fmt(dr.drafts ?? 0))}</div><div class="k">drafts</div></div>
+     <div class="kpi ${((n.leeches || []).length) ? "bad" : ""}"><div class="v">${fmt((n.leeches || []).length)}</div><div class="k">leeches</div></div>
+-    <div class="kpi ${dc.fail ? "bad" : ""}"><div class="v">${ph("doctor", dc.fail ?? 0)}</div><div class="k">doctor fail</div></div>
+-    <div class="kpi ${li.error ? "bad" : ""}"><div class="v">${ph("lint", li.error ?? 0)}<span class="muted" style="font-size:16px">/${ph("lint", li.warn ?? 0)}</span></div><div class="k">lint err/warn</div></div>
++    <div class="kpi ${badHealth ? "bad" : ""}"><div class="v">${ph("doctor", docFail)}<span class="muted" style="font-size:16px">/${ph("lint", liErr)}</span></div><div class="k">doc fail / lint err</div><div class="kpi-sub">${ph("lint", (li.warn ?? 0) + " warns")}</div></div>
+   </div>
+   <div class="card"><h2>Retention vs tier target</h2>${tierLadder(s)}</div>
+-  <div class="card"><h2>Deck map · ${(s.deck_retention || []).length} of ${fmt(s.deck_retention_total ?? (s.deck_retention || []).length)} decks (top by reviews)</h2>${wafer(s)}</div>
++  <div class="card"><h2>Deck map · ${Math.min(120, (s.deck_retention || []).length)} of ${fmt(s.deck_retention_total ?? (s.deck_retention || []).length)} decks (top by reviews)</h2>${wafer(s)}</div>
+   <div class="card"><h2>Workload forecast</h2>${fc.length ? sparkline(fc, "est_minutes") + forecastTable(fc) : `<div class="empty">no forecast</div>`}</div>
+   <div class="card"><h2>Top decks by reviews</h2>${deckTable((s.deck_retention || []).slice(0, 10))}</div>
+   <div class="card"><h2>Doctor</h2>${doctorTable(d.doctor)}</div>`;
+@@ -237,12 +262,18 @@ function renderOverview(d) {
+ function renderDecks(d) {
+   const s = d.stats || {}, rows = s.deck_retention || [];
+   const tiers = [...new Set(rows.map((r) => tierOf(r)))].sort();
+-  const filt = deckTier === "all" ? rows : rows.filter((r) => tierOf(r) === deckTier);
+-  const tot = s.deck_retention_total;
+-  const noteTxt = tot != null && tot > rows.length ? `showing ${rows.length} of ${tot}` : `all ${rows.length}`;
++  const ql = deckQuery.trim().toLowerCase();
++  const filt = rows.filter((r) =>
++    (deckTier === "all" || tierOf(r) === deckTier) &&
++    (!ql || String(r.deck || "").toLowerCase().includes(ql)));
++  const tot = s.deck_retention_total ?? rows.length;
++  const noteTxt = filt.length < tot ? `showing ${filt.length} of ${tot}` : `all ${rows.length}`;
+   return `<div class="card"><h2>Decks · ${noteTxt}</h2>
+-    <div class="seg" id="tier-filter" style="margin-bottom:12px">${["all", ...tiers].map((t) => `<button data-tier="${esc(t)}" class="${deckTier === t ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
+-    ${deckTable(filt)}</div>`;
++    <div class="filter-bar">
++      <div class="seg" id="tier-filter">${["all", ...tiers].map((t) => `<button data-tier="${esc(t)}" class="${deckTier === t ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
++      <input type="search" id="deck-q" class="search-in" placeholder="Filter decks…" value="${esc(deckQuery)}" aria-label="Filter decks">
++    </div>
++    ${filt.length ? deckTable(filt) : `<div class="empty">no decks match filter</div>`}</div>`;
+ }
+ function renderForecast(d) {
+   const fc = (d.stats || {}).forecast || [];
+@@ -251,8 +282,8 @@ function renderForecast(d) {
+ }
+ function renderLeeches(d) {
+   const n = d.nudge || {}, l = n.leeches || [];
+-  return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th class="num">note</th><th>deck</th><th class="num">lapses</th><th>preview</th></tr></thead><tbody>` +
+-    l.map((x) => `<tr><td class="num">${fmt(x.note_id)}</td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">no leeches — nothing is eating the thread ✨</div>`}
++  return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th>note id</th><th>deck</th><th class="num">lapses</th><th>preview</th></tr></thead><tbody>` +
++    l.map((x) => `<tr><td><code class="note-id">${esc(x.note_id)}</code><button type="button" class="copy-btn" data-copy="${esc(x.note_id)}" title="Copy Note ID">Copy</button></td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-leeches", "No leeches detected")}<span>no leeches — nothing is eating the thread ✨</span></div></div>`}
+     ${note(`<b>Law 5</b> — leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5). Diagnose &amp; repair: split · re-cue · contrast card · dual-coding · delete via <code>spool-leech-doctor</code>.`)}</div>
+     <div class="card"><h2>Retention alerts</h2>${alertsTable(n.retention_alerts || [])}</div>`;
+ }
+@@ -260,7 +291,7 @@ function renderDrafts(d) {
+   const dr = d.drafts || {};
+   return `<div class="card"><h2>Draft backlog · ${dr.drafts ?? 0} drafts · ${dr.unsynced_approved ?? 0} approved-unsynced · ${dr.files ?? 0} files</h2>
+     ${(dr.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>file</th><th class="num">#</th><th>deck</th><th>preview</th></tr></thead><tbody>` +
+-      dr.top.map((x) => `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">inbox clear — no drafts waiting</div>`}
++      dr.top.map((x) => `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-drafts", "No pending drafts")}<span>inbox clear — no drafts waiting</span></div></div>`}
+     ${note(`Human approval gate (constitution §1): approve via <code>spool-triage</code> · sync via <code>spool-sync-md</code> — nothing enters Anki without your review.`)}</div>`;
+ }
+ function renderDoctor(d) {
+@@ -270,10 +301,25 @@ function renderDoctor(d) {
+     ${doctorTable(d.doctor)}</div>`;
+ }
+ function renderLint(d) {
+-  const li = d.lint || {}, c = li.counts || {};
+-  return `<div class="card"><h2>Lint · ${c.error ?? 0} errors · ${c.warn ?? 0} warns over ${fmt(li.cards)} cards in ${li.files} files</h2>
+-    ${(li.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th></tr></thead><tbody>` +
+-      li.top.map((x) => `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">clean — no findings 🎉</div>`}</div>`;
++  const li = d.lint || {}, c = li.counts || {}, top = li.top || [];
++  const rc = li.rule_counts || {};
++  const rules = Object.keys(rc).length ? Object.keys(rc).sort() : [...new Set(top.map((i) => i.rule).filter(Boolean))].sort();
++  const ql = lintQuery.trim().toLowerCase();
++  const filt = top.filter((x) =>
++    (lintSev === "all" || String(x.severity || "").toLowerCase() === lintSev) &&
++    (lintRule === "all" || x.rule === lintRule) &&
++    (!ql || String(x.message || "").toLowerCase().includes(ql) || String(x.file || "").toLowerCase().includes(ql) || String(x.rule || "").toLowerCase().includes(ql)));
++  return `<div class="card"><h2>Lint · ${c.error ?? 0} errors · ${c.warn ?? 0} warns over ${fmt(li.cards)} cards in ${li.files} files (showing ${filt.length} of ${top.length})</h2>
++    <div class="filter-bar">
++      <div class="seg" id="lint-sev">${["all", "error", "warn"].map((sv) => `<button data-sev="${sv}" class="${lintSev === sv ? "on" : ""}">${sv}</button>`).join("")}</div>
++      <select id="lint-rule" class="search-in" style="min-width:120px" aria-label="Filter by lint rule">
++        <option value="all" ${lintRule === "all" ? "selected" : ""}>all rules</option>
++        ${rules.map((r) => `<option value="${esc(r)}" ${lintRule === r ? "selected" : ""}>${esc(r)}${rc[r] ? ` (${rc[r]})` : ""}</option>`).join("")}
++      </select>
++      <input type="search" id="lint-q" class="search-in" placeholder="Filter findings…" value="${esc(lintQuery)}" aria-label="Filter lint findings">
++    </div>
++    ${filt.length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th></tr></thead><tbody>` +
++      filt.map((x) => `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">clean — no matching findings 🎉</div>`}</div>`;
+ }
+ 
+ // ---------- loading skeleton (first paint, before /api/data answers) ----------
+@@ -296,7 +342,7 @@ function renderSkeleton() {
+   if (tab === "doctor") return skCard("Health checks", skRows(8, "1.2fr 2fr 5fr"));
+   if (tab === "lint") return skCard("Lint", skRows(8, "0.8fr 0.8fr 2.2fr 0.6fr 5fr"));
+   // overview
+-  return `<div class="kpis">${kpi().repeat(7)}</div>` +
++  return `<div class="kpis">${kpi().repeat(6)}</div>` +
+     skCard("Retention vs tier target", `<div class="sk-ladder" aria-hidden="true">` +
+       [0, 1, 2].map(() => `<div class="sk-row">${sk("62%", "14px")}${sk("100%", "8px")}${sk("78%")}</div>`).join("") +
+       `</div>`) +
+@@ -311,6 +357,10 @@ function render() {
+   renderRail();   // REV-009 (F9): badges are poll data too — without this they only
+                   // updated on a tab click, so the rail showed stale counts forever
+   const view = $("view");
++  const act = document.activeElement;
++  const focusId = act && view.contains(act) && act.id ? act.id : "";
++  const selStart = focusId && typeof act.selectionStart === "number" ? act.selectionStart : null;
++  const selEnd = focusId && typeof act.selectionEnd === "number" ? act.selectionEnd : null;
+   const pend = pendingSet();
+   const needs = VIEW_SECTIONS[tab] || [];
+   const noContent = !data || (needs.length && needs.every((s) => pend.has(s) || data[s] == null));
+@@ -330,9 +380,33 @@ function render() {
+   else if (tab === "doctor") html += renderDoctor(d);
+   else if (tab === "lint") html += renderLint(d);
+   view.innerHTML = html;
+-  // wire per-view filters (re-render on click)
++  if (focusId) {
++    const target = $(focusId);
++    if (target) {
++      target.focus();
++      if (selStart != null && typeof target.setSelectionRange === "function") {
++        target.setSelectionRange(selStart, selEnd ?? selStart);
++      }
++    }
++  }
++  // wire per-view filters (re-render on click / input preserving focus)
+   document.querySelectorAll("#tier-filter button").forEach((b) => (b.onclick = () => { deckTier = b.dataset.tier; render(); }));
+   document.querySelectorAll("#doc-filter button").forEach((b) => (b.onclick = () => { doctorIssues = b.dataset.only === "1"; render(); }));
++  document.querySelectorAll("#lint-sev button").forEach((b) => (b.onclick = () => { lintSev = b.dataset.sev; render(); }));
++  const dq = $("deck-q");
++  if (dq) dq.oninput = () => { deckQuery = dq.value; render(); };
++  const lq = $("lint-q");
++  if (lq) lq.oninput = () => { lintQuery = lq.value; render(); };
++  const lr = $("lint-rule");
++  if (lr) lr.onchange = () => { lintRule = lr.value; render(); };
++  document.querySelectorAll(".copy-btn").forEach((b) => (b.onclick = () => {
++    const val = b.dataset.copy || "";
++    if (navigator.clipboard && navigator.clipboard.writeText) {
++      navigator.clipboard.writeText(val).catch(() => {});
++    }
++    b.textContent = "Copied";
++    setTimeout(() => { b.textContent = "Copy"; }, 1200);
++  }));
+ }
+ 
+ // ---------- polling (single timer, ?days= passthrough) ----------
+diff --git a/src/spool/web/assets/brand/logo-dark.svg b/src/spool/web/assets/brand/logo-dark.svg
+index efcc4c9..dfd763d 100644
+--- a/src/spool/web/assets/brand/logo-dark.svg
++++ b/src/spool/web/assets/brand/logo-dark.svg
+@@ -1 +1 @@
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32" role="img" aria-label="spool"><title>spool</title><g transform="translate(13.6 16) scale(0.56) translate(-32 -32)"><path d="M20 15.5L44 21.5v5.4L20 20.9zM20 23.5L44 29.5v5.4L20 28.9zM20 31.5L44 37.5v5.4L20 36.9zM20 39.5L44 45.5v5.4L20 44.9z" fill="#e0a458"/><rect x="13" y="10" width="38" height="8" rx="4" fill="#e8e2d9"/><rect x="13" y="46" width="38" height="8" rx="4" fill="#e8e2d9"/></g><path d="M38.25 11.32 C37.47 9.63 35.91 8.85 34.09 8.85 C31.75 8.85 30.06 10.02 30.06 12.1 C30.06 14.31 32.01 15.09 34.09 15.87 C36.3 16.65 38.12 17.56 38.12 19.9 C38.12 21.98 36.43 23.15 34.09 23.15 C32.14 23.15 30.45 22.37 29.8 20.68 M46.05 8.85V29 M112.35 3V23.15 M46.05 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0 M68.15 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0 M90.25 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0" fill="none" stroke="#e8e2d9" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 124.4 32" role="img" aria-label="spool"><title>spool</title><g transform="translate(13.6 16) scale(0.56) translate(-32 -32)"><path d="M20 15.5L44 21.5v5.4L20 20.9zM20 23.5L44 29.5v5.4L20 28.9zM20 31.5L44 37.5v5.4L20 36.9zM20 39.5L44 45.5v5.4L20 44.9z" fill="#e0a458"/><rect x="13" y="10" width="38" height="8" rx="4" fill="#e8e2d9"/><rect x="13" y="46" width="38" height="8" rx="4" fill="#e8e2d9"/></g><path transform="translate(4.4 0)" d="M38.25 11.32 C37.47 9.63 35.91 8.85 34.09 8.85 C31.75 8.85 30.06 10.02 30.06 12.1 C30.06 14.31 32.01 15.09 34.09 15.87 C36.3 16.65 38.12 17.56 38.12 19.9 C38.12 21.98 36.43 23.15 34.09 23.15 C32.14 23.15 30.45 22.37 29.8 20.68 M46.05 8.85V29 M112.35 3V23.15 M46.05 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0 M68.15 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0 M90.25 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0" fill="none" stroke="#e8e2d9" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+diff --git a/src/spool/web/assets/brand/logo-light.svg b/src/spool/web/assets/brand/logo-light.svg
+index 0476869..ce285a9 100644
+--- a/src/spool/web/assets/brand/logo-light.svg
++++ b/src/spool/web/assets/brand/logo-light.svg
+@@ -1 +1 @@
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 32" role="img" aria-label="spool"><title>spool</title><g transform="translate(13.6 16) scale(0.56) translate(-32 -32)"><path d="M20 15.5L44 21.5v5.4L20 20.9zM20 23.5L44 29.5v5.4L20 28.9zM20 31.5L44 37.5v5.4L20 36.9zM20 39.5L44 45.5v5.4L20 44.9z" fill="#b45309"/><rect x="13" y="10" width="38" height="8" rx="4" fill="#14110f"/><rect x="13" y="46" width="38" height="8" rx="4" fill="#14110f"/></g><path d="M38.25 11.32 C37.47 9.63 35.91 8.85 34.09 8.85 C31.75 8.85 30.06 10.02 30.06 12.1 C30.06 14.31 32.01 15.09 34.09 15.87 C36.3 16.65 38.12 17.56 38.12 19.9 C38.12 21.98 36.43 23.15 34.09 23.15 C32.14 23.15 30.45 22.37 29.8 20.68 M46.05 8.85V29 M112.35 3V23.15 M46.05 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0 M68.15 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0 M90.25 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0" fill="none" stroke="#14110f" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 124.4 32" role="img" aria-label="spool"><title>spool</title><g transform="translate(13.6 16) scale(0.56) translate(-32 -32)"><path d="M20 15.5L44 21.5v5.4L20 20.9zM20 23.5L44 29.5v5.4L20 28.9zM20 31.5L44 37.5v5.4L20 36.9zM20 39.5L44 45.5v5.4L20 44.9z" fill="#b45309"/><rect x="13" y="10" width="38" height="8" rx="4" fill="#14110f"/><rect x="13" y="46" width="38" height="8" rx="4" fill="#14110f"/></g><path transform="translate(4.4 0)" d="M38.25 11.32 C37.47 9.63 35.91 8.85 34.09 8.85 C31.75 8.85 30.06 10.02 30.06 12.1 C30.06 14.31 32.01 15.09 34.09 15.87 C36.3 16.65 38.12 17.56 38.12 19.9 C38.12 21.98 36.43 23.15 34.09 23.15 C32.14 23.15 30.45 22.37 29.8 20.68 M46.05 8.85V29 M112.35 3V23.15 M46.05 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0 M68.15 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0 M90.25 16a7.15 7.15 0 1 0 14.3 0a7.15 7.15 0 1 0 -14.3 0" fill="none" stroke="#14110f" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+diff --git a/src/spool/web/styles.css b/src/spool/web/styles.css
+index 380b641..08d5c90 100644
+--- a/src/spool/web/styles.css
++++ b/src/spool/web/styles.css
+@@ -74,11 +74,29 @@ main{grid-area:main;padding:22px 26px 40px;max-width:1280px;width:100%;min-width
+ .card>h2{font-size:12px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);margin:0 0 12px}
+ .card-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;flex-wrap:wrap}
+ .card-h>h2{margin:0}
+-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin-bottom:16px}
++.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-bottom:16px}
+ .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);padding:14px 16px;min-width:0}
+-.kpi .v{font:600 26px/1.1 var(--mono);color:var(--accent)}
++.kpi .v{font:600 24px/1.1 var(--mono);color:var(--accent);white-space:nowrap}
+ .kpi .k{color:var(--dim);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-top:4px}
++.kpi .kpi-sub{color:var(--dim);font-size:11px;margin-top:3px;font-variant-numeric:tabular-nums}
+ .kpi.bad .v{color:var(--bad)}
++.filter-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
++.search-in{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-sm);
++  padding:5px 10px;font:13px var(--font);min-width:190px;max-width:100%}
++.search-in:focus,select.search-in:focus{outline:1.5px solid var(--accent);border-color:var(--accent)}
++.note-id{font:12px var(--mono);color:var(--fg);margin-right:6px}
++.copy-btn{border:1px solid var(--line);background:var(--panel2);color:var(--dim);border-radius:6px;
++  padding:2px 7px;font:11px var(--font);cursor:pointer}
++.copy-btn:hover{color:var(--fg);border-color:var(--accent)}
++.ill-wrap{display:flex;flex-direction:column;align-items:center;gap:10px}
++.ill{width:84px;height:84px;display:block}
++.ill-sm{width:28px;height:28px;flex:none}
++.ill-light{display:none}
++@media (prefers-color-scheme:light){.ill-dark{display:none}.ill-light{display:block}}
++html[data-theme="dark"] .ill-dark{display:block}
++html[data-theme="dark"] .ill-light{display:none}
++html[data-theme="light"] .ill-dark{display:none}
++html[data-theme="light"] .ill-light{display:block}
+ /* ---------- tier ladder + wafer (spool signature: retention vs target) ---------- */
+ .ladder{display:grid;gap:12px}
+ .lrow{display:grid;grid-template-columns:minmax(84px,120px) minmax(0,1fr) minmax(78px,auto);gap:12px;align-items:center}
+@@ -142,8 +160,12 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
+   max-width:calc(100vw - 32px);text-align:center}
+ .muted{color:var(--dim)}
+ /* ---------- responsive: rail collapses to a top strip ---------- */
++@media (max-width:1100px){
++  .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
++}
+ @media (max-width:900px){
+-  body{grid-template-columns:1fr;grid-template-areas:"top" "rail" "main"}
++  body{grid-template-columns:1fr;grid-template-rows:auto 1fr;grid-template-areas:"top" "rail" "main"}
++  #topbar{flex-wrap:wrap;padding:8px 12px;gap:8px;min-height:56px}
+   #rail{flex-direction:row;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);
+     padding:8px 12px;overflow-x:auto}
+   #rail button{width:42px;height:38px}
+@@ -151,7 +173,7 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
+   .pagehead h1{font-size:22px}
+ }
+ @media (max-width:640px){
+-  .kpis{grid-template-columns:repeat(2,1fr)}
++  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+   .lrow{grid-template-columns:1fr;gap:4px}
+   .lrow .meta{text-align:left}
+ }
+@@ -164,10 +186,10 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
+ /* explicit theme override (toggle cycles auto→dark→light) */
+ html[data-theme="dark"]{--bg:#14110f;--panel:#1e1a17;--panel2:#241f1b;--fg:#e8e2d9;--dim:#9a917f;
+   --accent:#e0a458;--bad:#e06c5b;--ok:#7fb069;--warn:#d9b44a;--line:#332c26;
+-  --accent-soft:rgba(224,164,88,.14)}
++  --accent-soft:rgba(224,164,88,.14);--bad-soft:rgba(224,108,91,.12);--ok-soft:rgba(127,176,105,.12)}
+ html[data-theme="light"]{--bg:#f3eee4;--panel:#fbf8f1;--panel2:#f1ebdf;--fg:#14110f;--dim:#6b6258;
+   --accent:#b45309;--bad:#dc2626;--ok:#15803d;--warn:#b45309;--line:#cfc6b6;
+-  --accent-soft:rgba(180,83,9,.10)}
++  --accent-soft:rgba(180,83,9,.10);--bad-soft:rgba(220,38,38,.08);--ok-soft:rgba(21,128,61,.10)}
+ /* ---------- collecting chips (FUT-019: sections still being computed server-side) ---------- */
+ /* always in flow, fixed width: an empty slot costs nothing visually and keeps the head
+    row byte-identical when the chip appears/disappears (last 0.0005 CLS). */
+diff --git a/tests/test_dashboard.py b/tests/test_dashboard.py
+index ff9691e..23c2bfb 100644
+--- a/tests/test_dashboard.py
++++ b/tests/test_dashboard.py
+@@ -704,6 +704,153 @@ class SectionStoreTests(unittest.TestCase):
+             root = ET.fromstring(f.read_text(encoding="utf-8"))  # must parse
+             self.assertEqual(root.tag, "{http://www.w3.org/2000/svg}svg", f.name)
+ 
++    def test_dash002_logos_spacing_and_soft_tokens(self) -> None:
++        for name in ("logo-dark.svg", "logo-light.svg"):
++            svg = (dashboard.WEB_DIR / "assets" / "brand" / name).read_text(encoding="utf-8")
++            self.assertIn('viewBox="0 0 124.4 32"', svg, name)
++            self.assertIn('transform="translate(4.4 0)"', svg, name)
++            self.assertNotIn("#e2552d", svg.lower(), name)
++
++        css = (dashboard.WEB_DIR / "styles.css").read_text(encoding="utf-8")
++        dark_block = css.split('html[data-theme="dark"]{')[1].split("}")[0]
++        light_block = css.split('html[data-theme="light"]{')[1].split("}")[0]
++        self.assertIn("--bad-soft", dark_block)
++        self.assertIn("--ok-soft", dark_block)
++        self.assertIn("--bad-soft", light_block)
++        self.assertIn("--ok-soft", light_block)
++        self.assertIn(".ill-dark", css)
++        self.assertIn(".ill-light", css)
++
++    def test_dash002_web_ux_filters_icons_and_formatters(self) -> None:
++        js = (dashboard.WEB_DIR / "app.js").read_text(encoding="utf-8")
++        for token in (
++            "fmtMinutes",
++            "copy-btn",
++            "selectionStart",
++            "deck-q",
++            "lint-q",
++            "lint-sev",
++            "lint-rule",
++            "empty-drafts",
++            "empty-leeches",
++            "error",
++            "offline",
++            "today (incl. backlog)",
++        ):
++            self.assertIn(token, js, token)
++
++    def test_dash002_data_unbounded_decks_and_errors_first_lint(self) -> None:
++        from types import SimpleNamespace
++        from unittest.mock import patch
++        from spool import dash_data
++
++        fake_decks = [
++            SimpleNamespace(to_dict=lambda i=i: {"deck": f"Deck::{i}", "reviews": i, "retention": 0.9})
++            for i in range(45)
++        ]
++        fake_rep = SimpleNamespace(
++            total_cards=100, due_now=5, new_now=2, avg_review_ms=100.0,
++            deck_retention=fake_decks, forecast=[],
++        )
++        with patch.object(dash_data.stats, "build_report", return_value=fake_rep):
++            res = dash_data._sec_stats(None, SimpleNamespace(), 30, "sqlite-ro")  # type: ignore[arg-type]
++        self.assertEqual(len(res["deck_retention"]), 45)
++        self.assertEqual(res["deck_retention_total"], 45)
++
++        fake_issues = [
++            SimpleNamespace(rule="L2", severity="warn", to_dict=lambda idx=i: {"rule": "L2", "severity": "warn", "file": f"w{idx}.md", "index": idx, "message": "w"})
++            for i in range(210)
++        ] + [
++            SimpleNamespace(rule="L1", severity="error", to_dict=lambda idx=i: {"rule": "L1", "severity": "error", "file": f"e{idx}.md", "index": idx, "message": "e"})
++            for i in range(3)
++        ]
++        fake_lr = SimpleNamespace(
++            issues=fake_issues,
++            counts=lambda: {"error": 3, "warn": 210},
++            files_scanned=10,
++            cards_scanned=50,
++        )
++        fake_paths = SimpleNamespace(scan_roots_str=[])
++        with patch.object(dash_data.lint, "lint_paths", return_value=fake_lr):
++            lint_res = dash_data._sec_lint(None, fake_paths, 30, "sqlite-ro")  # type: ignore[arg-type]
++        self.assertEqual(lint_res["rule_counts"], {"L2": 210, "L1": 3})
++        self.assertEqual(len(lint_res["top"]), 200)
++        self.assertEqual([x["severity"] for x in lint_res["top"][:3]], ["error", "error", "error"])
++
++    def test_dash002_tui_leech_typo_coloring_pinning_and_filters(self) -> None:
++        from spool import tui
++
++        d = {
++            "source": "sqlite-ro",
++            "scheduler": "fsrs",
++            "generated_at": 1700000000,
++            "stats": {
++                "due_now": 12,
++                "new_now": 5,
++                "total_cards": 100,
++                "deck_retention": [
++                    {"deck": "Languages::Spanish", "tier": "Languages", "target_retention": 0.9, "retention": 0.92, "again_rate": 0.05, "reviews": 40, "due_now": 4},
++                    {"deck": "Tech::Python", "tier": "Tech", "target_retention": 0.85, "retention": 0.75, "again_rate": 0.12, "reviews": 20, "due_now": 8},
++                ] + [
++                    {"deck": f"Tech::Extra{i}", "tier": "Tech", "target_retention": 0.85, "retention": 0.88, "again_rate": 0.04, "reviews": 10, "due_now": 1}
++                    for i in range(15)
++                ],
++                "deck_retention_total": 17,
++                "forecast": [{"day_offset": 0, "due_reviews": 10, "due_new": 2, "est_minutes": 15.0}],
++            },
++            "nudge": {
++                "due": 12,
++                "leeches": [{"note_id": 1234567890, "deck": "Languages::Spanish", "lapses": 5, "preview": "hablar"}],
++                "retention_alerts": [],
++            },
++            "drafts": {"drafts": 0, "unsynced_approved": 0, "files": 1, "top": []},
++            "doctor": {"counts": {"pass": 10, "warn": 0, "fail": 0, "skip": 0}, "results": []},
++            "lint": {
++                "counts": {"error": 1, "warn": 1},
++                "cards": 50,
++                "files": 3,
++                "top": [
++                    {"severity": "error", "rule": "L1", "file": "es.cards.md", "index": 0, "message": "Missing answer"},
++                    {"severity": "warn", "rule": "L3", "file": "py.cards.md", "index": 1, "message": "Long cloze"},
++                ],
++            },
++        }
++        leeches_txt = "\n".join(tui.render_view("leeches", d, 100))
++        self.assertIn("LAW 5 · LEECH REPAIR", leeches_txt)
++        self.assertNotIn("LEACH REPAIR", leeches_txt)
++
++        # FAIL=0 must NOT highlight as bad (4), and inner box row text must not dim (5)
++        ok_row = "│ ✓ PASS=10  ⚠ WARN=0  ✗ FAIL=0   │"
++        spans_ok = tui.style_line_spans(ok_row)
++        self.assertFalse(any(st == tui.STYLE_BAD_BOLD for _, st in spans_ok), spans_ok)
++        self.assertTrue(any(st == tui.STYLE_DIM and "│" in seg for seg, st in spans_ok))
++        normal_row = "│ normal metric text              │"
++        self.assertTrue(
++            any(st == tui.STYLE_NORMAL and "normal metric text" in seg for seg, st in tui.style_line_spans(normal_row))
++        )
++
++        bad_row = "│ ✗ FAIL=2   ✗ errors=3           │"
++        self.assertTrue(any(st == tui.STYLE_BAD_BOLD for _, st in tui.style_line_spans(bad_row)))
++
++        # Pinned 3-line header and 2-line footer + narrow width=70 safety + filters & overlay
++        st = tui.TuiState(filter_query="spanish", tier_filter="Languages")
++        deck_lines = tui.render_view("decks", d, 70, state=st)
++        for ln in deck_lines:
++            self.assertLessEqual(len(ln.rstrip()), 70)
++        hdr, body, ftr, clamped_off = tui.layout_frame(deck_lines, 12, 70, 99)
++        self.assertEqual(len(hdr), 3)
++        self.assertEqual(len(ftr), 2)
++        self.assertGreaterEqual(len(body), 1)
++        self.assertLessEqual(clamped_off, max(0, len(deck_lines) - 5))
++
++        lint_st = tui.TuiState(lint_errors_only=True)
++        lint_filt = tui.apply_view_filters("lint", d, lint_st)
++        self.assertTrue(all(x["severity"] == "error" for x in lint_filt["lint"]["top"]))
++
++        ov = tui.build_detail_overlay("Lint finding", "Line 1 details\nLine 2 details", 70)
++        self.assertIn("DETAIL", ov[0])
++        self.assertIn("Esc: close detail", "\n".join(ov))
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
+-- 
+2.56.0
+
