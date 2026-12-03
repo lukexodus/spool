@@ -181,6 +181,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Card quality linter (FUT-008) — enforces LEARNING-CONSTITUTION card laws on .cards.md files. Read-only.",
     )
     p.add_argument("paths", nargs="*", default=None, help="Files/dirs (default: Flashcards + Vaults)")
+    p.add_argument("--file", action="append", default=[], help="Specific .cards.md file(s) to lint (repeatable)")
     p.add_argument("--json", action="store_true", help="emit JSON report")
     p.add_argument("--errors-only", action="store_true", help="show only error-severity issues")
     return p
@@ -189,7 +190,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     from spool.core.paths import default_paths
     args = build_parser().parse_args(argv)
-    paths = args.paths or default_paths().scan_roots_str
+    explicit = [*(args.file or []), *(args.paths or [])]
+    paths = explicit or default_paths().scan_roots_str
     report = lint_paths(paths)
     if args.json:
         from spool.core import output

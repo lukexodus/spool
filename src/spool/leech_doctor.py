@@ -94,6 +94,74 @@ def fetch_leeches_sqlite(db_path: Path, min_lapses: int, limit: int) -> List[Dic
     return results
 
 
+def fetch_note_by_id_ankiconnect(url: str, note_id: int) -> List[Dict[str, str]]:
+    """Fetch one specific note via AnkiConnect `notesInfo` for `--note <id>`."""
+    client = anki_sync_md.AnkiConnectClient(url=url, timeout=1.5)
+    notes_info = client.invoke("notesInfo", notes=[note_id]) or []
+    if not notes_info or not notes_info[0]:
+        return []
+    info = notes_info[0]
+    nid = int(info.get("noteId") or note_id)
+    fields = info.get("fields") or {}
+    joined = " | ".join(
+        f"{k}: {strip_html_simple(v.get('value', ''))}" for k, v in fields.items()
+    )
+    cards = info.get("cards") or []
+    deck = "Default"
+    lapses = 0
+    if cards:
+        cinfo = client.invoke("cardsInfo", cards=[cards[0]]) or []
+        if cinfo:
+            deck = str(cinfo[0].get("deckName") or "Default")
+            lapses = max(int(c.get("lapses") or 0) for c in cinfo)
+    return [{"nid": str(nid), "deck": deck, "lapses": str(lapses), "content": joined[:500]}]
+
+
+def fetch_note_by_id_sqlite(db_path: Path, note_id: int) -> List[Dict[str, str]]:
+    """Fetch one specific note read-only from SQLite for `spool-leech-doctor --note`."""
+    if not db_path.is_file():
+        return []
+    from spool.core import sqlite_ro
+
+    con = sqlite_ro.connect_ro(db_path)
+    try:
+        row = con.execute(
+            """
+            SELECT n.id, n.mid, n.flds,
+                   COALESCE(MAX(replace(d.name, char(31), '::')), 'Default') AS deck,
+                   COALESCE(MAX(c.lapses), 0) AS max_lapses
+            FROM notes n
+            LEFT JOIN cards c ON c.nid = n.id
+            LEFT JOIN decks d ON c.did = d.id
+            WHERE n.id = ?
+            GROUP BY n.id
+            """,
+            (note_id,),
+        ).fetchone()
+        if not row:
+            return []
+        field_names = sqlite_ro.fetch_model_field_names(con).get(int(row[1]), [])
+    finally:
+        con.close()
+
+    raw_parts = str(row[2] or "").split("\x1f")
+    joined_parts = []
+    for idx, part in enumerate(raw_parts):
+        cleaned = strip_html_simple(part)
+        if not cleaned:
+            continue
+        fname = field_names[idx] if idx < len(field_names) else f"Field{idx + 1}"
+        joined_parts.append(f"{fname}: {cleaned}")
+    return [
+        {
+            "nid": str(row[0]),
+            "deck": str(row[3] or "Default").replace("\x1f", "::"),
+            "lapses": str(int(row[4] or 0)),
+            "content": " | ".join(joined_parts)[:500],
+        }
+    ]
+
+
 # ---------------------------------------------------------------------------
 # FUT-005: vault-wide context injection
 # ---------------------------------------------------------------------------
@@ -198,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--min-lapses", type=int, default=4, help="Minimum lapses threshold (default: 4).")
     parser.add_argument("--limit", type=int, default=8, help="Max leech notes to analyze (default: 8).")
+    parser.add_argument("--note", type=int, default=None, help="Target one specific Anki note ID for diagnosis.")
     parser.add_argument("--url", default=anki_sync_md.DEFAULT_ANKICONNECT_URL, help="AnkiConnect URL.")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="Read-only SQLite fallback path.")
     parser.add_argument(
@@ -226,12 +295,20 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
 
-    try:
-        leeches = fetch_leeches_ankiconnect(args.url, args.min_lapses, args.limit)
-        source_mode = "ankiconnect"
-    except Exception:
-        leeches = fetch_leeches_sqlite(args.db, args.min_lapses, args.limit)
-        source_mode = "sqlite-ro"
+    if args.note is not None:
+        try:
+            leeches = fetch_note_by_id_ankiconnect(args.url, args.note)
+            source_mode = "ankiconnect"
+        except Exception:
+            leeches = fetch_note_by_id_sqlite(args.db, args.note)
+            source_mode = "sqlite-ro"
+    else:
+        try:
+            leeches = fetch_leeches_ankiconnect(args.url, args.min_lapses, args.limit)
+            source_mode = "ankiconnect"
+        except Exception:
+            leeches = fetch_leeches_sqlite(args.db, args.min_lapses, args.limit)
+            source_mode = "sqlite-ro"
 
     if not leeches:
         print(f"No leech/high-lapse cards found (checked via {source_mode}).")

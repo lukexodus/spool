@@ -9,6 +9,7 @@ const TABS = [
   ["lint", "Lint", "i-lint", "Card quality linter — LEARNING-CONSTITUTION rules L1–L8"],
 ];
 let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", deckQuery = "", deckSort = "reviews_desc", doctorIssues = false, lintSev = "all", lintRule = "all", lintQuery = "", lintPage = 0;
+let simCap = null, simNew = 10, simSec = null, simTouched = false;
 const LINT_PAGE_SIZE = 25;
 // FUT-019: the server answers ?fast=1 from cache and names the sections it is still
 // collecting (`pending`). A view whose own sections are all pending shows its skeleton
@@ -50,6 +51,39 @@ const note = (html) => `<div class="note">${html}</div>`;
 // previews read "way;&nbsp;" — decode the few that occur, then collapse whitespace.
 const ENTS = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&#039;": "'" };
 const tidy = (s) => String(s ?? "").replace(/&nbsp;|&amp;|&lt;|&gt;|&quot;|&#0?39;/gi, (m) => ENTS[m.toLowerCase()] ?? m).replace(/\s+/g, " ").trim();
+const shellQuote = (s) => "'" + String(s ?? "").replace(/'/g, "'\\''") + "'";
+function obsidianHref(absPath) {
+  const s = String(absPath ?? "");
+  const m = s.match(/\/Vaults\/([^/]+)\/(.+)$/);
+  if (m) return `obsidian://open?vault=${encodeURIComponent(m[1])}&file=${encodeURIComponent(m[2])}`;
+  return `obsidian://open?path=${encodeURIComponent(s)}`;
+}
+function simulateBurndown({ backlog, steadyDaily, newPerDay, dailyCap, secPerCard, maxDays = 180 }) {
+  const incoming = Math.max(0, Number(steadyDaily) || 0) + Math.max(0, Number(newPerDay) || 0) * 2.2;
+  const cap = Math.max(0, Number(dailyCap) || 0);
+  const sec = Math.max(1, Number(secPerCard) || 8);
+  let rem = Math.max(0, Number(backlog) || 0);
+  const points = [Math.round(rem)];
+  let daysToZero = rem === 0 ? 0 : null;
+  for (let day = 1; day <= maxDays; day++) {
+    rem = Math.max(0, rem + incoming - cap);
+    points.push(Math.round(rem));
+    if (daysToZero === null && rem <= 0.5) daysToZero = day;
+  }
+  const netDailyBurn = cap - incoming;
+  const stalled = backlog > 0 && netDailyBurn <= 0;
+  const firstDayCount = Math.min(cap, Math.max(0, Number(backlog) || 0) + incoming);
+  const clearanceDate = daysToZero === null ? null : new Date(Date.now() + daysToZero * 86400000).toISOString().slice(0, 10);
+  return {
+    points,
+    daysToZero,
+    netDailyBurn,
+    firstDayMinutes: (firstDayCount * sec) / 60,
+    steadyMinutes: (Math.min(cap, incoming) * sec) / 60,
+    clearanceDate,
+    stalled,
+  };
+}
 
 // ---------- theme: auto → dark → light (persisted) ----------
 const THEMES = ["auto", "dark", "light"];
@@ -322,23 +356,88 @@ function renderDecks(d) {
     </div>
     ${sorted.length ? deckTable(sorted) : `<div class="empty">no decks match filter</div>`}</div>`;
 }
+function renderBurndownOutput(backlog, steadyDaily, cap, nw, sec) {
+  const sim = simulateBurndown({ backlog, steadyDaily, newPerDay: nw, dailyCap: cap, secPerCard: sec });
+  const W = 540, H = 96, pad = 6;
+  const pts = sim.points;
+  const maxY = Math.max(1, ...pts);
+  const xs = pts.map((_, i) => pad + (i / Math.max(1, pts.length - 1)) * (W - pad * 2));
+  const ys = pts.map((v) => H - pad - (v / maxY) * (H - pad * 2));
+  const lineD = pts.map((_, i) => `${i === 0 ? "M" : "L"}${xs[i].toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
+  const areaD = `${lineD} L${xs[xs.length - 1].toFixed(1)},${H - pad} L${xs[0].toFixed(1)},${H - pad} Z`;
+  const strokeCol = sim.stalled ? "var(--bad)" : sim.daysToZero !== null ? "var(--ok)" : "var(--accent)";
+  const daysText = sim.daysToZero === 0 ? "Clear today" : sim.daysToZero !== null ? `${sim.daysToZero}d (${sim.clearanceDate})` : "> 180d";
+  const burnText = sim.stalled ? `Stalled (${sim.netDailyBurn.toFixed(0)}/d)` : `+${sim.netDailyBurn.toFixed(0)}/d net burn`;
+  return `<div class="sim-kpis">
+    <div class="sim-kpi"><div class="k">Clearance</div><div class="v ${sim.stalled ? "bad" : "ok"}">${esc(daysText)}</div></div>
+    <div class="sim-kpi"><div class="k">Net Burn Rate</div><div class="v">${esc(burnText)}</div></div>
+    <div class="sim-kpi"><div class="k">Day-1 Est. Time</div><div class="v">${esc(fmtMinutes(sim.firstDayMinutes))}</div></div>
+    <div class="sim-kpi"><div class="k">Steady Daily Time</div><div class="v">${esc(fmtMinutes(sim.steadyMinutes))}</div></div>
+  </div>
+  <svg class="sim-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Backlog burn-down trajectory over 180 days">
+    <path d="${areaD}" fill="${strokeCol}" opacity="0.16"></path>
+    <path d="${lineD}" fill="none" stroke="${strokeCol}" stroke-width="2"></path>
+  </svg>`;
+}
+function simBaseline(d) {
+  const s = d.stats || {}, fc = s.forecast || [];
+  const d0 = fc[0] || {};
+  const backlog = Math.max(0, Number(d0.due_reviews || 0));
+  const tail = fc.slice(1, 7);
+  const steadyDaily = tail.length ? tail.reduce((a, x) => a + Number(x.due_reviews || 0), 0) / tail.length : 40;
+  const defSec = Math.min(30, Math.max(4, Math.round((Number(s.avg_review_ms || 8000)) / 1000)));
+  const defCap = Math.min(600, Math.max(30, Math.ceil((steadyDaily + 60) / 10) * 10));
+  if (!simTouched) {
+    if (simCap === null) simCap = defCap;
+    if (simSec === null) simSec = defSec;
+  }
+  return { backlog, steadyDaily, cap: simCap ?? defCap, nw: simNew, sec: simSec ?? defSec };
+}
 function renderForecast(d) {
   const fc = (d.stats || {}).forecast || [];
   if (!fc.length) return `<div class="card"><div class="empty">no forecast — is the revlog empty?</div></div>`;
-  return `<div class="card"><h2>Upcoming 7-day load</h2>${sparkline(fc, "est_minutes")}${forecastTable(fc)}</div>`;
+  const base = simBaseline(d);
+  const maxCap = Math.max(600, Math.ceil((base.steadyDaily + base.backlog * 0.25) / 50) * 50);
+  return `<div class="card"><h2>Upcoming 7-day load</h2>${sparkline(fc, "est_minutes")}${forecastTable(fc)}</div>
+    <div class="card" id="burndown-card">
+      <div class="card-h">
+        <h2>Backlog Burn-Down Simulator</h2>
+        <div class="ov-pills">
+          <button type="button" class="copy-btn sim-preset" data-mins="15">15m Steady</button>
+          <button type="button" class="copy-btn sim-preset" data-mins="30">30m Focused</button>
+          <button type="button" class="copy-btn sim-preset" data-mins="60">60m Sprint</button>
+        </div>
+      </div>
+      <div class="sim-grid" data-backlog="${base.backlog}" data-steady="${base.steadyDaily.toFixed(2)}">
+        <label class="sim-ctrl"><span>Daily review cap: <strong id="sim-cap-val">${base.cap}</strong>/day</span>
+          <input type="range" id="sim-cap" min="20" max="${maxCap}" step="10" value="${base.cap}"></label>
+        <label class="sim-ctrl"><span>Daily new cards: <strong id="sim-new-val">${base.nw}</strong>/day</span>
+          <input type="range" id="sim-new" min="0" max="50" step="5" value="${base.nw}"></label>
+        <label class="sim-ctrl"><span>Pace: <strong id="sim-sec-val">${base.sec}</strong>s/card</span>
+          <input type="range" id="sim-sec" min="4" max="30" step="1" value="${base.sec}"></label>
+      </div>
+      <div id="burndown-out">${renderBurndownOutput(base.backlog, base.steadyDaily, base.cap, base.nw, base.sec)}</div>
+      <p class="muted" style="margin:8px 0 0;font-size:12px">Overdue queue = ${fmt(base.backlog)} reviews · Steady daily due ≈ ${Math.round(base.steadyDaily)}/day (client-side simulation only; read-only).</p>
+    </div>`;
 }
 function renderLeeches(d) {
   const n = d.nudge || {}, l = n.leeches || [];
-  return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th>note id</th><th>deck</th><th class="num">lapses</th><th>preview</th></tr></thead><tbody>` +
-    l.map((x) => `<tr><td><code class="note-id">${esc(x.note_id)}</code><button type="button" class="copy-btn" data-copy="${esc(x.note_id)}" title="Copy Note ID">Copy</button></td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-leeches", "No leeches detected")}<span>no leeches — nothing is eating the thread ✨</span></div></div>`}
-    ${note(`${toolGlyph("t-wrench")} <b>Law 5</b> — leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5). Diagnose &amp; repair: split · re-cue · contrast card · dual-coding · delete via <code>spool-leech-doctor</code>.`)}</div>
+  return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th>note id</th><th>deck</th><th class="num">lapses</th><th>preview</th><th>cli bridge</th></tr></thead><tbody>` +
+    l.map((x) => {
+      const cli = `spool-leech-doctor --note ${x.note_id}`;
+      return `<tr><td><code class="note-id">${esc(x.note_id)}</code><button type="button" class="copy-btn" data-label="Copy" data-copy="${esc(x.note_id)}" title="Copy Note ID">Copy</button></td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td><td><button type="button" class="copy-btn" data-label="Copy CLI" data-copy="${esc(cli)}" title="${esc(cli)}">Copy CLI</button></td></tr>`;
+    }).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-leeches", "No leeches detected")}<span>no leeches — nothing is eating the thread ✨</span></div></div>`}
+    ${note(`${toolGlyph("t-wrench")} <b>Law 5</b> — leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5). Diagnose &amp; repair: split · re-cue · contrast card · dual-coding · delete via <code>spool-leech-doctor --note &lt;id&gt;</code>.`)}</div>
     <div class="card"><h2>Retention alerts</h2>${alertsTable(n.retention_alerts || [])}</div>`;
 }
 function renderDrafts(d) {
   const dr = d.drafts || {};
   return `<div class="card"><h2>Draft backlog · ${dr.drafts ?? 0} drafts · ${dr.unsynced_approved ?? 0} approved-unsynced · ${dr.files ?? 0} files</h2>
-    ${(dr.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>file</th><th class="num">#</th><th>deck</th><th>preview</th></tr></thead><tbody>` +
-      dr.top.map((x) => `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-drafts", "No pending drafts")}<span>inbox clear — no drafts waiting</span></div></div>`}
+    ${(dr.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>file</th><th class="num">#</th><th>deck</th><th>preview</th><th>actions</th></tr></thead><tbody>` +
+      dr.top.map((x) => {
+        const cli = `spool-triage ${shellQuote(x.file)}`;
+        return `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td><td><div class="act-row"><a class="copy-btn" href="${obsidianHref(x.file)}" title="Open in Obsidian">Obsidian</a><button type="button" class="copy-btn" data-label="Copy CLI" data-copy="${esc(cli)}" title="${esc(cli)}">Copy CLI</button></div></td></tr>`;
+      }).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-drafts", "No pending drafts")}<span>inbox clear — no drafts waiting</span></div></div>`}
     ${note(`${toolGlyph("t-triage")} Human approval gate (constitution §1): approve via <code>spool-triage</code> · ${toolGlyph("t-sync")} sync via <code>spool-sync-md</code> — nothing enters Anki without your review.`)}</div>`;
 }
 function renderDoctor(d) {
@@ -372,8 +471,11 @@ function renderLint(d) {
       </select>
       <input type="search" id="lint-q" class="search-in" placeholder="Filter findings…" value="${esc(lintQuery)}" aria-label="Filter lint findings">
     </div>
-    ${pageRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th></tr></thead><tbody>` +
-      pageRows.map((x) => `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td></tr>`).join("") + `</tbody></table></div>` + pager : `<div class="empty">clean — no matching findings 🎉</div>`}</div>`;
+    ${pageRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th><th>actions</th></tr></thead><tbody>` +
+      pageRows.map((x) => {
+        const cli = `spool-lint --file ${shellQuote(x.file)}`;
+        return `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td><td><div class="act-row"><a class="copy-btn" href="${obsidianHref(x.file)}" title="Open in Obsidian">Obsidian</a><button type="button" class="copy-btn" data-label="Copy CLI" data-copy="${esc(cli)}" title="${esc(cli)}">Copy CLI</button></div></td></tr>`;
+      }).join("") + `</tbody></table></div>` + pager : `<div class="empty">clean — no matching findings 🎉</div>`}</div>`;
 }
 
 // ---------- loading skeleton (first paint, before /api/data answers) ----------
@@ -460,14 +562,40 @@ function render() {
   if (lprev) lprev.onclick = () => { if (lintPage > 0) { lintPage--; render(); } };
   const lnext = $("lint-next");
   if (lnext) lnext.onclick = () => { lintPage++; render(); };
-  document.querySelectorAll(".copy-btn").forEach((b) => (b.onclick = () => {
+  document.querySelectorAll("button.copy-btn[data-copy]").forEach((b) => (b.onclick = () => {
     const val = b.dataset.copy || "";
+    const origLabel = b.dataset.label || "Copy";
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(val).catch(() => {});
     }
     b.textContent = "Copied";
-    setTimeout(() => { b.textContent = "Copy"; }, 1200);
+    setTimeout(() => { b.textContent = origLabel; }, 1200);
   }));
+  const simWrap = document.querySelector("#burndown-card .sim-grid");
+  if (simWrap) {
+    const backlog = Number(simWrap.dataset.backlog || 0);
+    const steady = Number(simWrap.dataset.steady || 0);
+    const sCap = $("sim-cap"), sNew = $("sim-new"), sSec = $("sim-sec");
+    const updateSim = () => {
+      simTouched = true;
+      simCap = Number(sCap.value); simNew = Number(sNew.value); simSec = Number(sSec.value);
+      $("sim-cap-val").textContent = String(simCap);
+      $("sim-new-val").textContent = String(simNew);
+      $("sim-sec-val").textContent = String(simSec);
+      $("burndown-out").innerHTML = renderBurndownOutput(backlog, steady, simCap, simNew, simSec);
+    };
+    if (sCap) sCap.oninput = updateSim;
+    if (sNew) sNew.oninput = updateSim;
+    if (sSec) sSec.oninput = updateSim;
+    document.querySelectorAll(".sim-preset").forEach((btn) => (btn.onclick = () => {
+      const mins = Number(btn.dataset.mins || 30);
+      const sec = Number(sSec ? sSec.value : 8) || 8;
+      const budgetCards = Math.max(20, Math.round((mins * 60) / sec / 10) * 10);
+      if (sCap) sCap.value = String(Math.min(Number(sCap.max || 600), budgetCards));
+      if (sNew && mins <= 15) sNew.value = "0";
+      updateSim();
+    }));
+  }
 }
 
 // ---------- polling (single timer, ?days= passthrough) ----------
