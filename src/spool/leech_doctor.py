@@ -98,9 +98,17 @@ def fetch_leeches_sqlite(db_path: Path, min_lapses: int, limit: int) -> List[Dic
 # FUT-005: vault-wide context injection
 # ---------------------------------------------------------------------------
 
+_MULTILINGUAL_TOKEN_RE = re.compile(
+    r"[A-Za-z][A-Za-z\-']{4,}"
+    r"|[\u0590-\u05FF]{2,}"
+    r"|[\u4E00-\u9FFF]{1,}"
+    r"|[\u3040-\u30FF]{2,}"
+)
+
+
 def extract_keywords(content: str, max_terms: int = 5) -> List[str]:
-    """Distinctive search terms from a leech's content (long, non-stopword tokens)."""
-    words = re.findall(r"[A-Za-z][A-Za-z\-']{4,}", content)
+    """Distinctive search terms from a leech's content (Latin 5+, Hebrew/CJK/Kana tokens)."""
+    words = _MULTILINGUAL_TOKEN_RE.findall(content)
     seen: set[str] = set()
     out: List[str] = []
     for w in words:
@@ -149,8 +157,13 @@ def search_vaults(
     return snippets
 
 
-def build_prompt(leeches: List[Dict[str, str]], source_mode: str,
-                 vault_context: Optional[Dict[str, List[str]]] = None) -> str:
+def build_prompt(
+    leeches: List[Dict[str, str]],
+    source_mode: str,
+    vault_context: Optional[Dict[str, List[str]]] = None,
+    *,
+    visual: bool = False,
+) -> str:
     """Build the Loom Shuttle diagnosis prompt (pure; vault_context maps nid -> snippets)."""
     lines = []
     for l in leeches:
@@ -159,12 +172,19 @@ def build_prompt(leeches: List[Dict[str, str]], source_mode: str,
             for snip in vault_context.get(l["nid"], [])[:5]:
                 lines.append(f"    vault-context: {snip}")
     formatted = "\n".join(lines)
+    visual_instruction = (
+        "When dual-coding clarifies interference or an abstract distinction (LEARNING-CONSTITUTION Law 4 & Law 5), "
+        "add a concise `Visual-Cue:` spatial diagram/mnemonic description in the Extra note; omit any decorative imagery.\n"
+        if visual
+        else ""
+    )
     return (
         "You are an expert spaced-repetition memory coach applying SuperMemo's 20 Rules.\n"
         "For each struggling Anki card below, diagnose why it is hard to remember (e.g. too broad, "
         "missing context, interference) and rewrite it into 1-2 ultra-clear atomic replacement cards.\n"
         "If `vault-context:` lines are present, ground the diagnosis in the user's own notes "
         "(upstream comprehension repair per LEARNING-CONSTITUTION Law 5).\n"
+        f"{visual_instruction}"
         "Include `<!-- replaces-nid: <nid> -->` and a short `Diagnosis:` comment or Extra note, "
         "formatted as valid `.cards.md` blocks separated by `---`.\n\n"
         f"STRUGGLING CARDS ({source_mode}):\n{formatted}\n"
@@ -192,6 +212,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="FUT-005: ripgrep ~/Documents/Knowledge/Vaults for each leech's key terms and "
              "inject matching personal-note snippets into the diagnosis prompt.",
+    )
+    parser.add_argument(
+        "--visual",
+        action="store_true",
+        help="Opt-in dual-coding diagnostic cue hint (Law 4 & Law 5; strictly non-decorative).",
     )
     parser.add_argument("--vaults-root", type=Path, default=None,
                         help="Vaults root for --vault-context (default: ~/Documents/Knowledge/Vaults).")
@@ -225,7 +250,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"[vault-context] gathered {sum(len(v) for v in vault_context.values())} snippet(s) "
                   f"for {len(vault_context)} leech(es) from {vaults_root}")
 
-    prompt = build_prompt(leeches, source_mode, vault_context=vault_context)
+    prompt = build_prompt(leeches, source_mode, vault_context=vault_context, visual=args.visual)
     formatted = "\n".join(
         f"- [nid={l['nid']} | deck={l['deck']} | lapses={l['lapses']}] {l['content']}"
         for l in leeches
@@ -246,6 +271,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         tags=["leech-fix"],
         append=True,
         force=False,
+        status="draft",
         # REV-005: keep replaces-nid only for the leeches actually analyzed
         allowed_replaces_nids={str(l["nid"]) for l in leeches},
     )

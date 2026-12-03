@@ -120,26 +120,79 @@ def fetch_models(con: sqlite3.Connection) -> Dict[int, str]:
         return {}
 
 
-def fetch_model_field_names(con: sqlite3.Connection) -> Dict[int, List[str]]:
-    """Decode real field names from notetypes.config (mid -> [names]).
+def _strip_card_html(raw: str) -> str:
+    """Strip HTML tags, Anki [sound:...] markers, and collapse whitespace."""
+    import html as _html
+    import re as _re
 
-    The legacy `models` table is gone in modern Anki; `notetypes.config` holds the
-    schema JSON with a `flds` list. Without this, offline consumers map fields to
-    positional Field1/Field2 and produce blank Q/A bodies (data loss on apply).
+    cleaned = _re.sub(r"\[sound:[^\]]+\]", " ", raw)
+    cleaned = _re.sub(r"<[^>]+>", " ", cleaned)
+    cleaned = _html.unescape(cleaned)
+    return _re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _parse_fsrs_data(raw: object) -> tuple[Optional[float], Optional[float]]:
+    """Extract (stability_days, difficulty) from Anki 23+/26+ `cards.data` JSON."""
+    if raw is None:
+        return None, None
+    try:
+        text = bytes(raw).decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else str(raw)
+        if not text or not text.lstrip().startswith("{"):
+            return None, None
+        payload = json.loads(text)
+        if not isinstance(payload, dict):
+            return None, None
+        stab = payload.get("s")
+        diff = payload.get("d")
+        return (
+            float(stab) if isinstance(stab, (int, float)) else None,
+            float(diff) if isinstance(diff, (int, float)) else None,
+        )
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None, None
+
+
+def _table_columns(con: sqlite3.Connection, table: str) -> set[str]:
+    try:
+        rows = con.execute(f"PRAGMA table_info({table})").fetchall()
+        return {str(r[1]) for r in rows}
+    except sqlite3.Error:
+        return set()
+
+
+def fetch_model_field_names(con: sqlite3.Connection) -> Dict[int, List[str]]:
+    """Decode real field names (mid -> [names]) from `fields` table, with JSON fallback.
+
+    Anki 23+/26+ stores notetype schemas in protobuf-encoded `notetypes.config`
+    while exposing canonical field definitions in `fields(ntid, ord, name)`.
+    Querying `fields` first recovers all modern schemas, falling back to legacy
+    JSON in `notetypes.config` when needed.
     """
     out: Dict[int, List[str]] = {}
+    try:
+        f_rows = con.execute(
+            "SELECT ntid, ord, name FROM fields ORDER BY ntid, ord"
+        ).fetchall()
+        for ntid, _ord, name in f_rows:
+            out.setdefault(int(ntid), []).append(str(name))
+    except sqlite3.Error:
+        pass
+
     try:
         rows = con.execute("SELECT id, config FROM notetypes").fetchall()
     except sqlite3.Error:
         return out
     for mid, cfg in rows:
+        mid_int = int(mid)
+        if mid_int in out:
+            continue
         try:
-            if isinstance(cfg, (bytes, bytearray)):  # some collections store blobs
+            if isinstance(cfg, (bytes, bytearray)):
                 cfg = bytes(cfg).decode("utf-8", errors="ignore")
             flds = json.loads(cfg).get("flds") or []
             names = [str(f.get("name") or f"Field{i + 1}") for i, f in enumerate(flds)]
             if names:
-                out[int(mid)] = names
+                out[mid_int] = names
         except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, TypeError):
             continue
     return out
@@ -267,3 +320,215 @@ def fetch_leech_notes(con: sqlite3.Connection, min_lapses: int, limit: int) -> L
             "flds": str(flds or ""),
         })
     return out
+
+
+_PREFERRED_LEMMA_FIELDS = (
+    "word",
+    "term",
+    "lemma",
+    "expression",
+    "vocabulary",
+    "vocab",
+    "front",
+    "hanzi",
+    "kanji",
+    "hebrew",
+    "target",
+    "question",
+)
+
+
+def fetch_deck_fsrs_summary(
+    con: sqlite3.Connection,
+    days_since_crt: int,
+    *,
+    leech_lapses: int = 3,
+) -> List[dict]:
+    """Read-only per-deck FSRS memory state + leech density from Anki SQLite."""
+    cols = _table_columns(con, "cards")
+    data_expr = "c.data" if "data" in cols else "NULL"
+    sql = (
+        f"SELECT replace(d.name, char(31), '::') AS deck, c.nid, c.queue, c.due, "
+        f"c.ivl, c.lapses, n.tags, {data_expr} "
+        "FROM cards c "
+        "JOIN decks d ON c.did = d.id "
+        "JOIN notes n ON c.nid = n.id"
+    )
+    rows = con.execute(sql).fetchall()
+
+    acc: Dict[str, dict] = {}
+    for deck_raw, nid, queue, due, ivl, lapses, tags, raw_data in rows:
+        deck = str(deck_raw or "Default").replace("\x1f", "::")
+        b = acc.get(deck)
+        if b is None:
+            b = {
+                "deck": deck,
+                "total_cards": 0,
+                "active_cards": 0,
+                "review_cards": 0,
+                "learning_cards": 0,
+                "new_cards": 0,
+                "suspended_cards": 0,
+                "due_now": 0,
+                "lapse_total": 0,
+                "leech_nids": set(),
+                "stab_sum": 0.0,
+                "stab_n": 0,
+                "diff_sum": 0.0,
+                "diff_n": 0,
+                "mature_cards": 0,
+            }
+            acc[deck] = b
+
+        q = int(queue or 0)
+        d_val = int(due or 0)
+        i_val = int(ivl or 0)
+        l_val = int(lapses or 0)
+        tag_str = f" {tags or ''} "
+        is_leech = (" leech " in tag_str) or (l_val >= leech_lapses)
+
+        b["total_cards"] += 1
+        b["lapse_total"] += l_val
+        if is_leech:
+            b["leech_nids"].add(int(nid))
+
+        if q < 0:
+            b["suspended_cards"] += 1
+            continue
+
+        b["active_cards"] += 1
+        if q == 0:
+            b["new_cards"] += 1
+        elif q in (1, 3):
+            b["learning_cards"] += 1
+        elif q == 2:
+            b["review_cards"] += 1
+
+        if q == 1 or (q in (2, 3) and d_val <= days_since_crt):
+            b["due_now"] += 1
+
+        stab, diff = _parse_fsrs_data(raw_data)
+        if stab is not None:
+            b["stab_sum"] += stab
+            b["stab_n"] += 1
+        if diff is not None:
+            b["diff_sum"] += diff
+            b["diff_n"] += 1
+
+        if (stab is not None and stab >= 21.0) or (stab is None and q == 2 and i_val >= 21):
+            b["mature_cards"] += 1
+
+    out: List[dict] = []
+    for deck, b in acc.items():
+        active = b["active_cards"]
+        out.append({
+            "deck": deck,
+            "total_cards": b["total_cards"],
+            "active_cards": active,
+            "review_cards": b["review_cards"],
+            "learning_cards": b["learning_cards"],
+            "new_cards": b["new_cards"],
+            "suspended_cards": b["suspended_cards"],
+            "due_now": b["due_now"],
+            "lapse_total": b["lapse_total"],
+            "leech_count": len(b["leech_nids"]),
+            "fsrs_cards": b["stab_n"],
+            "mature_cards": b["mature_cards"],
+            "avg_stability_days": round(b["stab_sum"] / b["stab_n"], 2) if b["stab_n"] else None,
+            "avg_difficulty": round(b["diff_sum"] / b["diff_n"], 3) if b["diff_n"] else None,
+            "mastery_ratio": round(b["mature_cards"] / active, 4) if active else 0.0,
+        })
+    out.sort(key=lambda r: (-r["total_cards"], r["deck"].lower()))
+    return out
+
+
+def fetch_deck_lemmas(
+    con: sqlite3.Connection,
+    deck_prefix: str,
+    days_since_crt: int,
+    *,
+    limit: int = 12,
+) -> List[dict]:
+    """Return top due/weak vocabulary items from decks matching `deck_prefix`."""
+    if limit <= 0:
+        return []
+    cols = _table_columns(con, "cards")
+    data_expr = "c.data" if "data" in cols else "NULL"
+    field_names_map = fetch_model_field_names(con)
+
+    sql = (
+        f"SELECT c.id, c.nid, replace(d.name, char(31), '::') AS deck, "
+        f"c.queue, c.due, c.ivl, c.lapses, {data_expr}, n.mid, n.tags, n.flds "
+        "FROM cards c "
+        "JOIN decks d ON c.did = d.id "
+        "JOIN notes n ON c.nid = n.id"
+    )
+    rows = con.execute(sql).fetchall()
+    needle = deck_prefix.strip().lower()
+
+    best_by_nid: Dict[int, tuple[tuple, dict]] = {}
+    for cid, nid, deck_raw, queue, due, ivl, lapses, raw_data, mid, tags, flds in rows:
+        deck = str(deck_raw or "Default").replace("\x1f", "::")
+        if needle:
+            d_low = deck.lower()
+            if not (d_low == needle or d_low.startswith(needle + "::") or needle in d_low):
+                continue
+
+        q = int(queue or 0)
+        d_val = int(due or 0)
+        i_val = int(ivl or 0)
+        l_val = int(lapses or 0)
+        is_due = q == 1 or (q in (2, 3) and d_val <= days_since_crt)
+        stab, diff = _parse_fsrs_data(raw_data)
+
+        raw_parts = str(flds or "").split("\x1f")
+        clean_parts = [_strip_card_html(p) for p in raw_parts]
+        names = field_names_map.get(int(mid), [])
+
+        chosen_name = ""
+        chosen_lemma = ""
+        for idx, name in enumerate(names):
+            if idx < len(clean_parts) and clean_parts[idx] and name.strip().lower() in _PREFERRED_LEMMA_FIELDS:
+                chosen_name = name
+                chosen_lemma = clean_parts[idx]
+                break
+        if not chosen_lemma:
+            for idx, val in enumerate(clean_parts):
+                if val:
+                    chosen_name = names[idx] if idx < len(names) else f"Field{idx + 1}"
+                    chosen_lemma = val
+                    break
+        if not chosen_lemma:
+            continue
+
+        preview = " | ".join(p for p in clean_parts if p)[:200]
+        is_leech = (" leech " in f" {tags or ''} ") or (l_val >= 3)
+        weak_rank = 0 if (is_leech or l_val > 0) else (1 if is_due else (2 if q >= 0 else 3))
+        rank_key = (
+            0 if q >= 0 else 1,
+            weak_rank,
+            -l_val,
+            stab if stab is not None else 9999.0,
+            i_val,
+            int(nid),
+        )
+        item = {
+            "note_id": int(nid),
+            "card_id": int(cid),
+            "deck": deck,
+            "field_name": chosen_name,
+            "lemma": chosen_lemma[:120],
+            "preview": preview,
+            "lapses": l_val,
+            "ivl": i_val,
+            "queue": q,
+            "due_now": is_due,
+            "stability_days": round(stab, 2) if stab is not None else None,
+            "difficulty": round(diff, 3) if diff is not None else None,
+        }
+        prev = best_by_nid.get(int(nid))
+        if prev is None or rank_key < prev[0]:
+            best_by_nid[int(nid)] = (rank_key, item)
+
+    ordered = sorted(best_by_nid.values(), key=lambda pair: pair[0])
+    return [item for _k, item in ordered[:limit]]

@@ -180,6 +180,90 @@ def build_report(
     )
 
 
+def build_mastery_export(
+    gateway: AnkiGateway,
+    *,
+    deck_filter: str = "",
+    lemmas_deck: Optional[str] = None,
+    lemma_limit: int = 12,
+    min_lapses: int = 3,
+) -> Dict[str, Any]:
+    """Build per-deck FSRS mastery summary + optional weak/due lemmas export (read-only)."""
+    if not gateway.db_path.is_file():
+        return {
+            "source": "none",
+            "scheduler": "unknown",
+            "generated_at": int(time.time()),
+            "decks": [],
+            "lemmas": [],
+        }
+
+    decks = gateway.deck_fsrs_summary(leech_lapses=min_lapses)
+    if deck_filter:
+        filt = deck_filter.lower()
+        decks = [d for d in decks if filt in str(d["deck"]).lower()]
+
+    lemmas: List[Dict[str, Any]] = []
+    if lemmas_deck is not None:
+        lemmas = gateway.deck_lemmas(deck_prefix=lemmas_deck, limit=max(0, lemma_limit))
+
+    return {
+        "source": "sqlite-ro",
+        "scheduler": gateway.scheduler(),
+        "generated_at": int(time.time()),
+        "decks": decks,
+        "lemmas": lemmas,
+    }
+
+
+def render_mastery_human(data: Dict[str, Any], top: int = 15) -> str:
+    lines: List[str] = []
+    lines.append("== Spool FSRS Mastery Export ==")
+    lines.append(
+        f"source: {data.get('source', 'none')}   scheduler: {data.get('scheduler', 'unknown')}"
+    )
+    lines.append("")
+    decks = data.get("decks") or []
+    rows = []
+    for d in decks[:top]:
+        stab = f"{d['avg_stability_days']:.1f}d" if d.get("avg_stability_days") is not None else "-"
+        diff = f"{d['avg_difficulty']:.2f}" if d.get("avg_difficulty") is not None else "-"
+        rows.append([
+            str(d["deck"]),
+            str(d["active_cards"]),
+            str(d["due_now"]),
+            str(d["leech_count"]),
+            stab,
+            diff,
+            f"{float(d.get('mastery_ratio', 0.0)):.0%}",
+        ])
+    lines.append(output.render_table(
+        ["DECK", "ACTIVE", "DUE", "LEECHES", "AVG S", "AVG D", "MASTERY"],
+        rows,
+        aligns=["l", "r", "r", "r", "r", "r", "r"],
+    ))
+    lemmas = data.get("lemmas") or []
+    if lemmas:
+        lines.append("")
+        lines.append("-- Recycled Lemmas (due / weak) --")
+        lines.append(output.render_table(
+            ["NID", "DECK", "FIELD", "LEMMA", "LAPSES", "S(d)"],
+            [
+                [
+                    str(item["note_id"]),
+                    str(item["deck"]),
+                    str(item["field_name"]),
+                    str(item["lemma"])[:40],
+                    str(item["lapses"]),
+                    f"{item['stability_days']:.1f}" if item.get("stability_days") is not None else "-",
+                ]
+                for item in lemmas
+            ],
+            aligns=["r", "l", "l", "l", "r", "r"],
+        ))
+    return "\n".join(lines)
+
+
 # ---------------------------------------------------------------------------
 # Human rendering
 # ---------------------------------------------------------------------------
@@ -259,6 +343,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--deck", default="", help="substring filter on deck name")
     p.add_argument("--top", type=int, default=15, help="max decks in human table (default 15)")
     p.add_argument("--min-lapses", type=int, default=3, help="leech threshold (default 3)")
+    p.add_argument("--mastery", action="store_true", help="emit per-deck FSRS mastery & stability summary")
+    p.add_argument("--lemmas-deck", default=None, help="export top due/weak lemmas for deck prefix")
+    p.add_argument("--lemma-limit", type=int, default=12, help="max recycled lemmas (default 12)")
     p.add_argument("--json", action="store_true", help="emit JSON instead of a human table")
     p.add_argument("--db", default=None, help="override collection.anki2 path")
     p.add_argument("--url", default=None, help="override AnkiConnect base URL")
@@ -274,6 +361,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         base_url=args.url or "http://127.0.0.1:8765",
         db_path=Path(args.db).expanduser() if args.db else None,
     )
+    if args.mastery or args.lemmas_deck is not None:
+        mastery = build_mastery_export(
+            gateway,
+            deck_filter=args.deck,
+            lemmas_deck=args.lemmas_deck,
+            lemma_limit=max(0, args.lemma_limit),
+            min_lapses=max(1, args.min_lapses),
+        )
+        if args.json:
+            output.print_json(mastery)
+        else:
+            print(render_mastery_human(mastery, top=max(1, args.top)))
+        return 0
+
     report = build_report(
         gateway,
         days=max(1, args.days),

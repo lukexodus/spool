@@ -231,6 +231,32 @@ class AnkiGateway:
         finally:
             con.close()
 
+    def deck_fsrs_summary(self, leech_lapses: int = 3) -> List[dict]:
+        """Per-deck FSRS memory stability/difficulty + leech summary (SQLite-RO)."""
+        if not self.db_path.is_file():
+            return []
+        con = self.connect()
+        try:
+            info = sqlite_ro.fetch_col_info(con)
+            return sqlite_ro.fetch_deck_fsrs_summary(
+                con, info.days_since_crt, leech_lapses=leech_lapses
+            )
+        finally:
+            con.close()
+
+    def deck_lemmas(self, deck_prefix: str = "", limit: int = 12) -> List[dict]:
+        """Top due/weak vocabulary items from decks matching `deck_prefix` (SQLite-RO)."""
+        if not self.db_path.is_file():
+            return []
+        con = self.connect()
+        try:
+            info = sqlite_ro.fetch_col_info(con)
+            return sqlite_ro.fetch_deck_lemmas(
+                con, deck_prefix, info.days_since_crt, limit=limit
+            )
+        finally:
+            con.close()
+
     # -- live-first high-level reads ----------------------------------------
 
     def due_card_ids(self, deck_name: str = "") -> List[int]:
