@@ -1,0 +1,764 @@
+commit 7306ca68e8731c16b93bba20a8101e3673341240
+Author: Adrian Luke Labasan <zionexodus7@protonmail.com>
+Date:   Thu Dec 3 13:04:09 2026 +0800
+
+    feat(LOOP-001): expose FSRS mastery/lemmas export, fields schema recovery, and multilingual leech doctor
+
+diff --git a/src/spool/core/anki_gateway.py b/src/spool/core/anki_gateway.py
+index 7bad5c8..6b781e3 100755
+--- a/src/spool/core/anki_gateway.py
++++ b/src/spool/core/anki_gateway.py
+@@ -231,6 +231,32 @@ class AnkiGateway:
+         finally:
+             con.close()
+ 
++    def deck_fsrs_summary(self, leech_lapses: int = 3) -> List[dict]:
++        """Per-deck FSRS memory stability/difficulty + leech summary (SQLite-RO)."""
++        if not self.db_path.is_file():
++            return []
++        con = self.connect()
++        try:
++            info = sqlite_ro.fetch_col_info(con)
++            return sqlite_ro.fetch_deck_fsrs_summary(
++                con, info.days_since_crt, leech_lapses=leech_lapses
++            )
++        finally:
++            con.close()
++
++    def deck_lemmas(self, deck_prefix: str = "", limit: int = 12) -> List[dict]:
++        """Top due/weak vocabulary items from decks matching `deck_prefix` (SQLite-RO)."""
++        if not self.db_path.is_file():
++            return []
++        con = self.connect()
++        try:
++            info = sqlite_ro.fetch_col_info(con)
++            return sqlite_ro.fetch_deck_lemmas(
++                con, deck_prefix, info.days_since_crt, limit=limit
++            )
++        finally:
++            con.close()
++
+     # -- live-first high-level reads ----------------------------------------
+ 
+     def due_card_ids(self, deck_name: str = "") -> List[int]:
+diff --git a/src/spool/core/sqlite_ro.py b/src/spool/core/sqlite_ro.py
+index 79e227a..f1a7c98 100755
+--- a/src/spool/core/sqlite_ro.py
++++ b/src/spool/core/sqlite_ro.py
+@@ -120,26 +120,79 @@ def fetch_models(con: sqlite3.Connection) -> Dict[int, str]:
+         return {}
+ 
+ 
+-def fetch_model_field_names(con: sqlite3.Connection) -> Dict[int, List[str]]:
+-    """Decode real field names from notetypes.config (mid -> [names]).
++def _strip_card_html(raw: str) -> str:
++    """Strip HTML tags, Anki [sound:...] markers, and collapse whitespace."""
++    import html as _html
++    import re as _re
+ 
+-    The legacy `models` table is gone in modern Anki; `notetypes.config` holds the
+-    schema JSON with a `flds` list. Without this, offline consumers map fields to
+-    positional Field1/Field2 and produce blank Q/A bodies (data loss on apply).
++    cleaned = _re.sub(r"\[sound:[^\]]+\]", " ", raw)
++    cleaned = _re.sub(r"<[^>]+>", " ", cleaned)
++    cleaned = _html.unescape(cleaned)
++    return _re.sub(r"\s+", " ", cleaned).strip()
++
++
++def _parse_fsrs_data(raw: object) -> tuple[Optional[float], Optional[float]]:
++    """Extract (stability_days, difficulty) from Anki 23+/26+ `cards.data` JSON."""
++    if raw is None:
++        return None, None
++    try:
++        text = bytes(raw).decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else str(raw)
++        if not text or not text.lstrip().startswith("{"):
++            return None, None
++        payload = json.loads(text)
++        if not isinstance(payload, dict):
++            return None, None
++        stab = payload.get("s")
++        diff = payload.get("d")
++        return (
++            float(stab) if isinstance(stab, (int, float)) else None,
++            float(diff) if isinstance(diff, (int, float)) else None,
++        )
++    except (json.JSONDecodeError, TypeError, ValueError):
++        return None, None
++
++
++def _table_columns(con: sqlite3.Connection, table: str) -> set[str]:
++    try:
++        rows = con.execute(f"PRAGMA table_info({table})").fetchall()
++        return {str(r[1]) for r in rows}
++    except sqlite3.Error:
++        return set()
++
++
++def fetch_model_field_names(con: sqlite3.Connection) -> Dict[int, List[str]]:
++    """Decode real field names (mid -> [names]) from `fields` table, with JSON fallback.
++
++    Anki 23+/26+ stores notetype schemas in protobuf-encoded `notetypes.config`
++    while exposing canonical field definitions in `fields(ntid, ord, name)`.
++    Querying `fields` first recovers all modern schemas, falling back to legacy
++    JSON in `notetypes.config` when needed.
+     """
+     out: Dict[int, List[str]] = {}
++    try:
++        f_rows = con.execute(
++            "SELECT ntid, ord, name FROM fields ORDER BY ntid, ord"
++        ).fetchall()
++        for ntid, _ord, name in f_rows:
++            out.setdefault(int(ntid), []).append(str(name))
++    except sqlite3.Error:
++        pass
++
+     try:
+         rows = con.execute("SELECT id, config FROM notetypes").fetchall()
+     except sqlite3.Error:
+         return out
+     for mid, cfg in rows:
++        mid_int = int(mid)
++        if mid_int in out:
++            continue
+         try:
+-            if isinstance(cfg, (bytes, bytearray)):  # some collections store blobs
++            if isinstance(cfg, (bytes, bytearray)):
+                 cfg = bytes(cfg).decode("utf-8", errors="ignore")
+             flds = json.loads(cfg).get("flds") or []
+             names = [str(f.get("name") or f"Field{i + 1}") for i, f in enumerate(flds)]
+             if names:
+-                out[int(mid)] = names
++                out[mid_int] = names
+         except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, TypeError):
+             continue
+     return out
+@@ -267,3 +320,215 @@ def fetch_leech_notes(con: sqlite3.Connection, min_lapses: int, limit: int) -> L
+             "flds": str(flds or ""),
+         })
+     return out
++
++
++_PREFERRED_LEMMA_FIELDS = (
++    "word",
++    "term",
++    "lemma",
++    "expression",
++    "vocabulary",
++    "vocab",
++    "front",
++    "hanzi",
++    "kanji",
++    "hebrew",
++    "target",
++    "question",
++)
++
++
++def fetch_deck_fsrs_summary(
++    con: sqlite3.Connection,
++    days_since_crt: int,
++    *,
++    leech_lapses: int = 3,
++) -> List[dict]:
++    """Read-only per-deck FSRS memory state + leech density from Anki SQLite."""
++    cols = _table_columns(con, "cards")
++    data_expr = "c.data" if "data" in cols else "NULL"
++    sql = (
++        f"SELECT replace(d.name, char(31), '::') AS deck, c.nid, c.queue, c.due, "
++        f"c.ivl, c.lapses, n.tags, {data_expr} "
++        "FROM cards c "
++        "JOIN decks d ON c.did = d.id "
++        "JOIN notes n ON c.nid = n.id"
++    )
++    rows = con.execute(sql).fetchall()
++
++    acc: Dict[str, dict] = {}
++    for deck_raw, nid, queue, due, ivl, lapses, tags, raw_data in rows:
++        deck = str(deck_raw or "Default").replace("\x1f", "::")
++        b = acc.get(deck)
++        if b is None:
++            b = {
++                "deck": deck,
++                "total_cards": 0,
++                "active_cards": 0,
++                "review_cards": 0,
++                "learning_cards": 0,
++                "new_cards": 0,
++                "suspended_cards": 0,
++                "due_now": 0,
++                "lapse_total": 0,
++                "leech_nids": set(),
++                "stab_sum": 0.0,
++                "stab_n": 0,
++                "diff_sum": 0.0,
++                "diff_n": 0,
++                "mature_cards": 0,
++            }
++            acc[deck] = b
++
++        q = int(queue or 0)
++        d_val = int(due or 0)
++        i_val = int(ivl or 0)
++        l_val = int(lapses or 0)
++        tag_str = f" {tags or ''} "
++        is_leech = (" leech " in tag_str) or (l_val >= leech_lapses)
++
++        b["total_cards"] += 1
++        b["lapse_total"] += l_val
++        if is_leech:
++            b["leech_nids"].add(int(nid))
++
++        if q < 0:
++            b["suspended_cards"] += 1
++            continue
++
++        b["active_cards"] += 1
++        if q == 0:
++            b["new_cards"] += 1
++        elif q in (1, 3):
++            b["learning_cards"] += 1
++        elif q == 2:
++            b["review_cards"] += 1
++
++        if q == 1 or (q in (2, 3) and d_val <= days_since_crt):
++            b["due_now"] += 1
++
++        stab, diff = _parse_fsrs_data(raw_data)
++        if stab is not None:
++            b["stab_sum"] += stab
++            b["stab_n"] += 1
++        if diff is not None:
++            b["diff_sum"] += diff
++            b["diff_n"] += 1
++
++        if (stab is not None and stab >= 21.0) or (stab is None and q == 2 and i_val >= 21):
++            b["mature_cards"] += 1
++
++    out: List[dict] = []
++    for deck, b in acc.items():
++        active = b["active_cards"]
++        out.append({
++            "deck": deck,
++            "total_cards": b["total_cards"],
++            "active_cards": active,
++            "review_cards": b["review_cards"],
++            "learning_cards": b["learning_cards"],
++            "new_cards": b["new_cards"],
++            "suspended_cards": b["suspended_cards"],
++            "due_now": b["due_now"],
++            "lapse_total": b["lapse_total"],
++            "leech_count": len(b["leech_nids"]),
++            "fsrs_cards": b["stab_n"],
++            "mature_cards": b["mature_cards"],
++            "avg_stability_days": round(b["stab_sum"] / b["stab_n"], 2) if b["stab_n"] else None,
++            "avg_difficulty": round(b["diff_sum"] / b["diff_n"], 3) if b["diff_n"] else None,
++            "mastery_ratio": round(b["mature_cards"] / active, 4) if active else 0.0,
++        })
++    out.sort(key=lambda r: (-r["total_cards"], r["deck"].lower()))
++    return out
++
++
++def fetch_deck_lemmas(
++    con: sqlite3.Connection,
++    deck_prefix: str,
++    days_since_crt: int,
++    *,
++    limit: int = 12,
++) -> List[dict]:
++    """Return top due/weak vocabulary items from decks matching `deck_prefix`."""
++    if limit <= 0:
++        return []
++    cols = _table_columns(con, "cards")
++    data_expr = "c.data" if "data" in cols else "NULL"
++    field_names_map = fetch_model_field_names(con)
++
++    sql = (
++        f"SELECT c.id, c.nid, replace(d.name, char(31), '::') AS deck, "
++        f"c.queue, c.due, c.ivl, c.lapses, {data_expr}, n.mid, n.tags, n.flds "
++        "FROM cards c "
++        "JOIN decks d ON c.did = d.id "
++        "JOIN notes n ON c.nid = n.id"
++    )
++    rows = con.execute(sql).fetchall()
++    needle = deck_prefix.strip().lower()
++
++    best_by_nid: Dict[int, tuple[tuple, dict]] = {}
++    for cid, nid, deck_raw, queue, due, ivl, lapses, raw_data, mid, tags, flds in rows:
++        deck = str(deck_raw or "Default").replace("\x1f", "::")
++        if needle:
++            d_low = deck.lower()
++            if not (d_low == needle or d_low.startswith(needle + "::") or needle in d_low):
++                continue
++
++        q = int(queue or 0)
++        d_val = int(due or 0)
++        i_val = int(ivl or 0)
++        l_val = int(lapses or 0)
++        is_due = q == 1 or (q in (2, 3) and d_val <= days_since_crt)
++        stab, diff = _parse_fsrs_data(raw_data)
++
++        raw_parts = str(flds or "").split("\x1f")
++        clean_parts = [_strip_card_html(p) for p in raw_parts]
++        names = field_names_map.get(int(mid), [])
++
++        chosen_name = ""
++        chosen_lemma = ""
++        for idx, name in enumerate(names):
++            if idx < len(clean_parts) and clean_parts[idx] and name.strip().lower() in _PREFERRED_LEMMA_FIELDS:
++                chosen_name = name
++                chosen_lemma = clean_parts[idx]
++                break
++        if not chosen_lemma:
++            for idx, val in enumerate(clean_parts):
++                if val:
++                    chosen_name = names[idx] if idx < len(names) else f"Field{idx + 1}"
++                    chosen_lemma = val
++                    break
++        if not chosen_lemma:
++            continue
++
++        preview = " | ".join(p for p in clean_parts if p)[:200]
++        is_leech = (" leech " in f" {tags or ''} ") or (l_val >= 3)
++        weak_rank = 0 if (is_leech or l_val > 0) else (1 if is_due else (2 if q >= 0 else 3))
++        rank_key = (
++            0 if q >= 0 else 1,
++            weak_rank,
++            -l_val,
++            stab if stab is not None else 9999.0,
++            i_val,
++            int(nid),
++        )
++        item = {
++            "note_id": int(nid),
++            "card_id": int(cid),
++            "deck": deck,
++            "field_name": chosen_name,
++            "lemma": chosen_lemma[:120],
++            "preview": preview,
++            "lapses": l_val,
++            "ivl": i_val,
++            "queue": q,
++            "due_now": is_due,
++            "stability_days": round(stab, 2) if stab is not None else None,
++            "difficulty": round(diff, 3) if diff is not None else None,
++        }
++        prev = best_by_nid.get(int(nid))
++        if prev is None or rank_key < prev[0]:
++            best_by_nid[int(nid)] = (rank_key, item)
++
++    ordered = sorted(best_by_nid.values(), key=lambda pair: pair[0])
++    return [item for _k, item in ordered[:limit]]
+diff --git a/src/spool/leech_doctor.py b/src/spool/leech_doctor.py
+index 7563d76..47e2b52 100755
+--- a/src/spool/leech_doctor.py
++++ b/src/spool/leech_doctor.py
+@@ -98,9 +98,17 @@ def fetch_leeches_sqlite(db_path: Path, min_lapses: int, limit: int) -> List[Dic
+ # FUT-005: vault-wide context injection
+ # ---------------------------------------------------------------------------
+ 
++_MULTILINGUAL_TOKEN_RE = re.compile(
++    r"[A-Za-z][A-Za-z\-']{4,}"
++    r"|[\u0590-\u05FF]{2,}"
++    r"|[\u4E00-\u9FFF]{1,}"
++    r"|[\u3040-\u30FF]{2,}"
++)
++
++
+ def extract_keywords(content: str, max_terms: int = 5) -> List[str]:
+-    """Distinctive search terms from a leech's content (long, non-stopword tokens)."""
+-    words = re.findall(r"[A-Za-z][A-Za-z\-']{4,}", content)
++    """Distinctive search terms from a leech's content (Latin 5+, Hebrew/CJK/Kana tokens)."""
++    words = _MULTILINGUAL_TOKEN_RE.findall(content)
+     seen: set[str] = set()
+     out: List[str] = []
+     for w in words:
+@@ -149,8 +157,13 @@ def search_vaults(
+     return snippets
+ 
+ 
+-def build_prompt(leeches: List[Dict[str, str]], source_mode: str,
+-                 vault_context: Optional[Dict[str, List[str]]] = None) -> str:
++def build_prompt(
++    leeches: List[Dict[str, str]],
++    source_mode: str,
++    vault_context: Optional[Dict[str, List[str]]] = None,
++    *,
++    visual: bool = False,
++) -> str:
+     """Build the Loom Shuttle diagnosis prompt (pure; vault_context maps nid -> snippets)."""
+     lines = []
+     for l in leeches:
+@@ -159,12 +172,19 @@ def build_prompt(leeches: List[Dict[str, str]], source_mode: str,
+             for snip in vault_context.get(l["nid"], [])[:5]:
+                 lines.append(f"    vault-context: {snip}")
+     formatted = "\n".join(lines)
++    visual_instruction = (
++        "When dual-coding clarifies interference or an abstract distinction (LEARNING-CONSTITUTION Law 4 & Law 5), "
++        "add a concise `Visual-Cue:` spatial diagram/mnemonic description in the Extra note; omit any decorative imagery.\n"
++        if visual
++        else ""
++    )
+     return (
+         "You are an expert spaced-repetition memory coach applying SuperMemo's 20 Rules.\n"
+         "For each struggling Anki card below, diagnose why it is hard to remember (e.g. too broad, "
+         "missing context, interference) and rewrite it into 1-2 ultra-clear atomic replacement cards.\n"
+         "If `vault-context:` lines are present, ground the diagnosis in the user's own notes "
+         "(upstream comprehension repair per LEARNING-CONSTITUTION Law 5).\n"
++        f"{visual_instruction}"
+         "Include `<!-- replaces-nid: <nid> -->` and a short `Diagnosis:` comment or Extra note, "
+         "formatted as valid `.cards.md` blocks separated by `---`.\n\n"
+         f"STRUGGLING CARDS ({source_mode}):\n{formatted}\n"
+@@ -193,6 +213,11 @@ def build_parser() -> argparse.ArgumentParser:
+         help="FUT-005: ripgrep ~/Documents/Knowledge/Vaults for each leech's key terms and "
+              "inject matching personal-note snippets into the diagnosis prompt.",
+     )
++    parser.add_argument(
++        "--visual",
++        action="store_true",
++        help="Opt-in dual-coding diagnostic cue hint (Law 4 & Law 5; strictly non-decorative).",
++    )
+     parser.add_argument("--vaults-root", type=Path, default=None,
+                         help="Vaults root for --vault-context (default: ~/Documents/Knowledge/Vaults).")
+     return parser
+@@ -225,7 +250,7 @@ def main(argv: Optional[List[str]] = None) -> int:
+             print(f"[vault-context] gathered {sum(len(v) for v in vault_context.values())} snippet(s) "
+                   f"for {len(vault_context)} leech(es) from {vaults_root}")
+ 
+-    prompt = build_prompt(leeches, source_mode, vault_context=vault_context)
++    prompt = build_prompt(leeches, source_mode, vault_context=vault_context, visual=args.visual)
+     formatted = "\n".join(
+         f"- [nid={l['nid']} | deck={l['deck']} | lapses={l['lapses']}] {l['content']}"
+         for l in leeches
+@@ -246,6 +271,7 @@ def main(argv: Optional[List[str]] = None) -> int:
+         tags=["leech-fix"],
+         append=True,
+         force=False,
++        status="draft",
+         # REV-005: keep replaces-nid only for the leeches actually analyzed
+         allowed_replaces_nids={str(l["nid"]) for l in leeches},
+     )
+diff --git a/src/spool/stats.py b/src/spool/stats.py
+index 66745d5..8b3fd77 100755
+--- a/src/spool/stats.py
++++ b/src/spool/stats.py
+@@ -180,6 +180,90 @@ def build_report(
+     )
+ 
+ 
++def build_mastery_export(
++    gateway: AnkiGateway,
++    *,
++    deck_filter: str = "",
++    lemmas_deck: Optional[str] = None,
++    lemma_limit: int = 12,
++    min_lapses: int = 3,
++) -> Dict[str, Any]:
++    """Build per-deck FSRS mastery summary + optional weak/due lemmas export (read-only)."""
++    if not gateway.db_path.is_file():
++        return {
++            "source": "none",
++            "scheduler": "unknown",
++            "generated_at": int(time.time()),
++            "decks": [],
++            "lemmas": [],
++        }
++
++    decks = gateway.deck_fsrs_summary(leech_lapses=min_lapses)
++    if deck_filter:
++        filt = deck_filter.lower()
++        decks = [d for d in decks if filt in str(d["deck"]).lower()]
++
++    lemmas: List[Dict[str, Any]] = []
++    if lemmas_deck is not None:
++        lemmas = gateway.deck_lemmas(deck_prefix=lemmas_deck, limit=max(0, lemma_limit))
++
++    return {
++        "source": "sqlite-ro",
++        "scheduler": gateway.scheduler(),
++        "generated_at": int(time.time()),
++        "decks": decks,
++        "lemmas": lemmas,
++    }
++
++
++def render_mastery_human(data: Dict[str, Any], top: int = 15) -> str:
++    lines: List[str] = []
++    lines.append("== Spool FSRS Mastery Export ==")
++    lines.append(
++        f"source: {data.get('source', 'none')}   scheduler: {data.get('scheduler', 'unknown')}"
++    )
++    lines.append("")
++    decks = data.get("decks") or []
++    rows = []
++    for d in decks[:top]:
++        stab = f"{d['avg_stability_days']:.1f}d" if d.get("avg_stability_days") is not None else "-"
++        diff = f"{d['avg_difficulty']:.2f}" if d.get("avg_difficulty") is not None else "-"
++        rows.append([
++            str(d["deck"]),
++            str(d["active_cards"]),
++            str(d["due_now"]),
++            str(d["leech_count"]),
++            stab,
++            diff,
++            f"{float(d.get('mastery_ratio', 0.0)):.0%}",
++        ])
++    lines.append(output.render_table(
++        ["DECK", "ACTIVE", "DUE", "LEECHES", "AVG S", "AVG D", "MASTERY"],
++        rows,
++        aligns=["l", "r", "r", "r", "r", "r", "r"],
++    ))
++    lemmas = data.get("lemmas") or []
++    if lemmas:
++        lines.append("")
++        lines.append("-- Recycled Lemmas (due / weak) --")
++        lines.append(output.render_table(
++            ["NID", "DECK", "FIELD", "LEMMA", "LAPSES", "S(d)"],
++            [
++                [
++                    str(item["note_id"]),
++                    str(item["deck"]),
++                    str(item["field_name"]),
++                    str(item["lemma"])[:40],
++                    str(item["lapses"]),
++                    f"{item['stability_days']:.1f}" if item.get("stability_days") is not None else "-",
++                ]
++                for item in lemmas
++            ],
++            aligns=["r", "l", "l", "l", "r", "r"],
++        ))
++    return "\n".join(lines)
++
++
+ # ---------------------------------------------------------------------------
+ # Human rendering
+ # ---------------------------------------------------------------------------
+@@ -259,6 +343,9 @@ def build_parser() -> argparse.ArgumentParser:
+     p.add_argument("--deck", default="", help="substring filter on deck name")
+     p.add_argument("--top", type=int, default=15, help="max decks in human table (default 15)")
+     p.add_argument("--min-lapses", type=int, default=3, help="leech threshold (default 3)")
++    p.add_argument("--mastery", action="store_true", help="emit per-deck FSRS mastery & stability summary")
++    p.add_argument("--lemmas-deck", default=None, help="export top due/weak lemmas for deck prefix")
++    p.add_argument("--lemma-limit", type=int, default=12, help="max recycled lemmas (default 12)")
+     p.add_argument("--json", action="store_true", help="emit JSON instead of a human table")
+     p.add_argument("--db", default=None, help="override collection.anki2 path")
+     p.add_argument("--url", default=None, help="override AnkiConnect base URL")
+@@ -274,6 +361,20 @@ def main(argv: Optional[List[str]] = None) -> int:
+         base_url=args.url or "http://127.0.0.1:8765",
+         db_path=Path(args.db).expanduser() if args.db else None,
+     )
++    if args.mastery or args.lemmas_deck is not None:
++        mastery = build_mastery_export(
++            gateway,
++            deck_filter=args.deck,
++            lemmas_deck=args.lemmas_deck,
++            lemma_limit=max(0, args.lemma_limit),
++            min_lapses=max(1, args.min_lapses),
++        )
++        if args.json:
++            output.print_json(mastery)
++        else:
++            print(render_mastery_human(mastery, top=max(1, args.top)))
++        return 0
++
+     report = build_report(
+         gateway,
+         days=max(1, args.days),
+diff --git a/tests/test_loop001.py b/tests/test_loop001.py
+new file mode 100644
+index 0000000..5de2f5b
+--- /dev/null
++++ b/tests/test_loop001.py
+@@ -0,0 +1,193 @@
++#!/usr/bin/env python3
++"""Offline unittest suite for LOOP-001 (Spool mastery export, fields table, multilingual leeches)."""
++
++from __future__ import annotations
++
++import io
++import json
++import sqlite3
++import sys
++import tempfile
++import time
++import unittest
++from contextlib import redirect_stdout
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
++
++from spool import leech_doctor, stats
++from spool.core import sqlite_ro
++from spool.core.anki_gateway import AnkiGateway
++from spool.core.paths import default_paths
++
++
++def _build_anki26_fixture(db_path: Path) -> None:
++    now = int(time.time())
++    crt = now - 30 * 86400
++    days_since = 30
++    con = sqlite3.connect(db_path)
++    try:
++        con.executescript(
++            """
++            CREATE TABLE col (id INTEGER PRIMARY KEY, crt INTEGER);
++            CREATE TABLE config (key TEXT PRIMARY KEY, val TEXT);
++            CREATE TABLE decks (id INTEGER PRIMARY KEY, name TEXT);
++            CREATE TABLE notetypes (id INTEGER PRIMARY KEY, name TEXT, config BLOB);
++            CREATE TABLE fields (ntid INTEGER, ord INTEGER, name TEXT, config BLOB);
++            CREATE TABLE notes (id INTEGER PRIMARY KEY, mid INTEGER, mod INTEGER, flds TEXT, tags TEXT);
++            CREATE TABLE cards (
++                id INTEGER PRIMARY KEY, nid INTEGER, did INTEGER,
++                queue INTEGER, due INTEGER, ivl INTEGER,
++                reps INTEGER, lapses INTEGER, type INTEGER, data TEXT
++            );
++            CREATE TABLE revlog (
++                id INTEGER PRIMARY KEY, cid INTEGER, ease INTEGER,
++                ivl INTEGER, lastIvl INTEGER, factor INTEGER,
++                time INTEGER, type INTEGER
++            );
++            """
++        )
++        con.execute("INSERT INTO col VALUES (1, ?)", (crt,))
++        con.execute("INSERT INTO config VALUES ('fsrs', 'true')")
++
++        # Deck hierarchy uses \x1f in SQLite
++        con.execute("INSERT INTO decks VALUES (10, ?)", ("Languages\x1fEnglish-Vocabulary",))
++        con.execute("INSERT INTO decks VALUES (20, ?)", ("Languages\x1fMandarin-TW",))
++
++        # Modern Anki protobuf-like binary config (NOT valid JSON) + populated fields table
++        proto_blob = b"\x08\x01\x12\x0aVocabulary\x18\x00"
++        con.execute("INSERT INTO notetypes VALUES (100, 'Vocabulary', ?)", (proto_blob,))
++        con.execute("INSERT INTO notetypes VALUES (200, 'Basic', ?)", (proto_blob,))
++
++        con.execute("INSERT INTO fields VALUES (100, 0, 'SortID', x'00')")
++        con.execute("INSERT INTO fields VALUES (100, 1, 'Word', x'00')")
++        con.execute("INSERT INTO fields VALUES (100, 2, 'Meaning', x'00')")
++        con.execute("INSERT INTO fields VALUES (200, 0, 'Front', x'00')")
++        con.execute("INSERT INTO fields VALUES (200, 1, 'Back', x'00')")
++
++        # Note 1: English leech (suspended, lapses=5)
++        con.execute(
++            "INSERT INTO notes VALUES (1001, 100, ?, ?, ?)",
++            (now, "1\x1f<b>ephemeral</b> [sound:ephem.mp3]\x1flasting a short time", " leech "),
++        )
++        # Note 2: English mature card with false-friend 'leech-fix' tag (must NOT count as leech)
++        con.execute(
++            "INSERT INTO notes VALUES (1002, 100, ?, ?, ?)",
++            (now, "2\x1flucid\x1fclear and easy to understand", " leech-fix "),
++        )
++        # Note 3: Mandarin due weak card
++        con.execute(
++            "INSERT INTO notes VALUES (1003, 200, ?, ?, ?)",
++            (now, "翻譯\x1ftranslate", " vocab "),
++        )
++        # Note 4: Mandarin mature card
++        con.execute(
++            "INSERT INTO notes VALUES (1004, 200, ?, ?, ?)",
++            (now, "練習\x1fpractice", " vocab "),
++        )
++
++        # Cards
++        con.execute(
++            "INSERT INTO cards VALUES (1, 1001, 10, -1, ?, 1, 10, 5, 2, ?)",
++            (days_since - 1, json.dumps({"s": 2.4, "d": 8.9})),
++        )
++        con.execute(
++            "INSERT INTO cards VALUES (2, 1002, 10, 2, ?, 45, 12, 0, 2, ?)",
++            (days_since + 15, json.dumps({"s": 48.0, "d": 4.2})),
++        )
++        con.execute(
++            "INSERT INTO cards VALUES (3, 1003, 20, 2, ?, 3, 4, 2, 2, ?)",
++            (days_since - 2, json.dumps({"s": 3.5, "d": 7.1})),
++        )
++        con.execute(
++            "INSERT INTO cards VALUES (4, 1004, 20, 2, ?, 60, 15, 0, 2, ?)",
++            (days_since + 20, json.dumps({"s": 62.0, "d": 3.8})),
++        )
++        con.commit()
++    finally:
++        con.close()
++
++
++class TestLoop001(unittest.TestCase):
++    def test_fetch_model_field_names_reads_fields_table_over_protobuf_blob(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            db = Path(tmp) / "collection.anki2"
++            _build_anki26_fixture(db)
++            con = sqlite_ro.connect_ro(db)
++            try:
++                names = sqlite_ro.fetch_model_field_names(con)
++            finally:
++                con.close()
++            self.assertEqual(names[100], ["SortID", "Word", "Meaning"])
++            self.assertEqual(names[200], ["Front", "Back"])
++
++    def test_mastery_export_and_cli_json(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            db = Path(tmp) / "collection.anki2"
++            _build_anki26_fixture(db)
++
++            buf = io.StringIO()
++            with redirect_stdout(buf):
++                rc = stats.main([
++                    "--mastery",
++                    "--lemmas-deck", "Languages::Mandarin-TW",
++                    "--lemma-limit", "5",
++                    "--json",
++                    "--db", str(db),
++                    "--url", "http://127.0.0.1:1",
++                ])
++            self.assertEqual(rc, 0)
++            payload = json.loads(buf.getvalue())
++            self.assertEqual(payload["scheduler"], "fsrs")
++
++            decks = {d["deck"]: d for d in payload["decks"]}
++            self.assertIn("Languages::English-Vocabulary", decks)
++            eng = decks["Languages::English-Vocabulary"]
++            self.assertEqual(eng["suspended_cards"], 1)
++            self.assertEqual(eng["active_cards"], 1)
++            # Only Note 1001 counts as leech; Note 1002 has tag 'leech-fix'
++            self.assertEqual(eng["leech_count"], 1)
++            self.assertAlmostEqual(eng["avg_stability_days"], 48.0, places=2)
++            self.assertEqual(eng["mastery_ratio"], 1.0)
++
++            man = decks["Languages::Mandarin-TW"]
++            self.assertEqual(man["active_cards"], 2)
++            self.assertEqual(man["due_now"], 1)
++            self.assertEqual(man["mature_cards"], 1)
++            self.assertEqual(man["mastery_ratio"], 0.5)
++
++            lemmas = payload["lemmas"]
++            self.assertEqual(len(lemmas), 2)
++            # Weak/due card (翻譯, lapses=2, due_now=True, stability=3.5) ranks before mature card
++            self.assertEqual(lemmas[0]["lemma"], "翻譯")
++            self.assertEqual(lemmas[0]["field_name"], "Front")
++            self.assertTrue(lemmas[0]["due_now"])
++
++    def test_preferred_word_field_selected_over_sort_id(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            db = Path(tmp) / "collection.anki2"
++            _build_anki26_fixture(db)
++            gw = AnkiGateway(paths=default_paths(), base_url="http://127.0.0.1:1", db_path=db)
++            lemmas = gw.deck_lemmas("Languages::English-Vocabulary", limit=5)
++            by_nid = {item["note_id"]: item for item in lemmas}
++            self.assertEqual(by_nid[1001]["field_name"], "Word")
++            self.assertEqual(by_nid[1001]["lemma"], "ephemeral")
++            self.assertNotIn("[sound:", by_nid[1001]["lemma"])
++
++    def test_leech_doctor_multilingual_keywords_and_visual_flag(self) -> None:
++        text = "Hebrew בראשית and Mandarin 繁體字 with Kana カタカナ plus procrastination"
++        kws = leech_doctor.extract_keywords(text, max_terms=6)
++        self.assertIn("בראשית", kws)
++        self.assertIn("繁體字", kws)
++        self.assertIn("カタカナ", kws)
++        self.assertIn("procrastination", kws)
++
++        sample = [{"nid": "1001", "deck": "Languages::Hebrew", "lapses": "5", "content": "בראשית"}]
++        plain_prompt = leech_doctor.build_prompt(sample, "sqlite-ro", visual=False)
++        visual_prompt = leech_doctor.build_prompt(sample, "sqlite-ro", visual=True)
++        self.assertNotIn("Visual-Cue:", plain_prompt)
++        self.assertIn("Visual-Cue:", visual_prompt)
++
++
++if __name__ == "__main__":
++    unittest.main()
