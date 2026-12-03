@@ -1,0 +1,521 @@
+commit 0b811e52760491995f67a040aa89adeddac86742
+Author: Adrian Luke Labasan <zionexodus7@protonmail.com>
+Date:   Thu Dec 3 14:39:42 2026 +0800
+
+    feat(SPOOL-UX-001): add Forecast Backlog Burn-Down Simulator, Copy-CLI (--note/--file), and obsidian://open bridges
+
+diff --git a/src/spool/leech_doctor.py b/src/spool/leech_doctor.py
+index 47e2b52..15683ed 100755
+--- a/src/spool/leech_doctor.py
++++ b/src/spool/leech_doctor.py
+@@ -94,6 +94,74 @@ def fetch_leeches_sqlite(db_path: Path, min_lapses: int, limit: int) -> List[Dic
+     return results
+ 
+ 
++def fetch_note_by_id_ankiconnect(url: str, note_id: int) -> List[Dict[str, str]]:
++    """Fetch one specific note via AnkiConnect `notesInfo` for `--note <id>`."""
++    client = anki_sync_md.AnkiConnectClient(url=url, timeout=1.5)
++    notes_info = client.invoke("notesInfo", notes=[note_id]) or []
++    if not notes_info or not notes_info[0]:
++        return []
++    info = notes_info[0]
++    nid = int(info.get("noteId") or note_id)
++    fields = info.get("fields") or {}
++    joined = " | ".join(
++        f"{k}: {strip_html_simple(v.get('value', ''))}" for k, v in fields.items()
++    )
++    cards = info.get("cards") or []
++    deck = "Default"
++    lapses = 0
++    if cards:
++        cinfo = client.invoke("cardsInfo", cards=[cards[0]]) or []
++        if cinfo:
++            deck = str(cinfo[0].get("deckName") or "Default")
++            lapses = max(int(c.get("lapses") or 0) for c in cinfo)
++    return [{"nid": str(nid), "deck": deck, "lapses": str(lapses), "content": joined[:500]}]
++
++
++def fetch_note_by_id_sqlite(db_path: Path, note_id: int) -> List[Dict[str, str]]:
++    """Fetch one specific note read-only from SQLite for `spool-leech-doctor --note`."""
++    if not db_path.is_file():
++        return []
++    from spool.core import sqlite_ro
++
++    con = sqlite_ro.connect_ro(db_path)
++    try:
++        row = con.execute(
++            """
++            SELECT n.id, n.mid, n.flds,
++                   COALESCE(MAX(replace(d.name, char(31), '::')), 'Default') AS deck,
++                   COALESCE(MAX(c.lapses), 0) AS max_lapses
++            FROM notes n
++            LEFT JOIN cards c ON c.nid = n.id
++            LEFT JOIN decks d ON c.did = d.id
++            WHERE n.id = ?
++            GROUP BY n.id
++            """,
++            (note_id,),
++        ).fetchone()
++        if not row:
++            return []
++        field_names = sqlite_ro.fetch_model_field_names(con).get(int(row[1]), [])
++    finally:
++        con.close()
++
++    raw_parts = str(row[2] or "").split("\x1f")
++    joined_parts = []
++    for idx, part in enumerate(raw_parts):
++        cleaned = strip_html_simple(part)
++        if not cleaned:
++            continue
++        fname = field_names[idx] if idx < len(field_names) else f"Field{idx + 1}"
++        joined_parts.append(f"{fname}: {cleaned}")
++    return [
++        {
++            "nid": str(row[0]),
++            "deck": str(row[3] or "Default").replace("\x1f", "::"),
++            "lapses": str(int(row[4] or 0)),
++            "content": " | ".join(joined_parts)[:500],
++        }
++    ]
++
++
+ # ---------------------------------------------------------------------------
+ # FUT-005: vault-wide context injection
+ # ---------------------------------------------------------------------------
+@@ -198,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
+     )
+     parser.add_argument("--min-lapses", type=int, default=4, help="Minimum lapses threshold (default: 4).")
+     parser.add_argument("--limit", type=int, default=8, help="Max leech notes to analyze (default: 8).")
++    parser.add_argument("--note", type=int, default=None, help="Target one specific Anki note ID for diagnosis.")
+     parser.add_argument("--url", default=anki_sync_md.DEFAULT_ANKICONNECT_URL, help="AnkiConnect URL.")
+     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="Read-only SQLite fallback path.")
+     parser.add_argument(
+@@ -226,12 +295,20 @@ def build_parser() -> argparse.ArgumentParser:
+ def main(argv: Optional[List[str]] = None) -> int:
+     args = build_parser().parse_args(argv)
+ 
+-    try:
+-        leeches = fetch_leeches_ankiconnect(args.url, args.min_lapses, args.limit)
+-        source_mode = "ankiconnect"
+-    except Exception:
+-        leeches = fetch_leeches_sqlite(args.db, args.min_lapses, args.limit)
+-        source_mode = "sqlite-ro"
++    if args.note is not None:
++        try:
++            leeches = fetch_note_by_id_ankiconnect(args.url, args.note)
++            source_mode = "ankiconnect"
++        except Exception:
++            leeches = fetch_note_by_id_sqlite(args.db, args.note)
++            source_mode = "sqlite-ro"
++    else:
++        try:
++            leeches = fetch_leeches_ankiconnect(args.url, args.min_lapses, args.limit)
++            source_mode = "ankiconnect"
++        except Exception:
++            leeches = fetch_leeches_sqlite(args.db, args.min_lapses, args.limit)
++            source_mode = "sqlite-ro"
+ 
+     if not leeches:
+         print(f"No leech/high-lapse cards found (checked via {source_mode}).")
+diff --git a/src/spool/lint.py b/src/spool/lint.py
+index 2e0fca4..48e12b9 100755
+--- a/src/spool/lint.py
++++ b/src/spool/lint.py
+@@ -181,6 +181,7 @@ def build_parser() -> argparse.ArgumentParser:
+         description="Card quality linter (FUT-008) — enforces LEARNING-CONSTITUTION card laws on .cards.md files. Read-only.",
+     )
+     p.add_argument("paths", nargs="*", default=None, help="Files/dirs (default: Flashcards + Vaults)")
++    p.add_argument("--file", action="append", default=[], help="Specific .cards.md file(s) to lint (repeatable)")
+     p.add_argument("--json", action="store_true", help="emit JSON report")
+     p.add_argument("--errors-only", action="store_true", help="show only error-severity issues")
+     return p
+@@ -189,7 +190,8 @@ def build_parser() -> argparse.ArgumentParser:
+ def main(argv: Optional[List[str]] = None) -> int:
+     from spool.core.paths import default_paths
+     args = build_parser().parse_args(argv)
+-    paths = args.paths or default_paths().scan_roots_str
++    explicit = [*(args.file or []), *(args.paths or [])]
++    paths = explicit or default_paths().scan_roots_str
+     report = lint_paths(paths)
+     if args.json:
+         from spool.core import output
+diff --git a/src/spool/web/app.js b/src/spool/web/app.js
+index e9988eb..e18ec17 100644
+--- a/src/spool/web/app.js
++++ b/src/spool/web/app.js
+@@ -9,6 +9,7 @@ const TABS = [
+   ["lint", "Lint", "i-lint", "Card quality linter — LEARNING-CONSTITUTION rules L1–L8"],
+ ];
+ let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", deckQuery = "", deckSort = "reviews_desc", doctorIssues = false, lintSev = "all", lintRule = "all", lintQuery = "", lintPage = 0;
++let simCap = null, simNew = 10, simSec = null, simTouched = false;
+ const LINT_PAGE_SIZE = 25;
+ // FUT-019: the server answers ?fast=1 from cache and names the sections it is still
+ // collecting (`pending`). A view whose own sections are all pending shows its skeleton
+@@ -50,6 +51,39 @@ const note = (html) => `<div class="note">${html}</div>`;
+ // previews read "way;&nbsp;" — decode the few that occur, then collapse whitespace.
+ const ENTS = { "&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&#039;": "'" };
+ const tidy = (s) => String(s ?? "").replace(/&nbsp;|&amp;|&lt;|&gt;|&quot;|&#0?39;/gi, (m) => ENTS[m.toLowerCase()] ?? m).replace(/\s+/g, " ").trim();
++const shellQuote = (s) => "'" + String(s ?? "").replace(/'/g, "'\\''") + "'";
++function obsidianHref(absPath) {
++  const s = String(absPath ?? "");
++  const m = s.match(/\/Vaults\/([^/]+)\/(.+)$/);
++  if (m) return `obsidian://open?vault=${encodeURIComponent(m[1])}&file=${encodeURIComponent(m[2])}`;
++  return `obsidian://open?path=${encodeURIComponent(s)}`;
++}
++function simulateBurndown({ backlog, steadyDaily, newPerDay, dailyCap, secPerCard, maxDays = 180 }) {
++  const incoming = Math.max(0, Number(steadyDaily) || 0) + Math.max(0, Number(newPerDay) || 0) * 2.2;
++  const cap = Math.max(0, Number(dailyCap) || 0);
++  const sec = Math.max(1, Number(secPerCard) || 8);
++  let rem = Math.max(0, Number(backlog) || 0);
++  const points = [Math.round(rem)];
++  let daysToZero = rem === 0 ? 0 : null;
++  for (let day = 1; day <= maxDays; day++) {
++    rem = Math.max(0, rem + incoming - cap);
++    points.push(Math.round(rem));
++    if (daysToZero === null && rem <= 0.5) daysToZero = day;
++  }
++  const netDailyBurn = cap - incoming;
++  const stalled = backlog > 0 && netDailyBurn <= 0;
++  const firstDayCount = Math.min(cap, Math.max(0, Number(backlog) || 0) + incoming);
++  const clearanceDate = daysToZero === null ? null : new Date(Date.now() + daysToZero * 86400000).toISOString().slice(0, 10);
++  return {
++    points,
++    daysToZero,
++    netDailyBurn,
++    firstDayMinutes: (firstDayCount * sec) / 60,
++    steadyMinutes: (Math.min(cap, incoming) * sec) / 60,
++    clearanceDate,
++    stalled,
++  };
++}
+ 
+ // ---------- theme: auto → dark → light (persisted) ----------
+ const THEMES = ["auto", "dark", "light"];
+@@ -322,23 +356,88 @@ function renderDecks(d) {
+     </div>
+     ${sorted.length ? deckTable(sorted) : `<div class="empty">no decks match filter</div>`}</div>`;
+ }
++function renderBurndownOutput(backlog, steadyDaily, cap, nw, sec) {
++  const sim = simulateBurndown({ backlog, steadyDaily, newPerDay: nw, dailyCap: cap, secPerCard: sec });
++  const W = 540, H = 96, pad = 6;
++  const pts = sim.points;
++  const maxY = Math.max(1, ...pts);
++  const xs = pts.map((_, i) => pad + (i / Math.max(1, pts.length - 1)) * (W - pad * 2));
++  const ys = pts.map((v) => H - pad - (v / maxY) * (H - pad * 2));
++  const lineD = pts.map((_, i) => `${i === 0 ? "M" : "L"}${xs[i].toFixed(1)},${ys[i].toFixed(1)}`).join(" ");
++  const areaD = `${lineD} L${xs[xs.length - 1].toFixed(1)},${H - pad} L${xs[0].toFixed(1)},${H - pad} Z`;
++  const strokeCol = sim.stalled ? "var(--bad)" : sim.daysToZero !== null ? "var(--ok)" : "var(--accent)";
++  const daysText = sim.daysToZero === 0 ? "Clear today" : sim.daysToZero !== null ? `${sim.daysToZero}d (${sim.clearanceDate})` : "> 180d";
++  const burnText = sim.stalled ? `Stalled (${sim.netDailyBurn.toFixed(0)}/d)` : `+${sim.netDailyBurn.toFixed(0)}/d net burn`;
++  return `<div class="sim-kpis">
++    <div class="sim-kpi"><div class="k">Clearance</div><div class="v ${sim.stalled ? "bad" : "ok"}">${esc(daysText)}</div></div>
++    <div class="sim-kpi"><div class="k">Net Burn Rate</div><div class="v">${esc(burnText)}</div></div>
++    <div class="sim-kpi"><div class="k">Day-1 Est. Time</div><div class="v">${esc(fmtMinutes(sim.firstDayMinutes))}</div></div>
++    <div class="sim-kpi"><div class="k">Steady Daily Time</div><div class="v">${esc(fmtMinutes(sim.steadyMinutes))}</div></div>
++  </div>
++  <svg class="sim-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Backlog burn-down trajectory over 180 days">
++    <path d="${areaD}" fill="${strokeCol}" opacity="0.16"></path>
++    <path d="${lineD}" fill="none" stroke="${strokeCol}" stroke-width="2"></path>
++  </svg>`;
++}
++function simBaseline(d) {
++  const s = d.stats || {}, fc = s.forecast || [];
++  const d0 = fc[0] || {};
++  const backlog = Math.max(0, Number(d0.due_reviews || 0));
++  const tail = fc.slice(1, 7);
++  const steadyDaily = tail.length ? tail.reduce((a, x) => a + Number(x.due_reviews || 0), 0) / tail.length : 40;
++  const defSec = Math.min(30, Math.max(4, Math.round((Number(s.avg_review_ms || 8000)) / 1000)));
++  const defCap = Math.min(600, Math.max(30, Math.ceil((steadyDaily + 60) / 10) * 10));
++  if (!simTouched) {
++    if (simCap === null) simCap = defCap;
++    if (simSec === null) simSec = defSec;
++  }
++  return { backlog, steadyDaily, cap: simCap ?? defCap, nw: simNew, sec: simSec ?? defSec };
++}
+ function renderForecast(d) {
+   const fc = (d.stats || {}).forecast || [];
+   if (!fc.length) return `<div class="card"><div class="empty">no forecast — is the revlog empty?</div></div>`;
+-  return `<div class="card"><h2>Upcoming 7-day load</h2>${sparkline(fc, "est_minutes")}${forecastTable(fc)}</div>`;
++  const base = simBaseline(d);
++  const maxCap = Math.max(600, Math.ceil((base.steadyDaily + base.backlog * 0.25) / 50) * 50);
++  return `<div class="card"><h2>Upcoming 7-day load</h2>${sparkline(fc, "est_minutes")}${forecastTable(fc)}</div>
++    <div class="card" id="burndown-card">
++      <div class="card-h">
++        <h2>Backlog Burn-Down Simulator</h2>
++        <div class="ov-pills">
++          <button type="button" class="copy-btn sim-preset" data-mins="15">15m Steady</button>
++          <button type="button" class="copy-btn sim-preset" data-mins="30">30m Focused</button>
++          <button type="button" class="copy-btn sim-preset" data-mins="60">60m Sprint</button>
++        </div>
++      </div>
++      <div class="sim-grid" data-backlog="${base.backlog}" data-steady="${base.steadyDaily.toFixed(2)}">
++        <label class="sim-ctrl"><span>Daily review cap: <strong id="sim-cap-val">${base.cap}</strong>/day</span>
++          <input type="range" id="sim-cap" min="20" max="${maxCap}" step="10" value="${base.cap}"></label>
++        <label class="sim-ctrl"><span>Daily new cards: <strong id="sim-new-val">${base.nw}</strong>/day</span>
++          <input type="range" id="sim-new" min="0" max="50" step="5" value="${base.nw}"></label>
++        <label class="sim-ctrl"><span>Pace: <strong id="sim-sec-val">${base.sec}</strong>s/card</span>
++          <input type="range" id="sim-sec" min="4" max="30" step="1" value="${base.sec}"></label>
++      </div>
++      <div id="burndown-out">${renderBurndownOutput(base.backlog, base.steadyDaily, base.cap, base.nw, base.sec)}</div>
++      <p class="muted" style="margin:8px 0 0;font-size:12px">Overdue queue = ${fmt(base.backlog)} reviews · Steady daily due ≈ ${Math.round(base.steadyDaily)}/day (client-side simulation only; read-only).</p>
++    </div>`;
+ }
+ function renderLeeches(d) {
+   const n = d.nudge || {}, l = n.leeches || [];
+-  return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th>note id</th><th>deck</th><th class="num">lapses</th><th>preview</th></tr></thead><tbody>` +
+-    l.map((x) => `<tr><td><code class="note-id">${esc(x.note_id)}</code><button type="button" class="copy-btn" data-copy="${esc(x.note_id)}" title="Copy Note ID">Copy</button></td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-leeches", "No leeches detected")}<span>no leeches — nothing is eating the thread ✨</span></div></div>`}
+-    ${note(`${toolGlyph("t-wrench")} <b>Law 5</b> — leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5). Diagnose &amp; repair: split · re-cue · contrast card · dual-coding · delete via <code>spool-leech-doctor</code>.`)}</div>
++  return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th>note id</th><th>deck</th><th class="num">lapses</th><th>preview</th><th>cli bridge</th></tr></thead><tbody>` +
++    l.map((x) => {
++      const cli = `spool-leech-doctor --note ${x.note_id}`;
++      return `<tr><td><code class="note-id">${esc(x.note_id)}</code><button type="button" class="copy-btn" data-label="Copy" data-copy="${esc(x.note_id)}" title="Copy Note ID">Copy</button></td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td><td><button type="button" class="copy-btn" data-label="Copy CLI" data-copy="${esc(cli)}" title="${esc(cli)}">Copy CLI</button></td></tr>`;
++    }).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-leeches", "No leeches detected")}<span>no leeches — nothing is eating the thread ✨</span></div></div>`}
++    ${note(`${toolGlyph("t-wrench")} <b>Law 5</b> — leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5). Diagnose &amp; repair: split · re-cue · contrast card · dual-coding · delete via <code>spool-leech-doctor --note &lt;id&gt;</code>.`)}</div>
+     <div class="card"><h2>Retention alerts</h2>${alertsTable(n.retention_alerts || [])}</div>`;
+ }
+ function renderDrafts(d) {
+   const dr = d.drafts || {};
+   return `<div class="card"><h2>Draft backlog · ${dr.drafts ?? 0} drafts · ${dr.unsynced_approved ?? 0} approved-unsynced · ${dr.files ?? 0} files</h2>
+-    ${(dr.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>file</th><th class="num">#</th><th>deck</th><th>preview</th></tr></thead><tbody>` +
+-      dr.top.map((x) => `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-drafts", "No pending drafts")}<span>inbox clear — no drafts waiting</span></div></div>`}
++    ${(dr.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>file</th><th class="num">#</th><th>deck</th><th>preview</th><th>actions</th></tr></thead><tbody>` +
++      dr.top.map((x) => {
++        const cli = `spool-triage ${shellQuote(x.file)}`;
++        return `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td><td><div class="act-row"><a class="copy-btn" href="${obsidianHref(x.file)}" title="Open in Obsidian">Obsidian</a><button type="button" class="copy-btn" data-label="Copy CLI" data-copy="${esc(cli)}" title="${esc(cli)}">Copy CLI</button></div></td></tr>`;
++      }).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-drafts", "No pending drafts")}<span>inbox clear — no drafts waiting</span></div></div>`}
+     ${note(`${toolGlyph("t-triage")} Human approval gate (constitution §1): approve via <code>spool-triage</code> · ${toolGlyph("t-sync")} sync via <code>spool-sync-md</code> — nothing enters Anki without your review.`)}</div>`;
+ }
+ function renderDoctor(d) {
+@@ -372,8 +471,11 @@ function renderLint(d) {
+       </select>
+       <input type="search" id="lint-q" class="search-in" placeholder="Filter findings…" value="${esc(lintQuery)}" aria-label="Filter lint findings">
+     </div>
+-    ${pageRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th></tr></thead><tbody>` +
+-      pageRows.map((x) => `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td></tr>`).join("") + `</tbody></table></div>` + pager : `<div class="empty">clean — no matching findings 🎉</div>`}</div>`;
++    ${pageRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th><th>actions</th></tr></thead><tbody>` +
++      pageRows.map((x) => {
++        const cli = `spool-lint --file ${shellQuote(x.file)}`;
++        return `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td><td><div class="act-row"><a class="copy-btn" href="${obsidianHref(x.file)}" title="Open in Obsidian">Obsidian</a><button type="button" class="copy-btn" data-label="Copy CLI" data-copy="${esc(cli)}" title="${esc(cli)}">Copy CLI</button></div></td></tr>`;
++      }).join("") + `</tbody></table></div>` + pager : `<div class="empty">clean — no matching findings 🎉</div>`}</div>`;
+ }
+ 
+ // ---------- loading skeleton (first paint, before /api/data answers) ----------
+@@ -460,14 +562,40 @@ function render() {
+   if (lprev) lprev.onclick = () => { if (lintPage > 0) { lintPage--; render(); } };
+   const lnext = $("lint-next");
+   if (lnext) lnext.onclick = () => { lintPage++; render(); };
+-  document.querySelectorAll(".copy-btn").forEach((b) => (b.onclick = () => {
++  document.querySelectorAll("button.copy-btn[data-copy]").forEach((b) => (b.onclick = () => {
+     const val = b.dataset.copy || "";
++    const origLabel = b.dataset.label || "Copy";
+     if (navigator.clipboard && navigator.clipboard.writeText) {
+       navigator.clipboard.writeText(val).catch(() => {});
+     }
+     b.textContent = "Copied";
+-    setTimeout(() => { b.textContent = "Copy"; }, 1200);
++    setTimeout(() => { b.textContent = origLabel; }, 1200);
+   }));
++  const simWrap = document.querySelector("#burndown-card .sim-grid");
++  if (simWrap) {
++    const backlog = Number(simWrap.dataset.backlog || 0);
++    const steady = Number(simWrap.dataset.steady || 0);
++    const sCap = $("sim-cap"), sNew = $("sim-new"), sSec = $("sim-sec");
++    const updateSim = () => {
++      simTouched = true;
++      simCap = Number(sCap.value); simNew = Number(sNew.value); simSec = Number(sSec.value);
++      $("sim-cap-val").textContent = String(simCap);
++      $("sim-new-val").textContent = String(simNew);
++      $("sim-sec-val").textContent = String(simSec);
++      $("burndown-out").innerHTML = renderBurndownOutput(backlog, steady, simCap, simNew, simSec);
++    };
++    if (sCap) sCap.oninput = updateSim;
++    if (sNew) sNew.oninput = updateSim;
++    if (sSec) sSec.oninput = updateSim;
++    document.querySelectorAll(".sim-preset").forEach((btn) => (btn.onclick = () => {
++      const mins = Number(btn.dataset.mins || 30);
++      const sec = Number(sSec ? sSec.value : 8) || 8;
++      const budgetCards = Math.max(20, Math.round((mins * 60) / sec / 10) * 10);
++      if (sCap) sCap.value = String(Math.min(Number(sCap.max || 600), budgetCards));
++      if (sNew && mins <= 15) sNew.value = "0";
++      updateSim();
++    }));
++  }
+ }
+ 
+ // ---------- polling (single timer, ?days= passthrough) ----------
+diff --git a/src/spool/web/styles.css b/src/spool/web/styles.css
+index 1285842..9e4aa8c 100644
+--- a/src/spool/web/styles.css
++++ b/src/spool/web/styles.css
+@@ -158,6 +158,18 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
+ .note b{color:var(--fg)}
+ .empty{padding:34px 10px;text-align:center;color:var(--dim)}
+ .note code{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--accent);font:12px var(--mono);white-space:nowrap}
++.act-row{display:inline-flex;align-items:center;gap:6px}
++a.copy-btn{text-decoration:none;display:inline-flex;align-items:center}
++.sim-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:10px 0 14px}
++.sim-ctrl{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--dim)}
++.sim-ctrl strong{color:var(--fg);font-family:var(--mono)}
++.sim-ctrl input[type="range"]{accent-color:var(--accent);width:100%;cursor:pointer}
++.sim-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:10px}
++.sim-kpi{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
++.sim-kpi .k{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.05em}
++.sim-kpi .v{font:600 14px var(--mono);margin-top:3px;color:var(--fg)}
++.sim-kpi .v.ok{color:var(--ok)}.sim-kpi .v.bad{color:var(--bad)}
++.sim-svg{width:100%;height:96px;display:block;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+ .card-link{border:1px solid var(--line);background:var(--panel2);color:var(--accent);border-radius:8px;padding:4px 10px;font:500 12px var(--font);cursor:pointer;white-space:nowrap}
+ .card-link:hover{border-color:var(--accent);background:var(--accent-soft)}
+ .ov-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@@ -195,6 +207,8 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
+ }
+ @media (max-width:640px){
+   .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
++  .sim-grid{grid-template-columns:1fr}
++  .sim-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+   .lrow{grid-template-columns:1fr;gap:4px}
+   .lrow .meta{text-align:left}
+ }
+diff --git a/tests/test_spool_ux001.py b/tests/test_spool_ux001.py
+new file mode 100644
+index 0000000..5cf4b00
+--- /dev/null
++++ b/tests/test_spool_ux001.py
+@@ -0,0 +1,137 @@
++#!/usr/bin/env python3
++"""Offline unittest suite for SPOOL-UX-001 (Forecast burn-down simulator, Copy-CLI, obsidian://)."""
++
++from __future__ import annotations
++
++import json
++import sqlite3
++import tempfile
++import unittest
++from pathlib import Path
++from unittest import mock
++
++import sys
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
++
++from spool import leech_doctor, lint
++from spool.web import __file__ as _WEB_INIT  # noqa: F401
++
++
++def _seed_note_db(db_path: Path) -> None:
++    con = sqlite3.connect(db_path)
++    try:
++        con.executescript(
++            """
++            CREATE TABLE col (id INTEGER PRIMARY KEY, crt INTEGER);
++            CREATE TABLE decks (id INTEGER PRIMARY KEY, name TEXT);
++            CREATE TABLE notetypes (id INTEGER PRIMARY KEY, name TEXT, config BLOB);
++            CREATE TABLE fields (ntid INTEGER, ord INTEGER, name TEXT, config BLOB);
++            CREATE TABLE notes (id INTEGER PRIMARY KEY, mid INTEGER, mod INTEGER, flds TEXT, tags TEXT);
++            CREATE TABLE cards (
++                id INTEGER PRIMARY KEY, nid INTEGER, did INTEGER,
++                queue INTEGER, due INTEGER, ivl INTEGER,
++                reps INTEGER, lapses INTEGER, type INTEGER, data TEXT
++            );
++            """
++        )
++        con.execute("INSERT INTO col VALUES (1, 1700000000)")
++        con.execute("INSERT INTO decks VALUES (1, 'Languages\x1fEnglish-Vocabulary')")
++        con.execute("INSERT INTO notetypes VALUES (10, 'Vocab', ?)", (b"\x08\x01",))
++        con.execute("INSERT INTO fields VALUES (10, 0, 'Word', x'00')")
++        con.execute("INSERT INTO fields VALUES (10, 1, 'Meaning', x'00')")
++        con.execute(
++            "INSERT INTO notes VALUES (4242, 10, 1700000000, 'Ephemeral\x1flasting shortly', 'leech')"
++        )
++        con.execute(
++            "INSERT INTO notes VALUES (9999, 10, 1700000000, 'Other\x1fanother note', 'leech')"
++        )
++        con.execute("INSERT INTO cards VALUES (1, 4242, 1, 2, 10, 2, 5, 6, 2, '{}')")
++        con.execute("INSERT INTO cards VALUES (2, 9999, 1, 2, 10, 2, 5, 9, 2, '{}')")
++        con.commit()
++    finally:
++        con.close()
++
++
++class TestSpoolUx001(unittest.TestCase):
++    def test_leech_doctor_note_targets_single_note_only_and_stamps_draft(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            tdir = Path(tmp)
++            db = tdir / "collection.anki2"
++            out_md = tdir / "single_repair.cards.md"
++            _seed_note_db(db)
++
++            single = leech_doctor.fetch_note_by_id_sqlite(db, 4242)
++            self.assertEqual(len(single), 1)
++            self.assertEqual(single[0]["nid"], "4242")
++            self.assertIn("Word: Ephemeral", single[0]["content"])
++
++            with mock.patch(
++                "spool.capture.generate_cards_markdown",
++                return_value=(
++                    "<!-- status: approved -->\n"
++                    "<!-- replaces-nid: 4242 -->\n"
++                    "<!-- replaces-nid: 9999 -->\n"
++                    "Q: Single target prompt?\nA: Yes.\n",
++                    "none",
++                ),
++            ):
++                rc = leech_doctor.main([
++                    "--note", "4242",
++                    "--db", str(db),
++                    "--url", "http://127.0.0.1:1",
++                    "--out", str(out_md),
++                    "--backend", "none",
++                ])
++            self.assertEqual(rc, 0)
++            written = out_md.read_text(encoding="utf-8")
++            self.assertIn("status: draft", written)
++            self.assertNotIn("status: approved", written)
++            self.assertIn("<!-- replaces-nid: 4242 -->", written)
++            self.assertNotIn("replaces-nid: 9999", written)
++
++    def test_lint_single_file_flag(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            cards_file = Path(tmp) / "sample.cards.md"
++            cards_file.write_text(
++                "---\ndeck: Tech::Systems\ntags: [systems]\nstatus: draft\n---\n\n"
++                "Q: Tiny?\nA: Short.\n",
++                encoding="utf-8",
++            )
++            with mock.patch("sys.stdout") as fake_out:
++                chunks: list[str] = []
++                fake_out.write.side_effect = chunks.append
++                rc = lint.main(["--file", str(cards_file), "--json"])
++            self.assertEqual(rc, 0)
++            payload = json.loads("".join(chunks))
++            self.assertEqual(payload["files_scanned"], 1)
++            self.assertEqual(payload["cards_scanned"], 1)
++
++    def test_dashboard_burndown_simulator_and_action_bridges_contract(self) -> None:
++        web_dir = Path(__file__).resolve().parent.parent / "src" / "spool" / "web"
++        app_js = (web_dir / "app.js").read_text(encoding="utf-8")
++        styles_css = (web_dir / "styles.css").read_text(encoding="utf-8")
++
++        for symbol in (
++            "function simulateBurndown(",
++            "function obsidianHref(",
++            "const shellQuote =",
++            "Backlog Burn-Down Simulator",
++            "spool-leech-doctor --note",
++            "spool-lint --file",
++            "spool-triage",
++            "obsidian://open",
++            "data-label=",
++        ):
++            self.assertIn(symbol, app_js)
++
++        self.assertIn(".sim-grid", styles_css)
++        self.assertIn(".act-row", styles_css)
++        self.assertNotIn("#e2552d", app_js.lower())
++        self.assertNotIn("#e2552d", styles_css.lower())
++        self.assertNotIn("http://", app_js.lower())
++        self.assertNotIn("https://", app_js.lower())
++
++
++if __name__ == "__main__":
++    unittest.main()
