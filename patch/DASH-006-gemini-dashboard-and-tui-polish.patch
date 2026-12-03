@@ -1,0 +1,555 @@
+diff --git a/src/spool/tui.py b/src/spool/tui.py
+index c406d1a..dd0e894 100755
+--- a/src/spool/tui.py
++++ b/src/spool/tui.py
+@@ -159,22 +159,22 @@ def render_overview(d: Dict[str, Any], width: int) -> List[str]:
+ def _deck_body(rows: List[Dict[str, Any]], width: int) -> List[str]:
+     """Width-adaptive deck table: full → drop AGAIN → drop TGT/AGAIN."""
+     if width >= 66:
+-        deck_w = max(20, min(40, width - 50))
+-        out = [f"{'DECK':<{deck_w}} {'TIER':<9} {'TGT':>6} {'RET':>6} {'AGAIN':>6}  BAR"]
++        deck_w = max(20, min(40, width - 51))
++        out = [f"{'DECK':<{deck_w}} {'TIER':<10} {'TGT':>6} {'RET':>6} {'AGAIN':>6}  BAR"]
+         for r in rows:
+             rev = r.get("reviews", 0)
+             ret = _pct(r.get("retention")) if rev else "-"      # REV-001: no reviews -> "-"
+             again = _pct(r.get("again_rate")) if rev else "-"
+             marker = _tier_marker(r, rev)
+-            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or ''):<9} "
++            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or '')[:10]:<10} "
+                        f"{_pct(r.get('target_retention')):>6} {ret:>6} {again:>6}  {_bar(r.get('retention'), 12)}{marker}")
+     elif width >= 54:
+-        deck_w = max(18, min(40, width - 38))
+-        out = [f"{'DECK':<{deck_w}} {'TIER':<9} {'TGT':>6} {'RET':>6}  BAR"]
++        deck_w = max(18, min(40, width - 39))
++        out = [f"{'DECK':<{deck_w}} {'TIER':<10} {'TGT':>6} {'RET':>6}  BAR"]
+         for r in rows:
+             rev = r.get("reviews", 0)
+             ret = _pct(r.get("retention")) if rev else "-"
+-            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or ''):<9} "
++            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or '')[:10]:<10} "
+                        f"{_pct(r.get('target_retention')):>6} {ret:>6}  {_bar(r.get('retention'), 12)}{_tier_marker(r, rev)}")
+     else:
+         deck_w = max(20, min(40, width - 20))
+@@ -224,16 +224,19 @@ def render_forecast_rows(fc: List[Dict[str, Any]], width: int) -> List[str]:
+ def render_leech_rows(leeches: List[Dict[str, Any]], alerts: List[Dict[str, Any]], width: int) -> List[str]:
+     body: List[str] = []
+     if leeches:
+-        body.append(f"{'NOTE':>12}  {'DECK':<34} {'LAPSES':>6}  PREVIEW")
++        deck_w = max(16, min(34, (width - 28) // 2))
++        prev_w = max(16, width - deck_w - 28)
++        body.append(f"{'NOTE':>12}  {'DECK':<{deck_w}} {'LAPSES':>6}  PREVIEW")
+         for l in leeches:
+-            body.append(f"{l.get('note_id', 0):>12}  {str(l.get('deck', ''))[:34]:<34} "
+-                         f"{l.get('lapses', 0):>6}  {str(l.get('preview', ''))[:50]}")
++            body.append(f"{l.get('note_id', 0):>12}  {str(l.get('deck', ''))[:deck_w]:<{deck_w}} "
++                         f"{l.get('lapses', 0):>6}  {str(l.get('preview', ''))[:prev_w]}")
+     else:
+         body.append("no leeches — nothing is eating your thread ✨")
+     if alerts:
++        alert_w = max(20, min(44, width - 38))
+         body += ["", "retention alerts:"]
+         for a in alerts:
+-            body.append(f"⚠ {str(a.get('deck', ''))[:40]:<40} ret={_pct(a.get('retention'))} "
++            body.append(f"⚠ {str(a.get('deck', ''))[:alert_w]:<{alert_w}} ret={_pct(a.get('retention'))} "
+                         f"target={_pct(a.get('target'))} ({a.get('reviews')} reviews)")
+     lines = _panel("LEECH HOTSPOTS", body, width - 2)
+     note = _panel("LAW 5 · LEECH REPAIR",
+@@ -247,10 +250,13 @@ def render_leech_rows(leeches: List[Dict[str, Any]], alerts: List[Dict[str, Any]
+ def render_draft_rows(dr: Dict[str, Any], width: int) -> List[str]:
+     body = [f"status=draft {dr.get('drafts', 0)} · approved-unsynced {dr.get('unsynced_approved', 0)} · files {dr.get('files', 0)}"]
+     if dr.get("top"):
+-        body += ["", f"{'FILE':<28} {'#':>3}  {'DECK':<22} PREVIEW"]
++        file_w = max(16, min(28, (width - 24) // 3))
++        deck_w = max(14, min(24, (width - 24) // 4))
++        prev_w = max(16, width - file_w - deck_w - 16)
++        body += ["", f"{'FILE':<{file_w}} {'#':>3}  {'DECK':<{deck_w}} PREVIEW"]
+         for x in dr["top"]:
+-            body.append(f"{Path(x['file']).name[:28]:<28} {x['index'] + 1:>3}  "
+-                        f"{str(x.get('deck', ''))[:22]:<22} {str(x.get('preview', ''))[:50]}")
++            body.append(f"{Path(x['file']).name[:file_w]:<{file_w}} {x['index'] + 1:>3}  "
++                        f"{str(x.get('deck', ''))[:deck_w]:<{deck_w}} {str(x.get('preview', ''))[:prev_w]}")
+     else:
+         body += ["", "inbox clear — no drafts waiting"]
+     lines = _panel("DRAFT BACKLOG", body, width - 2)
+@@ -262,23 +268,26 @@ def render_draft_rows(dr: Dict[str, Any], width: int) -> List[str]:
+ 
+ def render_doctor_rows(doc: Dict[str, Any], width: int) -> List[str]:
+     c = doc.get("counts") or {}
++    detail_w = max(32, width - 31)
+     body = [f"✓ PASS={c.get('pass', 0)}   ⚠ WARN={c.get('warn', 0)}   "
+             f"✗ FAIL={c.get('fail', 0)}   · SKIP={c.get('skip', 0)}", ""]
+     for r in doc.get("results") or []:
+         g = GLYPH.get(str(r.get("status", "")).lower(), "·")
+-        body.append(f"{g} {r.get('check_id', ''):<22} {str(r.get('detail', ''))[:60]}")
++        body.append(f"{g} {r.get('check_id', ''):<22} {str(r.get('detail', ''))[:detail_w]}")
+     return _panel("DOCTOR · STACK HEALTH", body, width - 2)
+ 
+ 
+ def render_lint_rows(li: Dict[str, Any], width: int) -> List[str]:
+     c = li.get("counts") or {}
++    fname_w = max(16, min(32, (width - 22) // 3))
++    msg_w = max(24, width - fname_w - 20)
+     body = [f"✗ errors={c.get('error', 0)}   ⚠ warns={c.get('warn', 0)}   "
+             f"over {li.get('cards', 0)} cards in {li.get('files', 0)} files"]
+     for i in li.get("top") or []:
+         sev = str(i.get("severity", "")).upper()
+         g = "✗" if sev == "ERROR" else "⚠"
+-        body.append(f"{g} {i.get('rule', ''):<4} {Path(i.get('file', '')).name[:26]:<26} "
+-                     f"{i.get('index', 0) + 1:>3}  {str(i.get('message', ''))[:50]}")
++        body.append(f"{g} {i.get('rule', ''):<4} {Path(i.get('file', '')).name[:fname_w]:<{fname_w}} "
++                     f"{i.get('index', 0) + 1:>3}  {str(i.get('message', ''))[:msg_w]}")
+     if not li.get("top"):
+         body += ["", "clean — no lint findings"]
+     return _panel("LINT · CARD QUALITY (L1–L8)", body, width - 2)
+diff --git a/src/spool/web/app.js b/src/spool/web/app.js
+index 3242def..e9988eb 100644
+--- a/src/spool/web/app.js
++++ b/src/spool/web/app.js
+@@ -8,7 +8,8 @@ const TABS = [
+   ["doctor", "Doctor", "i-doctor", "Stack health — AnkiConnect, DB, FSRS, addons, tiers, MCP…"],
+   ["lint", "Lint", "i-lint", "Card quality linter — LEARNING-CONSTITUTION rules L1–L8"],
+ ];
+-let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", deckQuery = "", doctorIssues = false, lintSev = "all", lintRule = "all", lintQuery = "";
++let data = null, lastPayload = "", lastOkMs = null, pending = false, deckTier = "all", deckQuery = "", deckSort = "reviews_desc", doctorIssues = false, lintSev = "all", lintRule = "all", lintQuery = "", lintPage = 0;
++const LINT_PAGE_SIZE = 25;
+ // FUT-019: the server answers ?fast=1 from cache and names the sections it is still
+ // collecting (`pending`). A view whose own sections are all pending shows its skeleton
+ // instead of inventing zeros; anything available renders immediately.
+@@ -32,6 +33,13 @@ function fmtMinutes(m) {
+   return rm ? `${h}h ${rm}m` : `${h}h`;
+ }
+ const glyph = (id) => `<svg class="gi" aria-hidden="true"><use href="/assets/brand/glyphs.svg#${esc(id)}"/></svg>`;
++const toolGlyph = (id) => `<svg class="gi" aria-hidden="true"><use href="/assets/icons/tools.svg#${esc(id)}"/></svg>`;
++const TIER_TOOLS = { CVG: "t-hub", Languages: "t-globe", Tech: "t-code", Scriptures: "t-book" };
++const THEME_SVGS = {
++  auto: `<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none"/></svg>`,
++  dark: `<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.2A8 8 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></svg>`,
++  light: `<svg class="gi" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`,
++};
+ const ill = (name, alt, extra = "") =>
+   `<img class="ill ill-dark ${extra}" src="/assets/icons/${esc(name)}-dark.svg" alt="${esc(alt)}">` +
+   `<img class="ill ill-light ${extra}" src="/assets/icons/${esc(name)}-light.svg" alt="${esc(alt)}">`;
+@@ -50,7 +58,7 @@ function applyTheme() {
+   if (theme === "auto") delete document.documentElement.dataset.theme;
+   else document.documentElement.dataset.theme = theme;
+   const b = $("theme");
+-  if (b) { b.textContent = theme === "auto" ? "◐" : theme === "dark" ? "●" : "○"; b.title = `theme: ${theme} (click to cycle)`; }
++  if (b) { b.innerHTML = THEME_SVGS[theme] || THEME_SVGS.auto; b.title = `theme: ${theme} (click to cycle)`; }
+ }
+ $("theme").onclick = () => { theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]; localStorage.setItem("spool-theme", theme); applyTheme(); };
+ 
+@@ -90,16 +98,21 @@ function renderRail() {
+   const b = badges(d);
+   const rail = $("rail");
+   rail.innerHTML = "";
+-  for (const [id, label, icon] of TABS) {
++  TABS.forEach(([id, label, icon], idx) => {
+     const btn = document.createElement("button");
+     const n = b[id] || 0;
+-    btn.innerHTML = glyph(icon) + (n ? `<span class="bdg ${id === "leeches" ? "warn" : ""}">${n > 99 ? "99+" : n}</span>` : "");
+-    btn.title = label + (n ? ` · ${n}` : "");
++    btn.innerHTML = `<kbd class="kc">${idx + 1}</kbd>` + glyph(icon) + (n ? `<span class="bdg ${id === "leeches" ? "warn" : ""}">${n > 99 ? "99+" : n}</span>` : "");
++    btn.title = `${idx + 1} · ${label}` + (n ? ` · ${n}` : "");
+     btn.setAttribute("aria-label", label);
+-    btn.className = id === tab ? "on" : "";
++    if (id === tab) {
++      btn.className = "on";
++      btn.setAttribute("aria-current", "page");
++    } else {
++      btn.className = "";
++    }
+     btn.onclick = () => setTab(id);
+     rail.appendChild(btn);
+-  }
++  });
+ }
+ 
+ // ---------- top bar / page head ----------
+@@ -129,7 +142,7 @@ function renderChrome() {
+   // one chip, not one per section: the head slot has a reserved width, so the row never
+   // reflows when sections finish (measured: per-section chips cost 0.008 CLS).
+   $("collecting").innerHTML = collecting.length
+-    ? `<span class="chip" title="still being computed server-side">◐ collecting ${esc(collecting.slice(0, 2).join(", "))}` +
++    ? `<span class="chip" title="still being computed server-side">${toolGlyph("t-sync")} collecting ${esc(collecting.slice(0, 2).join(", "))}` +
+       (collecting.length > 2 ? ` +${collecting.length - 2}` : "") + `</span>` : "";
+ }
+ function tickFresh() {
+@@ -184,10 +197,17 @@ function forecastTable(fc) {
+     }).join("") + `</tbody></table></div>`;
+ }
+ function sparkline(fc, key) {
+-  const vals = fc.map((f) => f[key] || 0);
++  const rest = fc.slice(1);
++  const avgRest = rest.length ? rest.reduce((a, f) => a + (f.due_reviews || 0), 0) / rest.length : 0;
++  const hasBacklog = fc.length > 1 && (fc[0].due_reviews || 0) > 3 * Math.max(1, avgRest);
++  const series = hasBacklog ? rest : fc;
++  const vals = series.map((f) => f[key] || 0);
+   const mx = Math.max(...vals, 1);
+   const pts = vals.map((v, i) => `${(i / Math.max(1, vals.length - 1)) * 100},${28 - (v / mx) * 26}`).join(" ");
+-  return `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true" style="width:100%;height:42px"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/><line x1="0" y1="29" x2="100" y2="29" stroke="var(--line)" stroke-width="1"/></svg>`;
++  const cap = hasBacklog
++    ? `<p class="muted" style="margin:0 0 6px;font-size:12px">Steady-state +1d..+${rest.length}d scale (day-0 overdue backlog shown separately below).</p>`
++    : "";
++  return cap + `<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true" style="width:100%;height:42px"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linejoin="round"/><line x1="0" y1="29" x2="100" y2="29" stroke="var(--line)" stroke-width="1"/></svg>`;
+ }
+ function alertsTable(al) {
+   if (!al.length) return `<div class="empty">none — every tier is holding ✨</div>`;
+@@ -219,7 +239,7 @@ function tierLadder(s) {
+     const tgt = targets[t] ?? (byTier[t][0] && byTier[t][0].target_retention) ?? null;
+     const below = rs.filter((r) => r.target_retention != null && r.retention < r.target_retention - 0.02).length;
+     const cls = avg != null && tgt != null ? (avg < tgt - 0.02 ? "bad" : "ok") : "";
+-    return `<div class="lrow"><span class="name">${esc(t)}</span><div>${bar(avg, tgt)}</div>
++    return `<div class="lrow"><span class="name">${TIER_TOOLS[t] ? toolGlyph(TIER_TOOLS[t]) + " " : ""}${esc(t)}</span><div>${bar(avg, tgt)}</div>
+       <span class="meta">${avg != null ? pct(avg) : "-"} / ${tgt != null ? pct(tgt) : "-"}${below ? ` · ⚠${below}` : ""}</span></div>`;
+   }).join("") + `</div>`;
+ }
+@@ -235,13 +255,17 @@ function wafer(s) {
+ // ---------- views ----------
+ function renderOverview(d) {
+   const n = d.nudge || {}, s = d.stats || {}, dr = d.drafts || {}, dc = (d.doctor && d.doctor.counts) || {}, li = (d.lint && d.lint.counts) || {};
+-  // REV-009 (S1): a pending section has no numbers yet — never print 0 as if measured
+   const pend = pendingSet();
+   const ph = (k, v) => (pend.has(k) ? "—" : v);
+   const fc = s.forecast || [];
+   const docFail = pend.has("doctor") ? 0 : (dc.fail ?? 0);
+   const liErr = pend.has("lint") ? 0 : (li.error ?? 0);
+   const badHealth = docFail > 0 || liErr > 0;
++  const rows = s.deck_retention || [];
++  const belowCount = rows.filter((r) => tierClasses(r)[0] === "fail").length;
++  const untieredCount = rows.filter((r) => tierOf(r) === "—").length;
++  const steadyFc = fc.slice(1);
++  const avgSteadyMin = steadyFc.length ? steadyFc.reduce((a, f) => a + (f.est_minutes || 0), 0) / steadyFc.length : 0;
+   const offlineBanner = d.source === "none"
+     ? `<div class="card"><div class="empty"><div class="ill-wrap">${ill("offline", "Anki offline — no active data channel")}<span>No active Anki connection or local SQLite DB found.</span></div></div></div>`
+     : "";
+@@ -253,11 +277,22 @@ function renderOverview(d) {
+     <div class="kpi ${((n.leeches || []).length) ? "bad" : ""}"><div class="v">${fmt((n.leeches || []).length)}</div><div class="k">leeches</div></div>
+     <div class="kpi ${badHealth ? "bad" : ""}"><div class="v">${ph("doctor", docFail)}<span class="muted" style="font-size:16px">/${ph("lint", liErr)}</span></div><div class="k">doc fail / lint err</div><div class="kpi-sub">${ph("lint", (li.warn ?? 0) + " warns")}</div></div>
+   </div>
+-  <div class="card"><h2>Retention vs tier target</h2>${tierLadder(s)}</div>
+-  <div class="card"><h2>Deck map · ${Math.min(120, (s.deck_retention || []).length)} of ${fmt(s.deck_retention_total ?? (s.deck_retention || []).length)} decks (top by reviews)</h2>${wafer(s)}</div>
+-  <div class="card"><h2>Workload forecast</h2>${fc.length ? sparkline(fc, "est_minutes") + forecastTable(fc) : `<div class="empty">no forecast</div>`}</div>
+-  <div class="card"><h2>Top decks by reviews</h2>${deckTable((s.deck_retention || []).slice(0, 10))}</div>
+-  <div class="card"><h2>Doctor</h2>${doctorTable(d.doctor)}</div>`;
++  <div class="card"><div class="card-h"><h2>Retention vs tier target</h2><button type="button" class="card-link" data-nav="decks">View all decks →</button></div>${tierLadder(s)}</div>
++  <div class="card"><div class="card-h"><h2>Deck map · ${Math.min(120, rows.length)} of ${fmt(s.deck_retention_total ?? rows.length)} decks (top by reviews)</h2><span class="muted" style="font-size:12px">${belowCount} below target · ${untieredCount} untiered</span></div>${wafer(s)}</div>
++  <div class="ov-split">
++    <div class="card"><div class="card-h"><h2>Workload forecast summary</h2><button type="button" class="card-link" data-nav="forecast">Open forecast →</button></div>
++      ${fc.length ? sparkline(fc, "est_minutes") + `<p class="muted" style="margin:8px 0 0;font-size:12px">Today: <b>${fmt(fc[0].due_reviews)}</b> due (${fmtMinutes(fc[0].est_minutes)}) · Steady-state avg: ~<b>${fmtMinutes(avgSteadyMin)}</b>/day</p>` : `<div class="empty">no forecast</div>`}
++    </div>
++    <div class="card"><div class="card-h"><h2>Stack health &amp; Lint</h2><div class="ov-pills"><button type="button" class="card-link" data-nav="doctor">Open doctor →</button><button type="button" class="card-link" data-nav="lint">Open lint →</button></div></div>
++      <div class="ov-pills" style="margin-bottom:10px">
++        <span class="chip">${glyph("i-pass")} PASS ${ph("doctor", dc.pass ?? 0)}</span>
++        <span class="chip">${glyph("i-warn")} WARN ${ph("doctor", dc.warn ?? 0)}</span>
++        <span class="chip">${glyph("i-fail")} FAIL ${ph("doctor", docFail)}</span>
++        <span class="chip">${toolGlyph("t-triage")} Drafts ${ph("drafts", fmt(dr.drafts ?? 0))}</span>
++      </div>
++      <p class="muted" style="margin:0;font-size:12px">Lint: ${ph("lint", (li.error ?? 0) + " errors · " + (li.warn ?? 0) + " warns")}</p>
++    </div>
++  </div>`;
+ }
+ function renderDecks(d) {
+   const s = d.stats || {}, rows = s.deck_retention || [];
+@@ -266,25 +301,37 @@ function renderDecks(d) {
+   const filt = rows.filter((r) =>
+     (deckTier === "all" || tierOf(r) === deckTier) &&
+     (!ql || String(r.deck || "").toLowerCase().includes(ql)));
++  const sorted = [...filt].sort((a, b) => {
++    if (deckSort === "retention_asc") return (a.retention ?? 9) - (b.retention ?? 9) || (b.reviews || 0) - (a.reviews || 0);
++    if (deckSort === "due_desc") return (b.due_now || 0) - (a.due_now || 0) || (b.reviews || 0) - (a.reviews || 0);
++    if (deckSort === "name_asc") return String(a.deck || "").localeCompare(String(b.deck || ""));
++    return (b.reviews || 0) - (a.reviews || 0);
++  });
+   const tot = s.deck_retention_total ?? rows.length;
+-  const noteTxt = filt.length < tot ? `showing ${filt.length} of ${tot}` : `all ${rows.length}`;
++  const noteTxt = sorted.length < tot ? `showing ${sorted.length} of ${tot}` : `all ${rows.length}`;
+   return `<div class="card"><h2>Decks · ${noteTxt}</h2>
+     <div class="filter-bar">
+-      <div class="seg" id="tier-filter">${["all", ...tiers].map((t) => `<button data-tier="${esc(t)}" class="${deckTier === t ? "on" : ""}">${esc(t)}</button>`).join("")}</div>
++      <div class="seg" id="tier-filter">${["all", ...tiers].map((t) => `<button data-tier="${esc(t)}" class="${deckTier === t ? "on" : ""}">${esc(t === "—" ? "Untiered" : t)}</button>`).join("")}</div>
++      <select id="deck-sort" class="search-in" style="min-width:150px" aria-label="Sort decks">
++        <option value="reviews_desc" ${deckSort === "reviews_desc" ? "selected" : ""}>Sort: Reviews</option>
++        <option value="retention_asc" ${deckSort === "retention_asc" ? "selected" : ""}>Sort: Lowest Retention</option>
++        <option value="due_desc" ${deckSort === "due_desc" ? "selected" : ""}>Sort: Due Now</option>
++        <option value="name_asc" ${deckSort === "name_asc" ? "selected" : ""}>Sort: Deck A–Z</option>
++      </select>
+       <input type="search" id="deck-q" class="search-in" placeholder="Filter decks…" value="${esc(deckQuery)}" aria-label="Filter decks">
+     </div>
+-    ${filt.length ? deckTable(filt) : `<div class="empty">no decks match filter</div>`}</div>`;
++    ${sorted.length ? deckTable(sorted) : `<div class="empty">no decks match filter</div>`}</div>`;
+ }
+ function renderForecast(d) {
+   const fc = (d.stats || {}).forecast || [];
+   if (!fc.length) return `<div class="card"><div class="empty">no forecast — is the revlog empty?</div></div>`;
+-  return `<div class="card"><h2>Load · last days trend</h2>${sparkline(fc, "est_minutes")}${forecastTable(fc)}</div>`;
++  return `<div class="card"><h2>Upcoming 7-day load</h2>${sparkline(fc, "est_minutes")}${forecastTable(fc)}</div>`;
+ }
+ function renderLeeches(d) {
+   const n = d.nudge || {}, l = n.leeches || [];
+   return `<div class="card"><h2>Leech hotspots · ${l.length}</h2>${l.length ? `<div class="tbl-wrap"><table><thead><tr><th>note id</th><th>deck</th><th class="num">lapses</th><th>preview</th></tr></thead><tbody>` +
+     l.map((x) => `<tr><td><code class="note-id">${esc(x.note_id)}</code><button type="button" class="copy-btn" data-copy="${esc(x.note_id)}" title="Copy Note ID">Copy</button></td><td>${esc(x.deck)}</td><td class="num">${x.lapses}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-leeches", "No leeches detected")}<span>no leeches — nothing is eating the thread ✨</span></div></div>`}
+-    ${note(`<b>Law 5</b> — leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5). Diagnose &amp; repair: split · re-cue · contrast card · dual-coding · delete via <code>spool-leech-doctor</code>.`)}</div>
++    ${note(`${toolGlyph("t-wrench")} <b>Law 5</b> — leech = card-design/comprehension bug, not learner failure (LEARNING-CONSTITUTION Law 5). Diagnose &amp; repair: split · re-cue · contrast card · dual-coding · delete via <code>spool-leech-doctor</code>.`)}</div>
+     <div class="card"><h2>Retention alerts</h2>${alertsTable(n.retention_alerts || [])}</div>`;
+ }
+ function renderDrafts(d) {
+@@ -292,7 +339,7 @@ function renderDrafts(d) {
+   return `<div class="card"><h2>Draft backlog · ${dr.drafts ?? 0} drafts · ${dr.unsynced_approved ?? 0} approved-unsynced · ${dr.files ?? 0} files</h2>
+     ${(dr.top || []).length ? `<div class="tbl-wrap"><table><thead><tr><th>file</th><th class="num">#</th><th>deck</th><th>preview</th></tr></thead><tbody>` +
+       dr.top.map((x) => `<tr><td>${esc(String(x.file ?? "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td>${esc(x.deck)}</td><td class="preview muted"><span>${esc(tidy(x.preview))}</span></td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty"><div class="ill-wrap">${ill("empty-drafts", "No pending drafts")}<span>inbox clear — no drafts waiting</span></div></div>`}
+-    ${note(`Human approval gate (constitution §1): approve via <code>spool-triage</code> · sync via <code>spool-sync-md</code> — nothing enters Anki without your review.`)}</div>`;
++    ${note(`${toolGlyph("t-triage")} Human approval gate (constitution §1): approve via <code>spool-triage</code> · ${toolGlyph("t-sync")} sync via <code>spool-sync-md</code> — nothing enters Anki without your review.`)}</div>`;
+ }
+ function renderDoctor(d) {
+   return `<div class="card"><div class="card-h">
+@@ -309,6 +356,13 @@ function renderLint(d) {
+     (lintSev === "all" || String(x.severity || "").toLowerCase() === lintSev) &&
+     (lintRule === "all" || x.rule === lintRule) &&
+     (!ql || String(x.message || "").toLowerCase().includes(ql) || String(x.file || "").toLowerCase().includes(ql) || String(x.rule || "").toLowerCase().includes(ql)));
++  const totalPages = Math.max(1, Math.ceil(filt.length / LINT_PAGE_SIZE));
++  if (lintPage >= totalPages) lintPage = totalPages - 1;
++  const pageStart = lintPage * LINT_PAGE_SIZE;
++  const pageRows = filt.slice(pageStart, pageStart + LINT_PAGE_SIZE);
++  const pager = filt.length > LINT_PAGE_SIZE
++    ? `<div class="pager"><span>Showing ${pageStart + 1}–${Math.min(pageStart + LINT_PAGE_SIZE, filt.length)} of ${filt.length}</span><div class="pager-btns"><button type="button" id="lint-prev" class="copy-btn" ${lintPage === 0 ? "disabled" : ""}>Prev</button><span>Page ${lintPage + 1} of ${totalPages}</span><button type="button" id="lint-next" class="copy-btn" ${lintPage + 1 >= totalPages ? "disabled" : ""}>Next</button></div></div>`
++    : "";
+   return `<div class="card"><h2>Lint · ${c.error ?? 0} errors · ${c.warn ?? 0} warns over ${fmt(li.cards)} cards in ${li.files} files (showing ${filt.length} of ${top.length})</h2>
+     <div class="filter-bar">
+       <div class="seg" id="lint-sev">${["all", "error", "warn"].map((sv) => `<button data-sev="${sv}" class="${lintSev === sv ? "on" : ""}">${sv}</button>`).join("")}</div>
+@@ -318,8 +372,8 @@ function renderLint(d) {
+       </select>
+       <input type="search" id="lint-q" class="search-in" placeholder="Filter findings…" value="${esc(lintQuery)}" aria-label="Filter lint findings">
+     </div>
+-    ${filt.length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th></tr></thead><tbody>` +
+-      filt.map((x) => `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td></tr>`).join("") + `</tbody></table></div>` : `<div class="empty">clean — no matching findings 🎉</div>`}</div>`;
++    ${pageRows.length ? `<div class="tbl-wrap"><table><thead><tr><th>sev</th><th>rule</th><th>file</th><th class="num">#</th><th>message</th></tr></thead><tbody>` +
++      pageRows.map((x) => `<tr><td class="${esc(x.severity)}">${esc(String(x.severity ?? "").toUpperCase())}</td><td>${esc(x.rule)}</td><td>${esc(String(x.file || "").split("/").pop())}</td><td class="num">${x.index + 1}</td><td class="msg muted">${esc(x.message)}</td></tr>`).join("") + `</tbody></table></div>` + pager : `<div class="empty">clean — no matching findings 🎉</div>`}</div>`;
+ }
+ 
+ // ---------- loading skeleton (first paint, before /api/data answers) ----------
+@@ -392,13 +446,20 @@ function render() {
+   // wire per-view filters (re-render on click / input preserving focus)
+   document.querySelectorAll("#tier-filter button").forEach((b) => (b.onclick = () => { deckTier = b.dataset.tier; render(); }));
+   document.querySelectorAll("#doc-filter button").forEach((b) => (b.onclick = () => { doctorIssues = b.dataset.only === "1"; render(); }));
+-  document.querySelectorAll("#lint-sev button").forEach((b) => (b.onclick = () => { lintSev = b.dataset.sev; render(); }));
++  document.querySelectorAll("#lint-sev button").forEach((b) => (b.onclick = () => { lintSev = b.dataset.sev; lintPage = 0; render(); }));
++  document.querySelectorAll("[data-nav]").forEach((b) => (b.onclick = () => setTab(b.dataset.nav)));
++  const ds = $("deck-sort");
++  if (ds) ds.onchange = () => { deckSort = ds.value; render(); };
+   const dq = $("deck-q");
+   if (dq) dq.oninput = () => { deckQuery = dq.value; render(); };
+   const lq = $("lint-q");
+-  if (lq) lq.oninput = () => { lintQuery = lq.value; render(); };
++  if (lq) lq.oninput = () => { lintQuery = lq.value; lintPage = 0; render(); };
+   const lr = $("lint-rule");
+-  if (lr) lr.onchange = () => { lintRule = lr.value; render(); };
++  if (lr) lr.onchange = () => { lintRule = lr.value; lintPage = 0; render(); };
++  const lprev = $("lint-prev");
++  if (lprev) lprev.onclick = () => { if (lintPage > 0) { lintPage--; render(); } };
++  const lnext = $("lint-next");
++  if (lnext) lnext.onclick = () => { lintPage++; render(); };
+   document.querySelectorAll(".copy-btn").forEach((b) => (b.onclick = () => {
+     const val = b.dataset.copy || "";
+     if (navigator.clipboard && navigator.clipboard.writeText) {
+@@ -474,13 +535,21 @@ document.addEventListener("visibilitychange", () => {
+   if (document.hidden) { if (timer) { clearTimeout(timer); timer = null; } }
+   else if (!timer) poll();
+ });
+-// REV-001/002: keyboard parity with the TUI — 1..7 tabs, r refresh; single timer; ignore modifiers/fields.
++function toggleHelp() {
++  const dlg = $("help-dlg");
++  if (!dlg || typeof dlg.showModal !== "function") return;
++  if (dlg.open) dlg.close(); else dlg.showModal();
++}
++if ($("help-btn")) $("help-btn").onclick = toggleHelp;
++if ($("help-close")) $("help-close").onclick = () => $("help-dlg") && $("help-dlg").close();
++// REV-001/002: keyboard parity with the TUI — 1..7 tabs, r refresh, ? help; single timer; ignore modifiers/fields.
+ document.addEventListener("keydown", (e) => {
+   if (e.ctrlKey || e.metaKey || e.altKey) return;
+   const tag = (e.target && e.target.tagName) || "";
+   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+   if (e.key >= "1" && e.key <= "7") { const i = +e.key - 1; if (TABS[i]) setTab(TABS[i][0]); }
+   else if (e.key === "r") { if (timer) clearTimeout(timer); poll(true); }
++  else if (e.key === "?") { toggleHelp(); }
+ });
+ applyTheme();
+ renderDays();
+diff --git a/src/spool/web/index.html b/src/spool/web/index.html
+index 786e301..d893f78 100644
+--- a/src/spool/web/index.html
++++ b/src/spool/web/index.html
+@@ -18,8 +18,9 @@
+     <button data-days="30" title="last 30 days">30d</button>
+     <button data-days="90" title="last 90 days">90d</button>
+   </div>
+-  <button id="refresh" class="iconbtn" title="refresh (r)" aria-label="refresh">↻</button>
+-  <button id="theme" class="iconbtn" title="theme: auto / dark / light" aria-label="theme">◐</button>
++  <button id="refresh" class="iconbtn" title="refresh (r)" aria-label="refresh"><svg class="gi" aria-hidden="true"><use href="/assets/icons/tools.svg#t-refresh"/></svg></button>
++  <button id="theme" class="iconbtn" title="theme: auto / dark / light" aria-label="theme"></button>
++  <button id="help-btn" class="iconbtn" title="keyboard shortcuts (?)" aria-label="keyboard shortcuts">?</button>
+   <span id="fresh" class="chip ghost" title="data timestamp">connecting…</span>
+ </header>
+ 
+@@ -38,5 +39,14 @@
+ </main>
+ 
+ <div id="err" role="alert"></div>
++<dialog id="help-dlg" class="help-dlg" aria-labelledby="help-title">
++  <div class="help-hd"><h2 id="help-title">Keyboard Shortcuts</h2><button id="help-close" class="iconbtn" type="button" aria-label="close">✕</button></div>
++  <div class="help-grid">
++    <p><kbd>1</kbd>–<kbd>7</kbd> <span>Switch views (Overview → Lint)</span></p>
++    <p><kbd>r</kbd> <span>Refresh dashboard payload</span></p>
++    <p><kbd>?</kbd> <span>Toggle this shortcut cheatsheet</span></p>
++    <p><kbd>Esc</kbd> <span>Close dialog</span></p>
++  </div>
++</dialog>
+ <script type="module" src="/app.js"></script>
+ </body></html>
+diff --git a/src/spool/web/styles.css b/src/spool/web/styles.css
+index 08d5c90..a52a242 100644
+--- a/src/spool/web/styles.css
++++ b/src/spool/web/styles.css
+@@ -43,8 +43,9 @@ html[data-theme="light"] #topbar .logo-light{display:block}
+   cursor:pointer;font:inherit;font-size:12px}
+ .seg button.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+ .iconbtn{border:1px solid var(--line);background:var(--panel);color:var(--dim);width:34px;height:34px;
+-  border-radius:var(--r-md);cursor:pointer;font-size:15px;line-height:1}
++  border-radius:var(--r-md);cursor:pointer;font-size:14px;line-height:1;display:inline-grid;place-items:center}
+ .iconbtn:hover{color:var(--fg);border-color:var(--dim)}
++:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid var(--line);
+   border-radius:999px;font-size:12px;color:var(--dim);white-space:nowrap}
+ .chip.ghost{background:transparent}
+@@ -55,6 +56,7 @@ html[data-theme="light"] #topbar .logo-light{display:block}
+   color:var(--dim);cursor:pointer;display:grid;place-items:center}
+ #rail button:hover{background:var(--panel);color:var(--fg)}
+ #rail button.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 2px 0 0 var(--accent)}
++#rail .kc{position:absolute;bottom:2px;left:4px;font:600 9px/1 var(--mono);color:var(--dim);opacity:.78;pointer-events:none}
+ #rail .gi{width:18px;height:18px}
+ #rail .bdg{position:absolute;top:4px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;
+   background:var(--bad);color:#fff;font:600 10px/16px var(--mono);text-align:center}
+@@ -152,6 +154,19 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
+ .note b{color:var(--fg)}
+ .empty{padding:34px 10px;text-align:center;color:var(--dim)}
+ .note code{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--accent);font:12px var(--mono);white-space:nowrap}
++.card-link{border:1px solid var(--line);background:var(--panel2);color:var(--accent);border-radius:8px;padding:4px 10px;font:500 12px var(--font);cursor:pointer;white-space:nowrap}
++.card-link:hover{border-color:var(--accent);background:var(--accent-soft)}
++.ov-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
++.ov-pills{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
++.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:12px;color:var(--dim)}
++.pager-btns{display:flex;gap:6px}
++.help-dlg{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px 20px;max-width:420px;width:calc(100vw - 32px)}
++.help-dlg::backdrop{background:rgba(0,0,0,.55)}
++.help-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
++.help-hd h2{font:600 16px var(--display);margin:0}
++.help-grid{display:grid;gap:8px;font-size:13px}
++.help-grid p{margin:0;display:flex;align-items:center;justify-content:space-between;gap:12px}
++.help-grid kbd{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:2px 7px;font:600 12px var(--mono);color:var(--accent)}
+ .empty code{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--accent);font:12px var(--mono)}
+ .degraded{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+ .degraded .chip{border-color:var(--bad);color:var(--bad);background:var(--bad-soft)}
+@@ -169,6 +184,8 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
+   #rail{flex-direction:row;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);
+     padding:8px 12px;overflow-x:auto}
+   #rail button{width:42px;height:38px}
++  #rail .kc{display:none}
++  .ov-split{grid-template-columns:1fr}
+   main{padding:16px}
+   .pagehead h1{font-size:22px}
+ }
+diff --git a/tests/test_dashboard.py b/tests/test_dashboard.py
+index 23c2bfb..385a98f 100644
+--- a/tests/test_dashboard.py
++++ b/tests/test_dashboard.py
+@@ -851,6 +851,90 @@ class SectionStoreTests(unittest.TestCase):
+         self.assertIn("DETAIL", ov[0])
+         self.assertIn("Esc: close detail", "\n".join(ov))
+ 
++    def test_dash006_web_polish_and_tui_dynamic_widths(self) -> None:
++        from spool import tui
++
++        web_dir = Path(__file__).resolve().parents[1] / "src/spool/web"
++        html = (web_dir / "index.html").read_text(encoding="utf-8")
++        css = (web_dir / "styles.css").read_text(encoding="utf-8")
++        js = (web_dir / "app.js").read_text(encoding="utf-8")
++
++        # 1. tools.svg wired & Unicode chrome chars removed
++        self.assertIn("/assets/icons/tools.svg#t-refresh", html)
++        self.assertIn("help-dlg", html)
++        for ch in ("↻", "◐", "●", "○"):
++            self.assertNotIn(ch, html)
++            self.assertNotIn(ch, js)
++        for tok in (
++            "/assets/icons/tools.svg#",
++            'aria-current", "page"',
++            "Untiered",
++            "Upcoming 7-day load",
++            "deck-sort",
++            "LINT_PAGE_SIZE = 25",
++            "data-nav=",
++        ):
++            self.assertIn(tok, js)
++        self.assertIn(":focus-visible", css)
++
++        # 2. TUI Scriptures 10-char tier alignment & dynamic width columns
++        long_msg = "M" * 95
++        d = {
++            "source": "sqlite-ro",
++            "scheduler": "fsrs",
++            "generated_at": 1700000000,
++            "stats": {
++                "due_now": 5,
++                "new_now": 2,
++                "total_cards": 100,
++                "deck_retention": [
++                    {
++                        "deck": "Scriptures::Psalms",
++                        "tier": "Scriptures",
++                        "target_retention": 0.92,
++                        "retention": 0.94,
++                        "again_rate": 0.03,
++                        "reviews": 80,
++                        "due_now": 2,
++                    }
++                ],
++                "forecast": [],
++            },
++            "nudge": {"due": 5, "leeches": [], "retention_alerts": []},
++            "drafts": {"drafts": 0, "unsynced_approved": 0, "files": 0, "top": []},
++            "doctor": {
++                "counts": {"pass": 1, "warn": 0, "fail": 0, "skip": 0},
++                "results": [{"check_id": "anki-db", "status": "pass", "detail": long_msg}],
++            },
++            "lint": {
++                "counts": {"error": 0, "warn": 1},
++                "cards": 10,
++                "files": 1,
++                "top": [
++                    {
++                        "severity": "warn",
++                        "rule": "L3",
++                        "file": "long-filename-check.cards.md",
++                        "index": 0,
++                        "message": long_msg,
++                    }
++                ],
++            },
++        }
++        deck_wide = tui.render_view("decks", d, 100)
++        box_widths = {len(ln.rstrip()) for ln in deck_wide if ln.startswith(("┌", "│", "└"))}
++        self.assertEqual(len(box_widths), 1, deck_wide)
++
++        doc_wide = "\n".join(tui.render_view("doctor", d, 140))
++        self.assertIn("M" * 80, doc_wide)
++
++        lint_wide = "\n".join(tui.render_view("lint", d, 140))
++        self.assertIn("M" * 75, lint_wide)
++
++        for view in ("decks", "doctor", "lint"):
++            for ln in tui.render_view(view, d, 70):
++                self.assertLessEqual(len(ln.rstrip()), 70)
++
+ 
+ if __name__ == "__main__":
+     unittest.main()
