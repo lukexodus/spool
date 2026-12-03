@@ -1,0 +1,1052 @@
+diff --git c/.agents/hooks.json w/.agents/hooks.json
+new file mode 100644
+index 0000000..58098e0
+--- /dev/null
++++ w/.agents/hooks.json
+@@ -0,0 +1,49 @@
++{
++  "spool-guards": {
++    "SessionStart": [
++      {
++        "type": "command",
++        "command": "python3 ./hooks/session_start.py",
++        "timeout": 5
++      }
++    ],
++    "PreToolUse": [
++      {
++        "matcher": "edit_file|write_file|run_command",
++        "hooks": [
++          {
++            "type": "command",
++            "command": "python3 ./hooks/pre_tool_guard.py",
++            "timeout": 10
++          }
++        ]
++      }
++    ],
++    "PostToolUse": [
++      {
++        "matcher": "edit_file|write_file",
++        "hooks": [
++          {
++            "type": "command",
++            "command": "python3 ./hooks/post_edit_audit.py",
++            "timeout": 15
++          }
++        ]
++      }
++    ],
++    "PreInvocation": [
++      {
++        "type": "command",
++        "command": "python3 ./hooks/pre_invocation_coach.py",
++        "timeout": 5
++      }
++    ],
++    "Stop": [
++      {
++        "type": "command",
++        "command": "python3 ./hooks/stop_check.py",
++        "timeout": 90
++      }
++    ]
++  }
++}
+diff --git c/.agents/hooks/post_edit_audit.py w/.agents/hooks/post_edit_audit.py
+new file mode 100755
+index 0000000..ced2545
+--- /dev/null
++++ w/.agents/hooks/post_edit_audit.py
+@@ -0,0 +1,69 @@
++#!/usr/bin/env python3
++"""PostToolUse hook for `spool` (stdlib-only; never alters tool output)."""
++
++from __future__ import annotations
++
++import ast
++import json
++import re
++import sys
++from pathlib import Path
++
++
++def _domain_for_path(norm: str) -> str | None:
++    if "/src/spool/web/" in norm or "/src/spool/tui.py" in norm or "/src/spool/dashboard" in norm:
++        return "ui"
++    if "/tests/" in norm:
++        return "tests"
++    if "/src/spool/" in norm:
++        return "core"
++    return None
++
++
++def main() -> None:
++    try:
++        payload = json.load(sys.stdin)
++    except Exception:
++        print("{}")
++        return
++    args = (payload.get("toolCall") or {}).get("args") or {}
++    raw_path = str(args.get("Path") or args.get("path") or "")
++    conv_id = re.sub(r"[^a-zA-Z0-9_-]", "_", str(payload.get("conversationId") or "default"))
++    if not raw_path:
++        print("{}")
++        return
++
++    p = Path(raw_path)
++    norm = raw_path.replace("\\", "/")
++    domain = _domain_for_path(norm)
++    findings: list[str] = []
++    if p.is_file() and p.suffix == ".py":
++        try:
++            ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
++        except SyntaxError as exc:
++            findings.append(f"{p.name}:{exc.lineno}: syntax error: {exc.msg}")
++
++    if domain or findings:
++        state_file = Path(f"/tmp/agy-spool-guard-{conv_id}.json")
++        state: dict[str, object] = {"domains": [], "findings": []}
++        if state_file.is_file():
++            try:
++                loaded = json.loads(state_file.read_text(encoding="utf-8"))
++                if isinstance(loaded, dict):
++                    state = loaded
++            except Exception:
++                pass
++        doms = list(state.get("domains") or []) if isinstance(state.get("domains"), list) else []
++        if domain and domain not in doms:
++            doms.append(domain)
++        f_list = (
++            list(state.get("findings") or []) if isinstance(state.get("findings"), list) else []
++        )
++        f_list.extend(findings)
++        state_file.write_text(json.dumps({"domains": doms, "findings": f_list}), encoding="utf-8")
++
++    print("{}")
++
++
++if __name__ == "__main__":
++    main()
+diff --git c/.agents/hooks/pre_invocation_coach.py w/.agents/hooks/pre_invocation_coach.py
+new file mode 100755
+index 0000000..dd24282
+--- /dev/null
++++ w/.agents/hooks/pre_invocation_coach.py
+@@ -0,0 +1,75 @@
++#!/usr/bin/env python3
++"""PreInvocation hook for `spool`: surface PostEdit findings & domain checklists."""
++
++from __future__ import annotations
++
++import json
++import re
++import sys
++from pathlib import Path
++
++DOMAIN_CHECKLISTS: dict[str, str] = {
++    "core": (
++        "[Spool Core Checklist] See src/spool/AGENTS.md: stdlib-only (`dependencies = []`), "
++        "Constitution §1 human draft gate (`status: draft`), Law 5 leech framing, SQLite-RO safety."
++    ),
++    "ui": (
++        "[Spool UI Checklist] Dashboard/TUI remain read-only; no remote URLs; no `#e2552d`; "
++        "per-span TUI colors (never red on FAIL=0); `render_header` = 3 lines; `--print` = 0 ANSI."
++    ),
++    "tests": (
++        "[Spool Tests Checklist] See tests/AGENTS.md: offline only, temp dirs, 1 call per "
++        "assertRaises, no chained asserts or empty pass stubs."
++    ),
++}
++
++
++def main() -> None:
++    try:
++        payload = json.load(sys.stdin)
++    except Exception:
++        print("{}")
++        return
++    conv_id = re.sub(r"[^a-zA-Z0-9_-]", "_", str(payload.get("conversationId") or "default"))
++    queue_file = Path(f"/tmp/agy-spool-guard-{conv_id}.json")
++    seen_file = Path(f"/tmp/agy-spool-seen-{conv_id}.json")
++    if not queue_file.is_file():
++        print("{}")
++        return
++    try:
++        queued = json.loads(queue_file.read_text(encoding="utf-8"))
++        queue_file.unlink(missing_ok=True)
++    except Exception:
++        print("{}")
++        return
++
++    seen: set[str] = set()
++    if seen_file.is_file():
++        try:
++            loaded = json.loads(seen_file.read_text(encoding="utf-8"))
++            if isinstance(loaded, list):
++                seen = {str(x) for x in loaded}
++        except Exception:
++            pass
++
++    msgs: list[str] = []
++    findings = queued.get("findings") or []
++    if findings:
++        msgs.append("[PostEdit Findings]\n" + "\n".join(f"- {f}" for f in findings))
++    new_doms = [
++        d for d in (queued.get("domains") or []) if isinstance(d, str) and d in DOMAIN_CHECKLISTS and d not in seen
++    ]
++    for d in new_doms:
++        msgs.append(DOMAIN_CHECKLISTS[d])
++        seen.add(d)
++    if new_doms:
++        seen_file.write_text(json.dumps(sorted(seen)), encoding="utf-8")
++
++    if not msgs:
++        print("{}")
++        return
++    print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": "\n\n".join(msgs)}}]}))
++
++
++if __name__ == "__main__":
++    main()
+diff --git c/.agents/hooks/pre_tool_guard.py w/.agents/hooks/pre_tool_guard.py
+new file mode 100755
+index 0000000..e2dbc13
+--- /dev/null
++++ w/.agents/hooks/pre_tool_guard.py
+@@ -0,0 +1,202 @@
++#!/usr/bin/env python3
++"""PreToolUse guardrail hook for `spool` (stdlib-only)."""
++
++from __future__ import annotations
++
++import ast
++import json
++import re
++import sys
++from pathlib import Path
++
++SECRET_BASENAMES = ("profiles.yaml", "prompts.yaml")
++_REMOTE_URL_RE = re.compile(r"https?://[^\s\"'<>)]+", re.I)
++_LOOM_TERRACOTTA_RE = re.compile(r"#e2552d\b", re.I)
++
++FORBIDDEN_GIT_PATTERNS = (
++    (
++        re.compile(r"\bgit\s+commit\b.*\s-(?:[a-zA-Z]*a[a-zA-Z]*|-all)\b"),
++        "Blocked `git commit -a` / `--all`. Stage exact files explicitly.",
++    ),
++    (
++        re.compile(r"\bgit\s+commit\b.*\s--no-verify\b"),
++        "Blocked `git commit --no-verify`.",
++    ),
++    (
++        re.compile(r"\bgit\s+add\s+(?:\.|-A|--all)(?:\s|$|;|&&)"),
++        "Blocked `git add .` / `-A` / `--all`. Stage exact files explicitly.",
++    ),
++    (
++        re.compile(r"\bgit\s+push\b.*\s(?:--force|-f)\b"),
++        "Blocked force-push.",
++    ),
++    (re.compile(r"\bgit\s+reset\s+--hard\b"), "Blocked `git reset --hard`."),
++    (re.compile(r"\bgit\s+clean\b.*\s-[a-zA-Z]*f"), "Blocked `git clean -f`."),
++)
++
++
++def _ctx_name(ctx: ast.expr) -> str:
++    if isinstance(ctx, ast.Call):
++        func = ctx.func
++        if isinstance(func, ast.Attribute):
++            return func.attr
++        if isinstance(func, ast.Name):
++            return func.id
++    return ""
++
++
++def _simulate_file_content(tool_name: str, raw_path: str, args: dict[str, object]) -> str | None:
++    p = Path(raw_path)
++    if tool_name == "write_file":
++        content = args.get("Content")
++        if content is None:
++            content = args.get("content")
++        if not isinstance(content, str):
++            return None
++        if args.get("Append") and p.is_file():
++            return p.read_text(encoding="utf-8") + content
++        return content
++    if tool_name == "edit_file":
++        if not p.is_file():
++            return None
++        text = p.read_text(encoding="utf-8")
++        edits = args.get("Edits") or args.get("edits")
++        if isinstance(edits, list):
++            for item in edits:
++                if not isinstance(item, dict):
++                    continue
++                tgt = item.get("Target") or item.get("target")
++                rep = item.get("Replacement")
++                if rep is None:
++                    rep = item.get("replacement")
++                if isinstance(tgt, str) and isinstance(rep, str) and tgt in text:
++                    text = text.replace(tgt, rep)
++            return text
++        tgt = args.get("Target") or args.get("target")
++        rep = args.get("Replacement")
++        if rep is None:
++            rep = args.get("replacement")
++        if isinstance(tgt, str) and isinstance(rep, str) and tgt in text:
++            return text.replace(tgt, rep)
++    return None
++
++
++def _check_python_content(raw_path: str, content: str) -> str | None:
++    try:
++        tree = ast.parse(content, filename=raw_path)
++    except SyntaxError:
++        return None
++    lines = content.splitlines()
++    norm = raw_path.replace("\\", "/")
++    is_test = norm.startswith("tests/") or "/tests/" in norm
++    for node in ast.walk(tree):
++        if isinstance(node, (ast.With, ast.AsyncWith)):
++            names = [_ctx_name(item.context_expr) for item in node.items]
++            with_line = lines[node.lineno - 1] if 0 < node.lineno <= len(lines) else ""
++            if "suppress" in names and "# guard: allow-suppress-raise" not in with_line:
++                for sub in ast.walk(ast.Module(body=node.body, type_ignores=[])):
++                    if isinstance(sub, ast.Raise):
++                        sub_line = lines[sub.lineno - 1] if 0 < sub.lineno <= len(lines) else ""
++                        if "# guard: allow-suppress-raise" not in sub_line:
++                            return (
++                                f"Blocked `{raw_path}:{sub.lineno}`: "
++                                "`raise` inside `with suppress(...)`."
++                            )
++            if (
++                is_test
++                and any(n in ("raises", "assertRaises") for n in names)
++                and "# guard: allow-multi-raises" not in with_line
++            ):
++                calls = [
++                    s
++                    for s in node.body
++                    if any(isinstance(sub, (ast.Call, ast.Await)) for sub in ast.walk(s))
++                ]
++                if len(calls) >= 2:
++                    return (
++                        f"Blocked `{raw_path}:{node.lineno}`: "
++                        "`assertRaises/raises` wraps multiple call statements."
++                    )
++        if is_test and isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
++            for val in node.values:
++                if isinstance(val, ast.Call) and (
++                    (isinstance(val.func, ast.Attribute) and val.func.attr.startswith("assert"))
++                    or (isinstance(val.func, ast.Name) and val.func.id.startswith("assert"))
++                ):
++                    return (
++                        f"Blocked `{raw_path}:{node.lineno}`: "
++                        "chained `assert*(...) and ...`; split into separate statements."
++                    )
++    return None
++
++
++def evaluate_tool_call(tool_name: str, args: dict[str, object]) -> dict[str, str]:
++    if tool_name in ("edit_file", "write_file"):
++        raw_path = str(args.get("Path") or args.get("path") or "")
++        if not raw_path:
++            return {"decision": "allow"}
++        norm = raw_path.replace("\\", "/")
++        if "/.obsidian/" in f"/{norm}":
++            return {"decision": "deny", "reason": "Blocked edit inside `.obsidian/`."}
++        sim = _simulate_file_content(tool_name, raw_path, args)
++        if sim is not None:
++            if norm.endswith(".py"):
++                reason = _check_python_content(raw_path, sim)
++                if reason:
++                    return {"decision": "deny", "reason": reason}
++            if "/src/spool/web/" in norm or norm.startswith("src/spool/web/"):
++                for m in _REMOTE_URL_RE.finditer(sim):
++                    if not m.group(0).startswith("http://www.w3.org/"):
++                        return {
++                            "decision": "deny",
++                            "reason": f"Blocked remote URL in Spool web asset: {m.group(0)}",
++                        }
++                if norm.endswith(".svg") and _LOOM_TERRACOTTA_RE.search(sim):
++                    return {
++                        "decision": "deny",
++                        "reason": "Blocked Loom terracotta `#e2552d` in Spool SVG.",
++                    }
++            if norm.endswith("pyproject.toml") and re.search(
++                r"^\s*dependencies\s*=\s*\[[^\]]+\]", sim, re.M
++            ):
++                return {
++                    "decision": "deny",
++                    "reason": "Blocked non-empty `dependencies` in Spool pyproject.toml (stdlib-only).",
++                }
++        return {"decision": "allow"}
++
++    if tool_name == "run_command":
++        cmd = str(args.get("CommandLine") or args.get("command") or "")
++        for pat, reason in FORBIDDEN_GIT_PATTERNS:
++            if pat.search(cmd):
++                return {"decision": "deny", "reason": reason}
++        if re.search(r"\bgit\s+add\b", cmd):
++            for secret in SECRET_BASENAMES:
++                if re.search(rf"(^|[\s/'\"]){re.escape(secret)}([\s'\";&]|$)", cmd):
++                    return {"decision": "deny", "reason": f"Blocked staging `{secret}`."}
++            if re.search(r"(^|[\s/'\"*])[^\s'\";&]+\.db(?:-(?:wal|shm))?([\s'\";&]|$)", cmd):
++                return {"decision": "deny", "reason": "Blocked staging SQLite DB files."}
++            if ".obsidian" in cmd:
++                return {"decision": "deny", "reason": "Blocked staging `.obsidian/`."}
++    return {"decision": "allow"}
++
++
++def main() -> None:
++    try:
++        payload = json.load(sys.stdin)
++    except Exception:
++        print(json.dumps({"decision": "allow"}))
++        return
++    tool_call = payload.get("toolCall") or {}
++    print(
++        json.dumps(
++            evaluate_tool_call(
++                str(tool_call.get("name") or ""),
++                tool_call.get("args") or {},
++            )
++        )
++    )
++
++
++if __name__ == "__main__":
++    main()
+diff --git c/.agents/hooks/session_start.py w/.agents/hooks/session_start.py
+new file mode 100755
+index 0000000..dec4b36
+--- /dev/null
++++ w/.agents/hooks/session_start.py
+@@ -0,0 +1,27 @@
++#!/usr/bin/env python3
++"""SessionStart hook: inject Spool workspace invariants."""
++
++from __future__ import annotations
++
++import contextlib
++import json
++import sys
++
++CHEAT_SHEET = (
++    "[Spool Workspace Invariants]\n"
++    "1. Strictly stdlib-only (`dependencies = []` in pyproject.toml) and zero remote URLs.\n"
++    "2. Constitution §1 Human Approval Gate: AI-generated cards/repair splits stay `status: draft`.\n"
++    "3. Theme palette is warm amber (`#e0a458`/`#b45309`); NEVER use Loom `#e2552d` in SVGs.\n"
++    "4. Web/TUI dashboards are strictly read-only telemetry surfaces; `--print` emits zero ANSI.\n"
++    "5. Run `python3 scripts/audit_hygiene.py` and `bash scripts/run-tests.sh` before finishing."
++)
++
++
++def main() -> None:
++    with contextlib.suppress(Exception):
++        _ = sys.stdin.read()
++    print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": CHEAT_SHEET}}]}))
++
++
++if __name__ == "__main__":
++    main()
+diff --git c/.agents/hooks/stop_check.py w/.agents/hooks/stop_check.py
+new file mode 100755
+index 0000000..cdebfbe
+--- /dev/null
++++ w/.agents/hooks/stop_check.py
+@@ -0,0 +1,83 @@
++#!/usr/bin/env python3
++"""Stop lifecycle hook for `spool`: run hygiene audit + run-tests.sh on code changes."""
++
++from __future__ import annotations
++
++import json
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++_CODE_EXTS = (".py", ".js", ".css", ".html", ".toml", ".svg", ".sh")
++
++
++def _changed_code_files(repo_root: Path) -> list[str]:
++    proc = subprocess.run(
++        ["git", "status", "--porcelain"],
++        cwd=str(repo_root),
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++    if proc.returncode != 0:
++        return []
++    out: list[str] = []
++    for line in proc.stdout.splitlines():
++        if len(line) < 4:
++            continue
++        p = line[3:].split(" -> ")[-1].strip()
++        if p.startswith(("docs/", "patch/", "bundles/", "artifacts/")):
++            continue
++        if p.endswith(_CODE_EXTS):
++            out.append(p)
++    return out
++
++
++def evaluate_stop(payload: dict[str, object], repo_root: Path) -> dict[str, object]:
++    if str(payload.get("terminationReason") or "NO_TOOL_CALL") != "NO_TOOL_CALL":
++        return {}
++    conv_id = re.sub(r"[^a-zA-Z0-9_-]", "_", str(payload.get("conversationId") or "default"))
++    counter_file = Path(f"/tmp/agy-spool-stop-{conv_id}.json")
++    attempts = 0
++    if bool(payload.get("continuationActive", False)) and counter_file.is_file():
++        try:
++            attempts = int(json.loads(counter_file.read_text(encoding="utf-8")).get("attempts", 0))
++        except Exception:
++            attempts = 0
++    if attempts >= 2 or not _changed_code_files(repo_root):
++        counter_file.unlink(missing_ok=True)
++        return {}
++
++    run_tests = repo_root / "scripts/run-tests.sh"
++    if not run_tests.is_file():
++        return {}
++    proc = subprocess.run(
++        ["bash", str(run_tests)],
++        cwd=str(repo_root),
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++    if proc.returncode != 0:
++        counter_file.write_text(json.dumps({"attempts": attempts + 1}), encoding="utf-8")
++        tail = "\n".join((proc.stdout + "\n" + proc.stderr).strip().splitlines()[-40:])
++        return {
++            "decision": "continue",
++            "reason": f"scripts/run-tests.sh failed (fix before finishing):\n{tail}",
++        }
++    counter_file.unlink(missing_ok=True)
++    return {}
++
++
++def main() -> None:
++    try:
++        payload = json.load(sys.stdin)
++    except Exception:
++        payload = {}
++    repo_root = Path(__file__).resolve().parents[2]
++    print(json.dumps(evaluate_stop(payload if isinstance(payload, dict) else {}, repo_root)))
++
++
++if __name__ == "__main__":
++    main()
+diff --git c/.agents/skills/anti-regression-audit/SKILL.md w/.agents/skills/anti-regression-audit/SKILL.md
+new file mode 100644
+index 0000000..cd596a5
+--- /dev/null
++++ w/.agents/skills/anti-regression-audit/SKILL.md
+@@ -0,0 +1,15 @@
++---
++name: anti-regression-audit
++description: >-
++  Mechanical pre-commit verification protocol for Spool ensuring stdlib-only
++  discipline, constitution §1/Law 5 gates, SVG/palette hygiene, and test honesty.
++---
++
++# Anti-Regression Audit (`spool`)
++
++Run every step before committing or writing an APC report:
++
++1. **Hygiene Auditor:** `python3 scripts/audit_hygiene.py`
++2. **Parallel Test Suite:** `bash scripts/run-tests.sh`
++3. **Canonical Discovery Suite:** `python3 -m unittest discover -s tests -v`
++4. **Packaging & Diff Review:** Confirm `git status --short` has no DBs/secrets/`bundles/`, exact-file `git add`, update `docs/tasks/status.md` & `docs/decisions/decision-log.md`, generate `patch/`, write report, and run `./scripts/validate-report.py <report>`.
+diff --git c/scripts/audit_hygiene.py w/scripts/audit_hygiene.py
+new file mode 100755
+index 0000000..3461cae
+--- /dev/null
++++ w/scripts/audit_hygiene.py
+@@ -0,0 +1,302 @@
++#!/usr/bin/env python3
++"""Stdlib-only mechanical hygiene & invariant auditor for `spool`."""
++
++from __future__ import annotations
++
++import argparse
++import ast
++import json
++import re
++import subprocess
++import sys
++import tomllib
++from collections.abc import Sequence
++from dataclasses import asdict, dataclass
++from pathlib import Path
++
++_REMOTE_URL_RE = re.compile(r"https?://[^\s\"'<>)]+", re.I)
++_LOOM_TERRACOTTA_RE = re.compile(r"#e2552d\b", re.I)
++_SECRET_BASENAMES = frozenset({"profiles.yaml", "prompts.yaml"})
++
++
++@dataclass(frozen=True, slots=True)
++class Finding:
++    """Single hygiene finding."""
++
++    check: str
++    path: str
++    line: int
++    message: str
++
++
++def _ctx_name(ctx: ast.expr) -> str:
++    if isinstance(ctx, ast.Call):
++        func = ctx.func
++        if isinstance(func, ast.Attribute):
++            return func.attr
++        if isinstance(func, ast.Name):
++            return func.id
++    return ""
++
++
++def _stmt_has_call_or_await(stmt: ast.stmt) -> bool:
++    return any(isinstance(sub, (ast.Call, ast.Await)) for sub in ast.walk(stmt))
++
++
++def _has_skip_decorator(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
++    for dec in fn.decorator_list:
++        if "skip" in ast.unparse(dec).lower():
++            return True
++    return False
++
++
++def audit_pyproject(root: Path) -> list[Finding]:
++    """Verify `spool` maintains `dependencies = []` (stdlib-only invariant)."""
++    pp_path = root / "pyproject.toml"
++    if not pp_path.is_file():
++        return []
++    data = tomllib.loads(pp_path.read_text(encoding="utf-8"))
++    deps = data.get("project", {}).get("dependencies")
++    if deps != []:
++        return [
++            Finding(
++                check="stdlib_only",
++                path="pyproject.toml",
++                line=1,
++                message=f"Spool must remain stdlib-only (`dependencies = []`), found {deps!r}",
++            )
++        ]
++    return []
++
++
++def audit_python_ast(py_files: Sequence[Path], root: Path) -> list[Finding]:
++    """Check Python files for suppress-raise, stacked assertRaises, chained asserts, empty tests."""
++    findings: list[Finding] = []
++    for p in py_files:
++        rel = str(p.relative_to(root))
++        try:
++            text = p.read_text(encoding="utf-8")
++            lines = text.splitlines()
++            tree = ast.parse(text, filename=str(p))
++        except (OSError, SyntaxError) as exc:
++            findings.append(
++                Finding("ast", rel, getattr(exc, "lineno", 1) or 1, f"Parse error: {exc}")
++            )
++            continue
++
++        is_test = rel.startswith("tests/") or "/tests/" in rel
++        for node in ast.walk(tree):
++            if isinstance(node, (ast.With, ast.AsyncWith)):
++                names = [_ctx_name(item.context_expr) for item in node.items]
++                with_line = lines[node.lineno - 1] if 0 < node.lineno <= len(lines) else ""
++                if "suppress" in names and "# guard: allow-suppress-raise" not in with_line:
++                    for sub in ast.walk(ast.Module(body=node.body, type_ignores=[])):
++                        if isinstance(sub, ast.Raise):
++                            sub_line = (
++                                lines[sub.lineno - 1] if 0 < sub.lineno <= len(lines) else ""
++                            )
++                            if "# guard: allow-suppress-raise" not in sub_line:
++                                findings.append(
++                                    Finding(
++                                        "ast_suppress_raise",
++                                        rel,
++                                        sub.lineno,
++                                        "`raise` inside `with suppress(...)` hides raised errors",
++                                    )
++                                )
++                if (
++                    is_test
++                    and any(n in ("raises", "assertRaises") for n in names)
++                    and "# guard: allow-multi-raises" not in with_line
++                ):
++                    calls = [s for s in node.body if _stmt_has_call_or_await(s)]
++                    if len(calls) >= 2:
++                        findings.append(
++                            Finding(
++                                "ast_multi_raises",
++                                rel,
++                                node.lineno,
++                                f"`assertRaises/raises` wraps {len(calls)} call statements",
++                            )
++                        )
++
++            if is_test and isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
++                for val in node.values:
++                    if isinstance(val, ast.Call) and (
++                        (isinstance(val.func, ast.Attribute) and val.func.attr.startswith("assert"))
++                        or (isinstance(val.func, ast.Name) and val.func.id.startswith("assert"))
++                    ):
++                        findings.append(
++                            Finding(
++                                "ast_chained_assert",
++                                rel,
++                                node.lineno,
++                                "Chained `assert*(...) and ...`; split assertions cleanly",
++                            )
++                        )
++                        break
++
++            if (
++                is_test
++                and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
++                and node.name.startswith("test_")
++                and not _has_skip_decorator(node)
++            ):
++                body = [
++                    s
++                    for s in node.body
++                    if not (
++                        isinstance(s, ast.Expr)
++                        and isinstance(s.value, ast.Constant)
++                        and isinstance(s.value.value, str)
++                    )
++                ]
++                if len(body) == 1 and (
++                    isinstance(body[0], ast.Pass)
++                    or (
++                        isinstance(body[0], ast.Expr)
++                        and isinstance(body[0].value, ast.Constant)
++                        and body[0].value.value is Ellipsis
++                    )
++                ):
++                    findings.append(
++                        Finding(
++                            "ast_empty_test",
++                            rel,
++                            node.lineno,
++                            f"Empty test placeholder `{node.name}` without skip decorator",
++                        )
++                    )
++    return findings
++
++
++def audit_web_and_assets(root: Path) -> list[Finding]:
++    """Verify zero remote URLs, zero `#e2552d`, and SVG byte budgets in `src/spool/web/`."""
++    web_dir = root / "src/spool/web"
++    if not web_dir.is_dir():
++        return []
++    findings: list[Finding] = []
++    for p in sorted(web_dir.rglob("*")):
++        if not p.is_file():
++            continue
++        rel = str(p.relative_to(root))
++        if p.suffix.lower() in (".html", ".js", ".css", ".svg"):
++            text = p.read_text(encoding="utf-8", errors="ignore")
++            for m in _REMOTE_URL_RE.finditer(text):
++                url = m.group(0)
++                if url.startswith("http://www.w3.org/"):
++                    continue
++                line = text[: m.start()].count("\n") + 1
++                findings.append(
++                    Finding("remote_url", rel, line, f"Disallowed remote URL in web asset: {url}")
++                )
++        if p.suffix.lower() == ".svg":
++            text = p.read_text(encoding="utf-8", errors="ignore")
++            for m in _LOOM_TERRACOTTA_RE.finditer(text):
++                line = text[: m.start()].count("\n") + 1
++                findings.append(
++                    Finding(
++                        "palette_violation",
++                        rel,
++                        line,
++                        "Loom terracotta `#e2552d` is banned in Spool SVGs (use amber tokens)",
++                    )
++                )
++
++    brand_dir = web_dir / "assets/brand"
++    assets_dir = web_dir / "assets"
++    if brand_dir.is_dir():
++        brand_bytes = sum(f.stat().st_size for f in brand_dir.rglob("*.svg") if f.is_file())
++        if brand_bytes > 40 * 1024:
++            findings.append(
++                Finding(
++                    "asset_budget",
++                    "src/spool/web/assets/brand",
++                    1,
++                    f"Brand SVG bytes {brand_bytes} exceed 40 KB budget",
++                )
++            )
++    if assets_dir.is_dir():
++        assets_bytes = sum(f.stat().st_size for f in assets_dir.rglob("*.svg") if f.is_file())
++        if assets_bytes > 60 * 1024:
++            findings.append(
++                Finding(
++                    "asset_budget",
++                    "src/spool/web/assets",
++                    1,
++                    f"Total SVG asset bytes {assets_bytes} exceed 60 KB budget",
++                )
++            )
++    return findings
++
++
++def audit_git_secrets(root: Path) -> list[Finding]:
++    """Ensure secrets/DBs/Obsidian files are never tracked by git."""
++    if not (root / ".git").exists():
++        return []
++    proc = subprocess.run(
++        ["git", "ls-files"],
++        cwd=str(root),
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++    if proc.returncode != 0:
++        return []
++    findings: list[Finding] = []
++    for tracked in proc.stdout.splitlines():
++        norm = tracked.replace("\\", "/")
++        base = Path(norm).name
++        if (
++            base in _SECRET_BASENAMES
++            or base.endswith((".db", ".db-wal", ".db-shm"))
++            or "/.obsidian/" in f"/{norm}"
++        ):
++            findings.append(
++                Finding("git_secret", norm, 1, f"Sensitive file `{norm}` must not be tracked")
++            )
++    return findings
++
++
++def run_audit(root: Path, targets: Sequence[Path] | None = None) -> list[Finding]:
++    findings: list[Finding] = []
++    if targets:
++        py_files = [p for p in targets if p.suffix == ".py" and p.is_file()]
++    else:
++        py_files = sorted(
++            p
++            for sub in ("src", "tests")
++            if (root / sub).is_dir()
++            for p in (root / sub).rglob("*.py")
++        )
++        findings.extend(audit_pyproject(root))
++        findings.extend(audit_git_secrets(root))
++    findings.extend(audit_python_ast(py_files, root))
++    findings.extend(audit_web_and_assets(root))
++    return findings
++
++
++def main(argv: Sequence[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Spool mechanical hygiene & invariant auditor")
++    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
++    parser.add_argument("--json", action="store_true")
++    parser.add_argument("paths", nargs="*", type=Path)
++    args = parser.parse_args(list(argv) if argv is not None else None)
++
++    root = args.root.resolve()
++    resolved = [p if p.is_absolute() else (root / p) for p in args.paths]
++    findings = run_audit(root, resolved or None)
++
++    if args.json:
++        print(json.dumps([asdict(f) for f in findings], indent=2))
++    elif findings:
++        for f in findings:
++            print(f"[{f.check}] {f.path}:{f.line}: {f.message}", file=sys.stderr)
++        print(f"Spool hygiene audit failed with {len(findings)} finding(s).", file=sys.stderr)
++    else:
++        print("Spool hygiene audit OK (0 violations).")
++    return 1 if findings else 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git c/scripts/run-tests.sh w/scripts/run-tests.sh
+index b9a9196..e454022 100755
+--- c/scripts/run-tests.sh
++++ w/scripts/run-tests.sh
+@@ -18,6 +18,8 @@ set -euo pipefail
+ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ cd "$REPO_ROOT"
+ 
++python3 scripts/audit_hygiene.py
++
+ WORKERS="${SPOOL_TEST_WORKERS:-$(nproc)}"
+ RESULT_DIR="$(mktemp -d)"
+ trap 'rm -rf "$RESULT_DIR"' EXIT
+diff --git c/src/spool/AGENTS.md w/src/spool/AGENTS.md
+new file mode 100644
+index 0000000..031ae4b
+--- /dev/null
++++ w/src/spool/AGENTS.md
+@@ -0,0 +1,8 @@
++# Spool Source Micro-Rules (`src/spool/`)
++
++1. **Strictly Stdlib-Only:** Never add third-party dependencies to `pyproject.toml` (`dependencies = []`) or import third-party packages in `src/spool/` (`textual`, `httpx`, `yaml`, `pytest` are banned).
++2. **Constitution §1 Human Approval Gate:** All AI-generated or repaired flashcards (`capture`, `leech_doctor`, `bridge`, `yomitan`, `image_occlusion`) must be written as `status: draft`. Never auto-approve or auto-sync to Anki without explicit operator confirmation.
++3. **Law 5 Framing:** Leeches are card-design / comprehension bugs, never learner failure. Keep `<!-- replaces-nid: ... -->` / preservation rules intact.
++4. **Spool Palette Integrity:** Brand & icon SVGs use warm amber (`#e0a458` dark / `#b45309` light). NEVER use Loom terracotta `#e2552d` or remote URLs.
++5. **Read-Only Telemetry UIs:** `src/spool/web/` and `src/spool/tui.py` must never write to Anki or markdown files. `--print` emits zero ANSI (`\x1b`); TUI narrow `width=70` clamping must hold.
++6. **Exception Hygiene:** Never `raise` inside `with contextlib.suppress(...)`.
+diff --git c/tests/AGENTS.md w/tests/AGENTS.md
+new file mode 100644
+index 0000000..f5a86a5
+--- /dev/null
++++ w/tests/AGENTS.md
+@@ -0,0 +1,6 @@
++# Spool Tests Micro-Rules (`tests/`)
++
++1. **Stdlib `unittest` Offline Only:** Use stdlib `unittest` with temporary directories and mock AnkiConnect/Shuttle harnesses. Never touch live Anki or user vaults in tests.
++2. **One Call per `assertRaises`:** Never stack multiple call/await statements inside a single `with self.assertRaises(...)` block.
++3. **No Vacuous Tests:** Never leave `pass`-only `test_*` methods or boolean `self.assertX(...) and self.assertY(...)` expressions.
++4. **Verification Gate:** Run `python3 scripts/audit_hygiene.py`, `bash scripts/run-tests.sh`, and `python3 -m unittest discover -s tests -v`.
+diff --git c/tests/test_hygiene.py w/tests/test_hygiene.py
+new file mode 100644
+index 0000000..0c504cd
+--- /dev/null
++++ w/tests/test_hygiene.py
+@@ -0,0 +1,137 @@
++"""Offline tests for `scripts/audit_hygiene.py` and `.agents/hooks/`."""
++
++from __future__ import annotations
++
++import importlib.util
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from types import ModuleType
++
++REPO_ROOT = Path(__file__).resolve().parents[1]
++
++
++def _load_module(name: str, path: Path) -> ModuleType:
++    spec = importlib.util.spec_from_file_location(name, path)
++    if spec is None or spec.loader is None:
++        raise RuntimeError(f"Cannot load module from {path}")
++    mod = importlib.util.module_from_spec(spec)
++    sys.modules[name] = mod
++    spec.loader.exec_module(mod)
++    return mod
++
++
++class HygieneAuditTests(unittest.TestCase):
++    def test_real_repo_passes_audit(self) -> None:
++        audit = _load_module("spool_audit_hygiene", REPO_ROOT / "scripts/audit_hygiene.py")
++        self.assertEqual(audit.main(["--root", str(REPO_ROOT)]), 0)
++
++    def test_audit_catches_synthetic_violations(self) -> None:
++        audit = _load_module("spool_audit_hygiene", REPO_ROOT / "scripts/audit_hygiene.py")
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            (root / "pyproject.toml").write_text(
++                '[project]\nname = "spool"\ndependencies = ["requests"]\n',
++                encoding="utf-8",
++            )
++            bad_test = root / "tests/test_bad.py"
++            bad_test.parent.mkdir(parents=True, exist_ok=True)
++            bad_test.write_text(
++                "import contextlib, unittest\n"
++                "class Bad(unittest.TestCase):\n"
++                "    def test_multi(self):\n"
++                "        with self.assertRaises(ValueError):\n"
++                "            int('1')\n"
++                "            int('x')\n"
++                "    def test_sup(self):\n"
++                "        with contextlib.suppress(Exception):\n"
++                "            raise RuntimeError('x')\n"
++                "    def test_empty(self):\n"
++                "        pass\n"
++                "    def test_chain(self):\n"
++                "        return self.assertEqual(1, 1) and self.assertEqual(2, 2)\n",
++                encoding="utf-8",
++            )
++            svg = root / "src/spool/web/assets/icons/bad.svg"
++            svg.parent.mkdir(parents=True, exist_ok=True)
++            svg.write_text(
++                '<svg><circle fill="#e2552d"/><a href="https://cdn.example/x"/></svg>\n',
++                encoding="utf-8",
++            )
++
++            findings = audit.run_audit(root)
++            checks = {f.check for f in findings}
++            self.assertIn("stdlib_only", checks)
++            self.assertIn("ast_multi_raises", checks)
++            self.assertIn("ast_suppress_raise", checks)
++            self.assertIn("ast_empty_test", checks)
++            self.assertIn("ast_chained_assert", checks)
++            self.assertIn("palette_violation", checks)
++            self.assertIn("remote_url", checks)
++
++    def test_pre_tool_guard_and_stop_hook(self) -> None:
++        guard = _load_module("spool_guard", REPO_ROOT / ".agents/hooks/pre_tool_guard.py")
++        stop = _load_module("spool_stop", REPO_ROOT / ".agents/hooks/stop_check.py")
++
++        self.assertEqual(
++            guard.evaluate_tool_call("run_command", {"CommandLine": "git add ."})["decision"],
++            "deny",
++        )
++        self.assertEqual(
++            guard.evaluate_tool_call(
++                "write_file",
++                {"Path": "/tmp/src/spool/web/x.svg", "Content": '<svg fill="#e2552d"/>'},
++            )["decision"],
++            "deny",
++        )
++        self.assertEqual(
++            guard.evaluate_tool_call(
++                "write_file",
++                {"Path": "/tmp/pyproject.toml", "Content": 'dependencies = ["httpx"]'},
++            )["decision"],
++            "deny",
++        )
++
++        with tempfile.TemporaryDirectory() as td:
++            root = Path(td)
++            subprocess.run(["git", "init"], cwd=str(root), check=True, capture_output=True)
++            (root / "scripts").mkdir()
++            (root / "scripts/run-tests.sh").write_text(
++                "#!/usr/bin/env bash\necho 'unit fail' >&2\nexit 1\n",
++                encoding="utf-8",
++            )
++            (root / "src.py").write_text("x = 1\n", encoding="utf-8")
++
++            conv_id = f"spool-stop-{root.name}"
++            cf = Path(f"/tmp/agy-spool-stop-{conv_id}.json")
++            cf.unlink(missing_ok=True)
++
++            r1 = stop.evaluate_stop(
++                {"conversationId": conv_id, "terminationReason": "NO_TOOL_CALL"},
++                root,
++            )
++            self.assertEqual(r1.get("decision"), "continue")
++            r2 = stop.evaluate_stop(
++                {
++                    "conversationId": conv_id,
++                    "terminationReason": "NO_TOOL_CALL",
++                    "continuationActive": True,
++                },
++                root,
++            )
++            self.assertEqual(r2.get("decision"), "continue")
++            r3 = stop.evaluate_stop(
++                {
++                    "conversationId": conv_id,
++                    "terminationReason": "NO_TOOL_CALL",
++                    "continuationActive": True,
++                },
++                root,
++            )
++            self.assertEqual(r3, {})
++
++
++if __name__ == "__main__":
++    unittest.main()
