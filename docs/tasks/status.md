@@ -96,4 +96,13 @@ Live tracker of what is **implemented, verified, and live** right now vs. what i
 | :--- | :--- |
 | FUT-004 | Polyglot audio: JP/ZH Whisper models, Hebrew/Arabic HyperTTS (ops: download models into `~/Software/TTS/whisper-models/`, add HyperTTS profiles — no code) |
 
+### Planned Roadmap (`open` — Persisted Across Sessions)
+
+| ID | Task | Status | Notes / Target Scope |
+| :--- | :--- | :--- | :--- |
+| GUARD-001 | Antigravity customizations & mechanical stdlib CI hygiene auditor (`spool`) | `open` | Add `scripts/audit_hygiene.py` (wired into `scripts/run-tests.sh`), `.agents/` stdlib-only hooks + `src/spool/AGENTS.md` + `tests/AGENTS.md` + `anti-regression-audit` skill, and `tests/test_hygiene.py`. |
+| DASH-006 | Close remaining Spool Dashboard & Curses TUI Section 1 residuals | `open` | Wire `tools.svg` & SVG theme/refresh chrome, `aria-current`, `:focus-visible`, `1–7` keycaps & `?` cheatsheet, `Untiered` label, Overview compact summary cards, Forecast `Upcoming 7-day load` + steady-state sparkline split, Decks sort, Lint pagination, and TUI `"Scriptures"` col width + dynamic width scaling. |
+| LOOP-001 | Closed-loop Spool <-> Loom mastery engine (consumer integration & `LAW 5` bridge) | `open` | Expose/document SQLite-RO retention & `Languages::*` leech/due queries consumed by Loom `sync-learner-from-spool`, Law 5 visual/contrastive repair drafts keeping §1 human approval gate (`status: draft`, `<!-- replaces-nid: ... -->`). |
+| SPOOL-UX-001 | Backlog Burn-Down Simulator & Read-Only Copy-CLI / `obsidian://open` action bridges | `open` | Zero-dep vanilla-JS Backlog Burn-Down Simulator sliders in Forecast tab + 1-click Copy CLI (`spool-leech-doctor --note <id>`, `spool-lint --file <f>`) and `obsidian://open` links in Web Dashboard. |
+
 Architecture for all Phase 4+ work: `src/spool/core/` (see `docs/specs/phase4-core-architecture.md`, `[D-04]`).
