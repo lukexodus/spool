@@ -159,22 +159,22 @@ def render_overview(d: Dict[str, Any], width: int) -> List[str]:
 def _deck_body(rows: List[Dict[str, Any]], width: int) -> List[str]:
     """Width-adaptive deck table: full → drop AGAIN → drop TGT/AGAIN."""
     if width >= 66:
-        deck_w = max(20, min(40, width - 50))
-        out = [f"{'DECK':<{deck_w}} {'TIER':<9} {'TGT':>6} {'RET':>6} {'AGAIN':>6}  BAR"]
+        deck_w = max(20, min(40, width - 51))
+        out = [f"{'DECK':<{deck_w}} {'TIER':<10} {'TGT':>6} {'RET':>6} {'AGAIN':>6}  BAR"]
         for r in rows:
             rev = r.get("reviews", 0)
             ret = _pct(r.get("retention")) if rev else "-"      # REV-001: no reviews -> "-"
             again = _pct(r.get("again_rate")) if rev else "-"
             marker = _tier_marker(r, rev)
-            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or ''):<9} "
+            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or '')[:10]:<10} "
                        f"{_pct(r.get('target_retention')):>6} {ret:>6} {again:>6}  {_bar(r.get('retention'), 12)}{marker}")
     elif width >= 54:
-        deck_w = max(18, min(40, width - 38))
-        out = [f"{'DECK':<{deck_w}} {'TIER':<9} {'TGT':>6} {'RET':>6}  BAR"]
+        deck_w = max(18, min(40, width - 39))
+        out = [f"{'DECK':<{deck_w}} {'TIER':<10} {'TGT':>6} {'RET':>6}  BAR"]
         for r in rows:
             rev = r.get("reviews", 0)
             ret = _pct(r.get("retention")) if rev else "-"
-            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or ''):<9} "
+            out.append(f"{str(r.get('deck', ''))[:deck_w]:<{deck_w}} {str(r.get('tier') or '')[:10]:<10} "
                        f"{_pct(r.get('target_retention')):>6} {ret:>6}  {_bar(r.get('retention'), 12)}{_tier_marker(r, rev)}")
     else:
         deck_w = max(20, min(40, width - 20))
@@ -224,16 +224,19 @@ def render_forecast_rows(fc: List[Dict[str, Any]], width: int) -> List[str]:
 def render_leech_rows(leeches: List[Dict[str, Any]], alerts: List[Dict[str, Any]], width: int) -> List[str]:
     body: List[str] = []
     if leeches:
-        body.append(f"{'NOTE':>12}  {'DECK':<34} {'LAPSES':>6}  PREVIEW")
+        deck_w = max(16, min(34, (width - 28) // 2))
+        prev_w = max(16, width - deck_w - 28)
+        body.append(f"{'NOTE':>12}  {'DECK':<{deck_w}} {'LAPSES':>6}  PREVIEW")
         for l in leeches:
-            body.append(f"{l.get('note_id', 0):>12}  {str(l.get('deck', ''))[:34]:<34} "
-                         f"{l.get('lapses', 0):>6}  {str(l.get('preview', ''))[:50]}")
+            body.append(f"{l.get('note_id', 0):>12}  {str(l.get('deck', ''))[:deck_w]:<{deck_w}} "
+                         f"{l.get('lapses', 0):>6}  {str(l.get('preview', ''))[:prev_w]}")
     else:
         body.append("no leeches — nothing is eating your thread ✨")
     if alerts:
+        alert_w = max(20, min(44, width - 38))
         body += ["", "retention alerts:"]
         for a in alerts:
-            body.append(f"⚠ {str(a.get('deck', ''))[:40]:<40} ret={_pct(a.get('retention'))} "
+            body.append(f"⚠ {str(a.get('deck', ''))[:alert_w]:<{alert_w}} ret={_pct(a.get('retention'))} "
                         f"target={_pct(a.get('target'))} ({a.get('reviews')} reviews)")
     lines = _panel("LEECH HOTSPOTS", body, width - 2)
     note = _panel("LAW 5 · LEECH REPAIR",
@@ -247,10 +250,13 @@ def render_leech_rows(leeches: List[Dict[str, Any]], alerts: List[Dict[str, Any]
 def render_draft_rows(dr: Dict[str, Any], width: int) -> List[str]:
     body = [f"status=draft {dr.get('drafts', 0)} · approved-unsynced {dr.get('unsynced_approved', 0)} · files {dr.get('files', 0)}"]
     if dr.get("top"):
-        body += ["", f"{'FILE':<28} {'#':>3}  {'DECK':<22} PREVIEW"]
+        file_w = max(16, min(28, (width - 24) // 3))
+        deck_w = max(14, min(24, (width - 24) // 4))
+        prev_w = max(16, width - file_w - deck_w - 16)
+        body += ["", f"{'FILE':<{file_w}} {'#':>3}  {'DECK':<{deck_w}} PREVIEW"]
         for x in dr["top"]:
-            body.append(f"{Path(x['file']).name[:28]:<28} {x['index'] + 1:>3}  "
-                        f"{str(x.get('deck', ''))[:22]:<22} {str(x.get('preview', ''))[:50]}")
+            body.append(f"{Path(x['file']).name[:file_w]:<{file_w}} {x['index'] + 1:>3}  "
+                        f"{str(x.get('deck', ''))[:deck_w]:<{deck_w}} {str(x.get('preview', ''))[:prev_w]}")
     else:
         body += ["", "inbox clear — no drafts waiting"]
     lines = _panel("DRAFT BACKLOG", body, width - 2)
@@ -262,23 +268,26 @@ def render_draft_rows(dr: Dict[str, Any], width: int) -> List[str]:
 
 def render_doctor_rows(doc: Dict[str, Any], width: int) -> List[str]:
     c = doc.get("counts") or {}
+    detail_w = max(32, width - 31)
     body = [f"✓ PASS={c.get('pass', 0)}   ⚠ WARN={c.get('warn', 0)}   "
             f"✗ FAIL={c.get('fail', 0)}   · SKIP={c.get('skip', 0)}", ""]
     for r in doc.get("results") or []:
         g = GLYPH.get(str(r.get("status", "")).lower(), "·")
-        body.append(f"{g} {r.get('check_id', ''):<22} {str(r.get('detail', ''))[:60]}")
+        body.append(f"{g} {r.get('check_id', ''):<22} {str(r.get('detail', ''))[:detail_w]}")
     return _panel("DOCTOR · STACK HEALTH", body, width - 2)
 
 
 def render_lint_rows(li: Dict[str, Any], width: int) -> List[str]:
     c = li.get("counts") or {}
+    fname_w = max(16, min(32, (width - 22) // 3))
+    msg_w = max(24, width - fname_w - 20)
     body = [f"✗ errors={c.get('error', 0)}   ⚠ warns={c.get('warn', 0)}   "
             f"over {li.get('cards', 0)} cards in {li.get('files', 0)} files"]
     for i in li.get("top") or []:
         sev = str(i.get("severity", "")).upper()
         g = "✗" if sev == "ERROR" else "⚠"
-        body.append(f"{g} {i.get('rule', ''):<4} {Path(i.get('file', '')).name[:26]:<26} "
-                     f"{i.get('index', 0) + 1:>3}  {str(i.get('message', ''))[:50]}")
+        body.append(f"{g} {i.get('rule', ''):<4} {Path(i.get('file', '')).name[:fname_w]:<{fname_w}} "
+                     f"{i.get('index', 0) + 1:>3}  {str(i.get('message', ''))[:msg_w]}")
     if not li.get("top"):
         body += ["", "clean — no lint findings"]
     return _panel("LINT · CARD QUALITY (L1–L8)", body, width - 2)

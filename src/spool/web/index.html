@@ -18,8 +18,9 @@
     <button data-days="30" title="last 30 days">30d</button>
     <button data-days="90" title="last 90 days">90d</button>
   </div>
-  <button id="refresh" class="iconbtn" title="refresh (r)" aria-label="refresh">↻</button>
-  <button id="theme" class="iconbtn" title="theme: auto / dark / light" aria-label="theme">◐</button>
+  <button id="refresh" class="iconbtn" title="refresh (r)" aria-label="refresh"><svg class="gi" aria-hidden="true"><use href="/assets/icons/tools.svg#t-refresh"/></svg></button>
+  <button id="theme" class="iconbtn" title="theme: auto / dark / light" aria-label="theme"></button>
+  <button id="help-btn" class="iconbtn" title="keyboard shortcuts (?)" aria-label="keyboard shortcuts">?</button>
   <span id="fresh" class="chip ghost" title="data timestamp">connecting…</span>
 </header>
 
@@ -38,5 +39,14 @@
 </main>
 
 <div id="err" role="alert"></div>
+<dialog id="help-dlg" class="help-dlg" aria-labelledby="help-title">
+  <div class="help-hd"><h2 id="help-title">Keyboard Shortcuts</h2><button id="help-close" class="iconbtn" type="button" aria-label="close">✕</button></div>
+  <div class="help-grid">
+    <p><kbd>1</kbd>–<kbd>7</kbd> <span>Switch views (Overview → Lint)</span></p>
+    <p><kbd>r</kbd> <span>Refresh dashboard payload</span></p>
+    <p><kbd>?</kbd> <span>Toggle this shortcut cheatsheet</span></p>
+    <p><kbd>Esc</kbd> <span>Close dialog</span></p>
+  </div>
+</dialog>
 <script type="module" src="/app.js"></script>
 </body></html>

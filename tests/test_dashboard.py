@@ -851,6 +851,90 @@ class SectionStoreTests(unittest.TestCase):
         self.assertIn("DETAIL", ov[0])
         self.assertIn("Esc: close detail", "\n".join(ov))
 
+    def test_dash006_web_polish_and_tui_dynamic_widths(self) -> None:
+        from spool import tui
+
+        web_dir = Path(__file__).resolve().parents[1] / "src/spool/web"
+        html = (web_dir / "index.html").read_text(encoding="utf-8")
+        css = (web_dir / "styles.css").read_text(encoding="utf-8")
+        js = (web_dir / "app.js").read_text(encoding="utf-8")
+
+        # 1. tools.svg wired & Unicode chrome chars removed
+        self.assertIn("/assets/icons/tools.svg#t-refresh", html)
+        self.assertIn("help-dlg", html)
+        for ch in ("↻", "◐", "●", "○"):
+            self.assertNotIn(ch, html)
+            self.assertNotIn(ch, js)
+        for tok in (
+            "/assets/icons/tools.svg#",
+            'aria-current", "page"',
+            "Untiered",
+            "Upcoming 7-day load",
+            "deck-sort",
+            "LINT_PAGE_SIZE = 25",
+            "data-nav=",
+        ):
+            self.assertIn(tok, js)
+        self.assertIn(":focus-visible", css)
+
+        # 2. TUI Scriptures 10-char tier alignment & dynamic width columns
+        long_msg = "M" * 95
+        d = {
+            "source": "sqlite-ro",
+            "scheduler": "fsrs",
+            "generated_at": 1700000000,
+            "stats": {
+                "due_now": 5,
+                "new_now": 2,
+                "total_cards": 100,
+                "deck_retention": [
+                    {
+                        "deck": "Scriptures::Psalms",
+                        "tier": "Scriptures",
+                        "target_retention": 0.92,
+                        "retention": 0.94,
+                        "again_rate": 0.03,
+                        "reviews": 80,
+                        "due_now": 2,
+                    }
+                ],
+                "forecast": [],
+            },
+            "nudge": {"due": 5, "leeches": [], "retention_alerts": []},
+            "drafts": {"drafts": 0, "unsynced_approved": 0, "files": 0, "top": []},
+            "doctor": {
+                "counts": {"pass": 1, "warn": 0, "fail": 0, "skip": 0},
+                "results": [{"check_id": "anki-db", "status": "pass", "detail": long_msg}],
+            },
+            "lint": {
+                "counts": {"error": 0, "warn": 1},
+                "cards": 10,
+                "files": 1,
+                "top": [
+                    {
+                        "severity": "warn",
+                        "rule": "L3",
+                        "file": "long-filename-check.cards.md",
+                        "index": 0,
+                        "message": long_msg,
+                    }
+                ],
+            },
+        }
+        deck_wide = tui.render_view("decks", d, 100)
+        box_widths = {len(ln.rstrip()) for ln in deck_wide if ln.startswith(("┌", "│", "└"))}
+        self.assertEqual(len(box_widths), 1, deck_wide)
+
+        doc_wide = "\n".join(tui.render_view("doctor", d, 140))
+        self.assertIn("M" * 80, doc_wide)
+
+        lint_wide = "\n".join(tui.render_view("lint", d, 140))
+        self.assertIn("M" * 75, lint_wide)
+
+        for view in ("decks", "doctor", "lint"):
+            for ln in tui.render_view(view, d, 70):
+                self.assertLessEqual(len(ln.rstrip()), 70)
+
 
 if __name__ == "__main__":
     unittest.main()
