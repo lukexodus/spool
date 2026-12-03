@@ -52,11 +52,15 @@ html[data-theme="light"] #topbar .logo-light{display:block}
 /* ---------- left rail (loom's icon rail: glyph + live badge) ---------- */
 #rail{grid-area:rail;display:flex;flex-direction:column;gap:6px;padding:14px 10px;
   border-right:1px solid var(--line);align-items:center;position:sticky;top:56px;height:calc(100vh - 56px)}
-#rail button{position:relative;width:46px;height:44px;border:0;border-radius:12px;background:transparent;
-  color:var(--dim);cursor:pointer;display:grid;place-items:center}
+/* the pill is taller than the glyph so the shortcut digit gets its own band below the
+   icon: the hint used to sit at bottom-left, inside the 12px corner arc and on top of
+   the active item's 2px inset accent stripe, so it read as clipping the pill outline. */
+#rail button{position:relative;width:46px;height:52px;padding-bottom:10px;border:0;border-radius:12px;
+  background:transparent;color:var(--dim);cursor:pointer;display:grid;place-items:center}
 #rail button:hover{background:var(--panel);color:var(--fg)}
 #rail button.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 2px 0 0 var(--accent)}
-#rail .kc{position:absolute;bottom:2px;left:4px;font:600 9px/1 var(--mono);color:var(--dim);opacity:.78;pointer-events:none}
+#rail .kc{position:absolute;bottom:6px;left:0;right:0;text-align:center;
+  font:600 9px/1 var(--mono);color:var(--dim);opacity:.72;pointer-events:none}
 #rail .gi{width:18px;height:18px}
 #rail .bdg{position:absolute;top:4px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;
   background:var(--bad);color:#fff;font:600 10px/16px var(--mono);text-align:center}
@@ -183,7 +187,7 @@ td .gi{width:12px;height:12px;vertical-align:-2px;margin-right:5px}
   #topbar{flex-wrap:wrap;padding:8px 12px;gap:8px;min-height:56px}
   #rail{flex-direction:row;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);
     padding:8px 12px;overflow-x:auto}
-  #rail button{width:42px;height:38px}
+  #rail button{width:42px;height:38px;padding-bottom:0}
   #rail .kc{display:none}
   .ov-split{grid-template-columns:1fr}
   main{padding:16px}
